@@ -5589,14 +5589,19 @@ $('#asg-add').onclick=async()=>{
    The 4 steps ARE the form: one step is open at a time, the others show
    their label only (the global plan stays visible at all times). Progression
    is FORCED 1→4: the active step is remembered in localStorage
-   ('babelgrade-wiz-step'), the open panel reopens on re-entry, and step N
-   auto-advances to N+1 the moment it becomes filled while the teacher is
-   still on N. No panel is ever removed from the DOM — the P0.5 run guards,
-   the required-field flashes and the a11y label associations keep working
-   on every panel; _reqFlash() re-opens the panel it flashes.
-   States: .done = filled (✓) · .cur = active step · .open = expanded. */
+   ('babelgrade-wiz-step'), the open panel reopens on re-entry.
+   2026-11-28 (round 4, tibo): NO auto-advance / auto-close — filling a step
+   NEVER closes it; ONLY the Next / Previous buttons and the chevron toggle
+   open or close a section, and a filled (.done) section stays freely
+   re-openable (the round-2 auto-advance bounced the teacher out of a step
+   the instant it became filled: one typed char closed the whole section,
+   selecting a subject kicked out of step 1, and re-clicking a .done header
+   bounced to the next step). No panel is ever removed from the DOM — the
+   P0.5 run guards, the required-field flashes and the a11y label
+   associations keep working on every panel; _reqFlash() re-opens the panel
+   it flashes. States: .done = filled (✓) · .cur = active step · .open =
+   expanded. */
 const WIZ_PANELS=['#what-panel','#who-panel','#work-panel','#settings-panel'];
-let _wzPrevFilled=null;
 /* 2026-11-28 round 2 (mobile feedback): the open step may now be 0 (every
    panel closed — the chevron is a true toggle), step 1 counts as filled
    when the ad-hoc subject title is entered (Direct mode), and the CTA band
@@ -5684,27 +5689,19 @@ function wizInit(){
     wizOpen(4,true);
   };
   $$('.wz-prev').forEach(b=>b.onclick=()=>wizOpen(+b.dataset.wzPrev,true));
-  /* Forced 1→4: step N just became filled while the open step is N (N<4)
-     → advance to N+1. Driven by the same rAF-debounced observers as the
-     badge repaint; the filled-state flip makes it fire exactly once per
-     completion. _wzPrevFilled null = first paint, no auto-advance. */
-  let _wizRaf3=null;
-  const _wizAuto=()=>{if(_wizRaf3)return;_wizRaf3=requestAnimationFrame(()=>{
-    _wizRaf3=null;
-    if(!$('#view-analyze')||$('#view-analyze').classList.contains('hide'))return;
-    const openEl=$('.acc-item.open');const open=openEl?+openEl.dataset.step:wizStep();
-    if(open<4&&_wzPrevFilled&&!_wzPrevFilled[open-1]&&wizFilled()[open-1])wizOpen(open+1,true);
-  });};
+  /* 2026-11-28 (round 4, tibo): the input/change/MutationObserver only
+     REPAINT the .done badges + the CTA band — they NEVER open or close a
+     section. (The round-2 auto-advance lived here: it advanced N→N+1 when
+     step N became filled, but _wzPrevFilled was never refreshed so the
+     guard was a no-op — the open step closed on every input tick.) */
   let _wizRaf2=null;
   const _wizDeb=()=>{
     if(_wizRaf2)return;_wizRaf2=requestAnimationFrame(()=>{_wizRaf2=null;wizSync();});
-    _wizAuto();
   };
   $('#view-analyze').addEventListener('change',_wizDeb);
   $('#view-analyze').addEventListener('input',_wizDeb);
   new MutationObserver(_wizDeb).observe($('#view-analyze'),{subtree:true,childList:true,characterData:true});
   wizSync();
-  _wzPrevFilled=wizFilled();
 }
 /* ---------------- mode toggle & file drops ---------------- */
 $('#mode-seg').addEventListener('click',e=>{
@@ -6175,9 +6172,9 @@ function naturalFiles(list){
    "selected" for the next one. The task-level context (assignment card 1 +
    target + rubric) is deliberately untouched. */
 $('#student').addEventListener('change',function(){
-  /* 2026-11-28 accordion: picking a student = step 2 is done → the work step
-     is the one to fill next (the forced 1→4 progression). */
-  wizOpen(3,true);
+  /* 2026-11-28 (round 4, tibo): picking a student no longer force-jumps to
+     step 3 — that was another input-driven close. ONLY Next/Back/chevron
+     move the open section. The work-clear below still runs. */
   currenasgnFiles.length=0;
   const tf=$('#img-file');if(tf)tf.value='';
   const wt=$('#written-text');if(wt)wt.value='';
