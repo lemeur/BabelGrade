@@ -116,15 +116,21 @@ def pick(pg, mode="port"):
        the left/right .ev-col. Returns the level that was picked. """
     return pg.evaluate("""(mode)=>{
         if(mode==='port'){
-            const on=document.querySelector('#ev-cols .ev-lvl-btn.on');
-            const lv=on?on.dataset.lv:null;
-            const order=['A1','A2','B1','B2','C1','C2'];
-            const i=lv?order.indexOf(lv):-1;
-            const target=(i<5?order[i+1]:order[0]);
-            const btn=document.querySelector(`#ev-cols .ev-lvl-btn[data-pick="${target}"]`);
-            if(!btn)return null; btn.click(); return target;}
-        const s=document.querySelector('#ev-cols .ev-col[data-pos="right"]')
-            ||document.querySelector('#ev-cols .ev-col[data-pos="left"]');
+          const on=document.querySelector('#ev-cols .ev-lvl-btn.on');
+          const lv=on?on.dataset.lv:null;
+          const order=['A1','A2','B1','B2','C1','C2'];
+          const i=lv?order.indexOf(lv):-1;
+          const target=(i<5?order[i+1]:order[0]);
+          const btn=document.querySelector(`#ev-cols .ev-lvl-btn[data-pick="${target}"]`);
+          if(!btn)return null; btn.click(); return target;}
+        /* 2026-11-28: pick a side column that actually HAS a level. The
+           right column at the top of the scale (entered=C2) is the empty
+           "fin" cap (no data-lv) — clicking it changes nothing, so the
+           session stays clean and the L2/L4 exit-bar asserts fail. Prefer
+           the right-most column that carries a real level. */
+        const side=[...document.querySelectorAll('#ev-cols .ev-col')]
+          .filter(c=>c.dataset.pos!=='center'&&c.dataset.lv);
+        const s=side[side.length-1]||null;
         if(!s)return null; s.click(); return s.dataset.lv;}""", mode)
 
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
