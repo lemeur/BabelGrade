@@ -1918,7 +1918,6 @@ g.g-exit{pointer-events:none}
     <div class="card">
       <div class="row" style="align-items:center;margin-bottom:6px">
         <h2 style="margin:0"><span data-i18n="assignments.title">Assignments</span> <span class="pill muted" data-i18n="assignments.sub">the work to be assessed</span></h2>
-        <button class="btn ghost" id="asg-adhoc" style="flex:0 0 auto" data-i18n="assignments.evaluateAdhoc">✍️ Evaluate without assignment</button>
         <button class="btn" id="asg-new" style="flex:0 0 auto;margin-left:auto">+ <span data-i18n="assignments.new">New assignment</span></button>
       </div>
       <div class="muted" style="margin-bottom:12px" data-i18n="assignments.help"></div>
@@ -2086,9 +2085,16 @@ g.g-exit{pointer-events:none}
        (upload -> extracting -> review), like the evaluator modals. -->
   <div id="roster-overlay" class="modal-overlay hide">
     <div class="modal-box" role="dialog" aria-modal="true" style="max-width:680px">
+      <!-- Persistent header: same shape as the other modals (title left, close
+           right) so the import can be aborted at ANY step, not only by
+           finalizing (tibo 2026-11-29: no way back to the menu without a
+           header like the other pages). -->
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+        <h3 style="margin:0" data-i18n="roster.title">Import a class from photos</h3>
+        <button class="btn sm ghost" id="roster-close" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
       <!-- STEP 1 · upload -->
       <div id="roster-step-upload">
-        <h3 data-i18n="roster.title">Import a class from photos</h3>
         <p class="muted" data-i18n="roster.help" style="margin:0 0 10px">Photo(s) of the school's student list — the class name, the school and the students' names are read automatically, then checked before anything is created.</p>
         <div class="drop" id="roster-drop">
           <b data-i18n="roster.dropTitle">Drop the roster photo(s)</b>
@@ -2597,7 +2603,7 @@ const I18N={
   'hist.from':'from','hist.scanned':'scanned PDF — no text layer, read via vision','hist.listen':'listen to the source audio','hist.downloadPdf':'download the source PDF','hist.download':'download','hist.page':'Page','hist.readBy':'read by the model',
   'assignments.title':'Assignments','assignments.sub':'the work to be assessed',
   'assignments.help':'An assignment is the work given to students: instruction, source document, target level and optional evaluation instructions. An evaluation is one student’s work on it (plus its AI report). Create one with “New assignment” — it opens the evaluator directly — or save any evaluator form with “Save as assignment”.',
-  'assignments.add':'New assignment','assignments.new':'New assignment','assignments.evaluateAdhoc':'✍️ Evaluate without assignment','assignments.editTitle':'Edit assignment','assignments.name':'Name','assignments.level':'Target level','assignments.instruction':'Instruction (given to students)',
+  'assignments.add':'New assignment','assignments.new':'New assignment','assignments.editTitle':'Edit assignment','assignments.name':'Name','assignments.level':'Target level','assignments.instruction':'Instruction (given to students)',
   'assignments.doc':'Source document (the work is based on it)','assignments.eval':'Evaluation instructions (optional)','assignments.evalPh':'What to check in this work…','assignments.addBtn':'Save assignment','assignments.delConfirm':'Delete assignment “{name}” ?','assignments.delConfirmLinked':'Delete assignment “{name}”? {n} evaluation(s) are linked to it — they keep their context snapshot and analyses but lose the assignment link.',
   'assignments.editNote':'Editing: the name, level and text fields below are updated. For the files below — leave a box empty to keep its current file, drop a new file to replace it, or press × to remove it.',
   'assignments.instrPdf':'📄 Instruction PDF','assignments.instrPdfHint':'optional — text is extracted',
@@ -2682,7 +2688,7 @@ const I18N={
   'hist.from':'de','hist.scanned':'PDF scanné — pas de couche texte, lu par vision','hist.listen':'écouter l’audio source','hist.downloadPdf':'télécharger le PDF source','hist.download':'télécharger','hist.page':'Page','hist.readBy':'lu par le modèle',
   'assignments.title':'Sujets','assignments.sub':'le travail à évaluer',
   'assignments.help':'Un sujet est le travail donné aux élèves : consigne, document source, niveau cible et consignes d’évaluation (facultatif). Une évaluation est une production d’élève sur ce sujet (et son rapport IA). Créez-en un avec « Nouveau sujet » — l’évaluateur s’ouvre directement — ou enregistrez n’importe quel formulaire avec « Enregistrer en sujet ».',
-  'assignments.add':'Nouveau sujet','assignments.new':'Nouveau sujet','assignments.evaluateAdhoc':'✍️ Évaluer sans sujet','assignments.editTitle':'Modifier le sujet','assignments.name':'Nom','assignments.level':'Niveau cible','assignments.instruction':'Consigne (donnée aux élèves)',
+  'assignments.add':'Nouveau sujet','assignments.new':'Nouveau sujet','assignments.editTitle':'Modifier le sujet','assignments.name':'Nom','assignments.level':'Niveau cible','assignments.instruction':'Consigne (donnée aux élèves)',
   'assignments.doc':'Document source (le travail s’y base)','assignments.eval':'Consignes d’évaluation (facultatif)','assignments.evalPh':'Ce qu’il faut vérifier dans ce travail…','assignments.addBtn':'Enregistrer le sujet','assignments.delConfirm':'Supprimer le sujet « {name} » ?','assignments.delConfirmLinked':'Supprimer le sujet « {name} » ? {n} évaluation(s) y sont liées — elles conservent leur instantané de contexte et leurs analyses, mais perdent le lien au sujet.',
   'assignments.editNote':'Édition : le nom, le niveau et les champs texte ci-dessous sont mis à jour. Pour les fichiers ci-dessous — laissez un emplacement vide pour conserver le fichier actuel, déposez un nouveau fichier pour le remplacer, ou appuyez sur × pour le retirer.',
   'assignments.instrPdf':'📄 PDF de la consigne','assignments.instrPdfHint':'facultatif — le texte est extrait',
@@ -2767,7 +2773,7 @@ const I18N={
   'hist.from':'de','hist.scanned':'PDF escaneado — sin capa de texto, leído por visión','hist.listen':'escuchar el audio fuente','hist.downloadPdf':'descargar el PDF fuente','hist.download':'descargar','hist.page':'Página','hist.readBy':'leído por el modelo',
   'assignments.title':'Tareas','assignments.sub':'el trabajo a evaluar',
   'assignments.help':'Una tarea es el trabajo dado a los estudiantes: consigna, documento fuente, nivel objetivo y consignas de evaluación (opcional). Una evaluación es la producción de un estudiante sobre esa tarea (y su informe de IA). Crea una con «Nueva tarea» — se abre el evaluador directamente — o guarda cualquier formulario con «Guardar como tarea».',
-  'assignments.add':'Nueva tarea','assignments.new':'Nueva tarea','assignments.evaluateAdhoc':'✍️ Evaluar sin tarea','assignments.editTitle':'Editar tarea','assignments.name':'Nombre','assignments.level':'Nivel objetivo','assignments.instruction':'Consigna (dada a los estudiantes)',
+  'assignments.add':'Nueva tarea','assignments.new':'Nueva tarea','assignments.editTitle':'Editar tarea','assignments.name':'Nombre','assignments.level':'Nivel objetivo','assignments.instruction':'Consigna (dada a los estudiantes)',
   'assignments.doc':'Documento fuente (el trabajo se basa en él)','assignments.eval':'Consignas de evaluación (opcional)','assignments.evalPh':'Qué comprobar en este trabajo…','assignments.addBtn':'Guardar tarea','assignments.delConfirm':'¿Borrar la tarea «{name}» ?','assignments.delConfirmLinked':'¿Borrar la tarea «{name}»? {n} evaluación(es) están vinculadas — conservan su instantánea de contexto y sus análisis, pero pierden el enlace a la tarea.',
   'assignments.editNote':'Edición: el nombre, el nivel y los campos de texto se actualizan. Para los archivos — deja un recuadro vacío para conservar el archivo actual, suelta un archivo nuevo para reemplazarlo, o pulsa × para quitarlo.',
   'assignments.instrPdf':'📄 PDF de la consigna','assignments.instrPdfHint':'opcional — el texto se extrae',
@@ -2852,7 +2858,7 @@ const I18N={
   'hist.from':'aus','hist.scanned':'gescanntes PDF — keine Textebene, per Vision gelesen','hist.listen':'Quellaudio anhören','hist.downloadPdf':'Quell-PDF herunterladen','hist.download':'herunterladen','hist.page':'Seite','hist.readBy':'vom Modell gelesen',
   'assignments.title':'Aufgaben','assignments.sub':'die zu bewertende Arbeit',
   'assignments.help':'Eine Aufgabe ist die den Schüler:innen gestellte Arbeit: Anleitung, Quelldokument, Zielstufe und optional Bewertungsanweisungen. Eine Bewertung ist die Arbeit einer Schüler:in zu dieser Aufgabe (mit KI-Bericht). Erstelle eine mit „Neue Aufgabe” — der Bewerter öffnet sich direkt — oder speichere jedes Formular mit „Als Aufgabe speichern”.',
-  'assignments.add':'Neue Aufgabe','assignments.new':'Neue Aufgabe','assignments.evaluateAdhoc':'✍️ Ohne Aufgabe bewerten','assignments.editTitle':'Aufgabe bearbeiten','assignments.name':'Name','assignments.level':'Zielstufe','assignments.instruction':'Anleitung (den Schüler:innen gestellt)',
+  'assignments.add':'Neue Aufgabe','assignments.new':'Neue Aufgabe','assignments.editTitle':'Aufgabe bearbeiten','assignments.name':'Name','assignments.level':'Zielstufe','assignments.instruction':'Anleitung (den Schüler:innen gestellt)',
   'assignments.doc':'Quelldokument (die Arbeit basiert darauf)','assignments.eval':'Bewertungsanweisungen (optional)','assignments.evalPh':'Was in dieser Arbeit zu prüfen ist…','assignments.addBtn':'Aufgabe speichern','assignments.delConfirm':'Aufgabe „{name}“ löschen?','assignments.delConfirmLinked':'Aufgabe „{name}“ löschen? {n} Bewertung(en) sind verknüpft — sie behalten ihren Kontext-Snapshot und ihre Analysen, verlieren aber den Aufgabenlink.',
   'assignments.editNote':'Bearbeitung: Name, Stufe und die Textfelder unten werden aktualisiert. Für die Dateien unten — lassen Sie ein Feld leer, um die aktuelle Datei zu behalten, legen Sie eine neue Datei ab, um sie zu ersetzen, oder drücken Sie ×, um sie zu entfernen.',
   'assignments.instrPdf':'📄 Anleitung PDF','assignments.instrPdfHint':'optional — Text wird extrahiert',
@@ -3597,8 +3603,6 @@ window.addEventListener('resize',()=>{
 $('#home-advanced').addEventListener('click',()=>navGo('assignments',null,{scroll:true}));
 $('#hdr-home').addEventListener('click',()=>navGo('home',null,{scroll:true}));
 $('#home-reopen').addEventListener('click',openMenu);
-/* assignments view: ad-hoc evaluation button */
-$('#asg-adhoc').addEventListener('click',goEvaluate);
 /* ---------------- point 10: printable attestation sheet (the clean paper) ----------------
    A dedicated administrative document rendered into #print-root (a body-level
    element, hidden on screen, the ONLY thing shown under @media print). It is
@@ -4616,6 +4620,7 @@ function closeRosterImport(){
   $('#roster-overlay').classList.add('hide');
 }
 $('#s-import-photos').onclick=()=>openRosterImport();
+$('#roster-close').onclick=()=>closeRosterImport();
 $('#roster-close2').onclick=()=>closeRosterImport();
 $('#roster-overlay').addEventListener('click',e=>{if(e.target===e.currentTarget)closeRosterImport();});
 document.addEventListener('keydown',e=>{

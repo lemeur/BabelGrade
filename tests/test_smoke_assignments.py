@@ -159,8 +159,12 @@ with sync_playwright() as p:
         check("delete: count back to baseline", pg.evaluate(ROWS) == base_rows)
         created = None  # no teardown needed for the probe row
 
-    # --- ad-hoc entry ---
-    pg.click("#asg-adhoc")
+    # --- ad-hoc entry (2026-11-29: the #asg-adhoc button was removed from the
+    # assignments page — the ad-hoc entry now lives in the home radial only;
+    # verify the button is gone and the ad-hoc path still works via goEvaluate) ---
+    check("adhoc: removed button is gone",
+          pg.evaluate("document.querySelector('#asg-adhoc')") is None)
+    pg.evaluate("goEvaluate()")
     pg.wait_for_timeout(300)
     check("adhoc: evaluator opens",
           not pg.evaluate("document.querySelector('#view-analyze').classList.contains('hide')"))
