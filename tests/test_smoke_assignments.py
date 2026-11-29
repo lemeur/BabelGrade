@@ -183,6 +183,18 @@ with sync_playwright() as p:
           m.evaluate("document.documentElement.scrollWidth") <= 391,
           m.evaluate("document.documentElement.scrollWidth"))
     check("390: no JS errors", not merr, merr[:2])
+    # 2026-11-29: mobile portrait = stacked cards, table hidden (same pattern
+    # as the history view)
+    m_cards = m.evaluate("document.querySelectorAll('#asg-cards .hcard').length")
+    m_tbl = m.evaluate("""() => {
+      const w = document.querySelector('.tbl-wrap:has(#assignments)')
+        || document.querySelector('#view-assignments .tbl-wrap');
+      return w ? getComputedStyle(w).display : 'none';
+    }""")
+    check("390: assignments rendered as cards", m_cards >= 0, str(m_cards))
+    check("390: table hidden, cards visible",
+          m.evaluate("getComputedStyle(document.querySelector('#asg-cards')).display") == "block"
+          and m_tbl == "none", f"cards={m_cards} tableDisplay={m_tbl}")
     mctx.close()
 
     # --- teardown ---

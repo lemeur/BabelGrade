@@ -698,6 +698,10 @@ tr[data-sub].sel td:first-child,tr[data-sub]:focus-visible td:first-child{box-sh
 .detail-head .x{margin-left:auto}
 /* history cards: mobile stacked layout (hidden on desktop, shown <=760px) */
 #hist-cards{display:none}
+/* assignments cards: same pattern — mobile stacked layout, table kept on desktop */
+#asg-cards{display:none}
+.hcard-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.hcard-acts .btn{display:inline-block;min-width:34px;padding:4px 0;text-align:center}
 .hcard{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:10px 12px;margin-bottom:10px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .hcard:active{background:var(--bg)}
 .hcard.sel{border-color:var(--acc);background:var(--acc-soft)}
@@ -842,6 +846,9 @@ table.conv-tab thead td.conv-bd{font-weight:700}
   .hist-hint-mobile{display:none!important}
   #hist-cards{display:block}
   .tbl-wrap:has(#hist){display:none}
+  /* 2026-11-29: assignments = stacked cards on mobile too (same pattern) */
+  #asg-cards{display:block}
+  .tbl-wrap:has(#assignments){display:none}
   .hcard{margin-bottom:10px;padding:12px}
   .hcard-top b{font-size:15px}
   .hcard-top .btn{min-height:44px;min-width:44px;flex:0 0 auto;margin-left:auto}
@@ -1921,7 +1928,6 @@ g.g-exit{pointer-events:none}
         <h2 style="margin:0"><span data-i18n="assignments.title">Assignments</span> <span class="pill muted" data-i18n="assignments.sub">the work to be assessed</span></h2>
         <button class="btn" id="asg-new" style="flex:0 0 auto;margin-left:auto">+ <span data-i18n="assignments.new">New assignment</span></button>
       </div>
-      <div class="muted" style="margin-bottom:12px" data-i18n="assignments.help"></div>
       <div class="row" style="align-items:center;margin-bottom:10px">
         <button class="ftl off" id="asg-filter-tgl" title="Filters">🔍 <span data-i18n="f.filters">Filters</span><span class="ftl-n hide" id="asg-ftl-n"></span></button>
       </div>
@@ -1935,6 +1941,8 @@ g.g-exit{pointer-events:none}
         <div style="flex:0 0 auto;align-self:flex-end"><button class="btn ghost" id="asg-filter-clear" data-i18n="hist.reset">Reset</button></div>
       </div>
       <div class="tbl-wrap"><table id="assignments"><caption data-i18n="nav.assignments">Assignments</caption><thead><tr><th data-i18n="asgn.name" scope="col">Name</th><th data-i18n="asgn.level" scope="col">Level</th><th data-i18n="asgn.type" scope="col">Type</th><th data-i18n="asgn.resources" scope="col">Resources</th><th data-i18n="asgn.subs" scope="col">Submissions</th><th data-i18n="asgn.since" scope="col">Since</th><th scope="col"></th></tr></thead><tbody></tbody></table></div>
+      <!-- mobile: stacked cards (1 assignment = 1 card), like the history view -->
+      <div id="asg-cards"></div>
     </div>
   </section>
 
@@ -2603,7 +2611,7 @@ const I18N={
   'hist.evalInstr':'Evaluation instructions','hist.copyPhotos':'Copy photos','hist.showDoc':'Show full document',
   'hist.from':'from','hist.scanned':'scanned PDF — no text layer, read via vision','hist.listen':'listen to the source audio','hist.downloadPdf':'download the source PDF','hist.download':'download','hist.page':'Page','hist.readBy':'read by the model',
   'assignments.title':'Assignments','assignments.sub':'the work to be assessed',
-  'assignments.help':'An assignment is the work given to students: instruction, source document, target level and optional evaluation instructions. An evaluation is one student’s work on it (plus its AI report). Create one with “New assignment” — it opens the evaluator directly — or save any evaluator form with “Save as assignment”.',
+
   'assignments.add':'New assignment','assignments.new':'New assignment','assignments.editTitle':'Edit assignment','assignments.name':'Name','assignments.level':'Target level','assignments.instruction':'Instruction (given to students)',
   'assignments.doc':'Source document (the work is based on it)','assignments.eval':'Evaluation instructions (optional)','assignments.evalPh':'What to check in this work…','assignments.addBtn':'Save assignment','assignments.delConfirm':'Delete assignment “{name}” ?','assignments.delConfirmLinked':'Delete assignment “{name}”? {n} evaluation(s) are linked to it — they keep their context snapshot and analyses but lose the assignment link.',
   'assignments.editNote':'Editing: the name, level and text fields below are updated. For the files below — leave a box empty to keep its current file, drop a new file to replace it, or press × to remove it.',
@@ -2688,7 +2696,7 @@ const I18N={
   'hist.evalInstr':'Consignes d’évaluation','hist.copyPhotos':'Photos de la copie','hist.showDoc':'Afficher le document complet',
   'hist.from':'de','hist.scanned':'PDF scanné — pas de couche texte, lu par vision','hist.listen':'écouter l’audio source','hist.downloadPdf':'télécharger le PDF source','hist.download':'télécharger','hist.page':'Page','hist.readBy':'lu par le modèle',
   'assignments.title':'Sujets','assignments.sub':'le travail à évaluer',
-  'assignments.help':'Un sujet est le travail donné aux élèves : consigne, document source, niveau cible et consignes d’évaluation (facultatif). Une évaluation est une production d’élève sur ce sujet (et son rapport IA). Créez-en un avec « Nouveau sujet » — l’évaluateur s’ouvre directement — ou enregistrez n’importe quel formulaire avec « Enregistrer en sujet ».',
+
   'assignments.add':'Nouveau sujet','assignments.new':'Nouveau sujet','assignments.editTitle':'Modifier le sujet','assignments.name':'Nom','assignments.level':'Niveau cible','assignments.instruction':'Consigne (donnée aux élèves)',
   'assignments.doc':'Document source (le travail s’y base)','assignments.eval':'Consignes d’évaluation (facultatif)','assignments.evalPh':'Ce qu’il faut vérifier dans ce travail…','assignments.addBtn':'Enregistrer le sujet','assignments.delConfirm':'Supprimer le sujet « {name} » ?','assignments.delConfirmLinked':'Supprimer le sujet « {name} » ? {n} évaluation(s) y sont liées — elles conservent leur instantané de contexte et leurs analyses, mais perdent le lien au sujet.',
   'assignments.editNote':'Édition : le nom, le niveau et les champs texte ci-dessous sont mis à jour. Pour les fichiers ci-dessous — laissez un emplacement vide pour conserver le fichier actuel, déposez un nouveau fichier pour le remplacer, ou appuyez sur × pour le retirer.',
@@ -2773,7 +2781,7 @@ const I18N={
   'hist.evalInstr':'Consignas de evaluación','hist.copyPhotos':'Fotos de la copia','hist.showDoc':'Mostrar el documento completo',
   'hist.from':'de','hist.scanned':'PDF escaneado — sin capa de texto, leído por visión','hist.listen':'escuchar el audio fuente','hist.downloadPdf':'descargar el PDF fuente','hist.download':'descargar','hist.page':'Página','hist.readBy':'leído por el modelo',
   'assignments.title':'Tareas','assignments.sub':'el trabajo a evaluar',
-  'assignments.help':'Una tarea es el trabajo dado a los estudiantes: consigna, documento fuente, nivel objetivo y consignas de evaluación (opcional). Una evaluación es la producción de un estudiante sobre esa tarea (y su informe de IA). Crea una con «Nueva tarea» — se abre el evaluador directamente — o guarda cualquier formulario con «Guardar como tarea».',
+
   'assignments.add':'Nueva tarea','assignments.new':'Nueva tarea','assignments.editTitle':'Editar tarea','assignments.name':'Nombre','assignments.level':'Nivel objetivo','assignments.instruction':'Consigna (dada a los estudiantes)',
   'assignments.doc':'Documento fuente (el trabajo se basa en él)','assignments.eval':'Consignas de evaluación (opcional)','assignments.evalPh':'Qué comprobar en este trabajo…','assignments.addBtn':'Guardar tarea','assignments.delConfirm':'¿Borrar la tarea «{name}» ?','assignments.delConfirmLinked':'¿Borrar la tarea «{name}»? {n} evaluación(es) están vinculadas — conservan su instantánea de contexto y sus análisis, pero pierden el enlace a la tarea.',
   'assignments.editNote':'Edición: el nombre, el nivel y los campos de texto se actualizan. Para los archivos — deja un recuadro vacío para conservar el archivo actual, suelta un archivo nuevo para reemplazarlo, o pulsa × para quitarlo.',
@@ -2858,7 +2866,7 @@ const I18N={
   'hist.evalInstr':'Bewertungsanweisungen','hist.copyPhotos':'Fotos des Blatts','hist.showDoc':'Volles Dokument anzeigen',
   'hist.from':'aus','hist.scanned':'gescanntes PDF — keine Textebene, per Vision gelesen','hist.listen':'Quellaudio anhören','hist.downloadPdf':'Quell-PDF herunterladen','hist.download':'herunterladen','hist.page':'Seite','hist.readBy':'vom Modell gelesen',
   'assignments.title':'Aufgaben','assignments.sub':'die zu bewertende Arbeit',
-  'assignments.help':'Eine Aufgabe ist die den Schüler:innen gestellte Arbeit: Anleitung, Quelldokument, Zielstufe und optional Bewertungsanweisungen. Eine Bewertung ist die Arbeit einer Schüler:in zu dieser Aufgabe (mit KI-Bericht). Erstelle eine mit „Neue Aufgabe” — der Bewerter öffnet sich direkt — oder speichere jedes Formular mit „Als Aufgabe speichern”.',
+
   'assignments.add':'Neue Aufgabe','assignments.new':'Neue Aufgabe','assignments.editTitle':'Aufgabe bearbeiten','assignments.name':'Name','assignments.level':'Zielstufe','assignments.instruction':'Anleitung (den Schüler:innen gestellt)',
   'assignments.doc':'Quelldokument (die Arbeit basiert darauf)','assignments.eval':'Bewertungsanweisungen (optional)','assignments.evalPh':'Was in dieser Arbeit zu prüfen ist…','assignments.addBtn':'Aufgabe speichern','assignments.delConfirm':'Aufgabe „{name}“ löschen?','assignments.delConfirmLinked':'Aufgabe „{name}“ löschen? {n} Bewertung(en) sind verknüpft — sie behalten ihren Kontext-Snapshot und ihre Analysen, verlieren aber den Aufgabenlink.',
   'assignments.editNote':'Bearbeitung: Name, Stufe und die Textfelder unten werden aktualisiert. Für die Dateien unten — lassen Sie ein Feld leer, um die aktuelle Datei zu behalten, legen Sie eine neue Datei ab, um sie zu ersetzen, oder drücken Sie ×, um sie zu entfernen.',
@@ -5141,6 +5149,35 @@ function renderAssignmentsTable(){
           <button class="btn ghost sm" data-assignedit="${x.id}" title="${esc(t('asgn.edit'))}" aria-label="${esc(t('asgn.edit'))}">✎</button>
           <button class="btn danger sm" data-assigndel="${x.id}" data-name="${esc(x.name)}" title="${esc(t('asgn.del'))}" aria-label="${esc(t('asgn.del'))}">✕</button></td></tr>`;
   }).join('')||`<tr><td colspan="7" class="muted">${ASSIGNMENTS.length?t('asgn.emptyFiltered'):t('assignments.empty')}</td></tr>`;
+  /* mobile: stacked cards (1 assignment = 1 card), same data-* contract as the
+     rows so the delegated click handler works on both — mirrors #hist-cards */
+  $('#asg-cards').innerHTML=rows.map(x=>{
+    const res=resBadges(resOf(x));
+    const sk=asgnSkillOf(x), kd=asgnKindOf(x);
+    const typeCell=(sk||kd)
+      ?`<span class="pill skill k-${kd||'unknown'}">${sk?esc(t('skill.'+sk))+' · ':''}${kd?esc(t('mode.'+kd)):'—'}</span>`
+      :'<span class="muted">—</span>';
+    return `
+    <div class="hcard">
+      <div class="hcard-top">
+        <b>${esc(x.name)}</b>
+        ${x.target_level?levelPill(x.target_level):'<span class="muted">—</span>'}
+      </div>
+      <div class="hcard-meta">
+        ${typeCell}
+        ${x.submission_count>0
+          ?` · <button class="btn ghost sm subslink" data-assignsubs="${x.id}" style="min-width:auto;padding:2px 8px">${x.submission_count} ${esc(t('asgn.subs').toLowerCase())}</button>`
+          :` · <span class="muted">0 ${esc(t('asgn.subs').toLowerCase())}</span>`}
+        <span class="muted"> · ${esc((x.created_at||'').slice(0,10))}</span>
+      </div>
+      <div class="hcard-sub">${res}</div>
+      <div class="hcard-acts">${x.submission_count>2?`<button class="btn ghost sm" data-assignstats="${x.id}" title="${esc(t('asgn.stats'))}" aria-label="${esc(t('asgn.stats'))}">📊</button>`:''}
+        <button class="btn ghost sm" data-assignview="${x.id}" title="${esc(t('asgn.details'))}" aria-label="${esc(t('asgn.details'))}">👁</button>
+        <button class="btn ghost sm" data-assignuse="${x.id}" title="${esc(t('asgn.use'))}" aria-label="${esc(t('asgn.use'))}">▶</button>
+        <button class="btn ghost sm" data-assignedit="${x.id}" title="${esc(t('asgn.edit'))}" aria-label="${esc(t('asgn.edit'))}">✎</button>
+        <button class="btn danger sm" data-assigndel="${x.id}" data-name="${esc(x.name)}" title="${esc(t('asgn.del'))}" aria-label="${esc(t('asgn.del'))}">✕</button></div>
+    </div>`;
+  }).join('')||`<div class="card muted">${ASSIGNMENTS.length?t('asgn.emptyFiltered'):t('assignments.empty')}</div>`;
   _ftlPaint('asg');   /* repaint the 🔍 active-filter count after any re-render */
 }
 /* list filter wiring (debounced re-render; the cache is NOT refetched) */
@@ -5176,7 +5213,7 @@ function goEvaluateAssignments(id){
   _closeHistDetail();                 /* land on the list, not a stale detail */
   $('#nav button[data-view="history"]').click();   /* switches view + loads history */
 }
-$('#assignments').addEventListener('click',async e=>{
+$('#view-assignments').addEventListener('click',async e=>{
   /* point 11 (2026-10-10): click the Submissions count → Evaluations view
      pre-filtered to this assignment's productions */
   const subs=e.target.dataset.assignsubs;
