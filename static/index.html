@@ -275,26 +275,27 @@ button.btn:disabled{opacity:.5;cursor:wait}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
     transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
-/* Roster photo import (2026-11-08): photo thumbnails in the modal dropzone
+/* Roster photo import (2026-11-08; 2026-11-29: modal -> proper view
+   #view-roster, under the global header): photo thumbnails in the dropzone
    + the editable review rows (compact inputs, first/last split). */
-#roster-overlay .r-photos{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-#roster-overlay .r-photo{position:relative;width:84px;border:1px solid var(--line);
+#view-roster .r-photos{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#view-roster .r-photo{position:relative;width:84px;border:1px solid var(--line);
   border-radius:8px;overflow:hidden;background:#fff}
-#roster-overlay .r-photo img{display:block;width:100%;height:64px;object-fit:cover}
-#roster-overlay .r-photo-x{position:absolute;top:2px;right:2px;width:18px;height:18px;
+#view-roster .r-photo img{display:block;width:100%;height:64px;object-fit:cover}
+#view-roster .r-photo-x{position:absolute;top:2px;right:2px;width:18px;height:18px;
   border:0;border-radius:50%;background:rgba(15,23,42,.7);color:#fff;font-size:11px;
   line-height:18px;padding:0;cursor:pointer}
-#roster-overlay .r-photo-x:hover{background:var(--err)}
-#roster-overlay .roster-rows{border:1px solid var(--line);border-radius:10px;
+#view-roster .r-photo-x:hover{background:var(--err)}
+#view-roster .roster-rows{border:1px solid var(--line);border-radius:10px;
   max-height:320px;overflow:auto;margin-top:8px}
-#roster-overlay .roster-rows table{margin:0}
-#roster-overlay .roster-rows th{position:sticky;top:0;background:#f8fafc;z-index:1}
-#roster-overlay .roster-rows input[type=text]{width:100%;min-width:60px;padding:5px 8px;
+#view-roster .roster-rows table{margin:0}
+#view-roster .roster-rows th{position:sticky;top:0;background:#f8fafc;z-index:1}
+#view-roster .roster-rows input[type=text]{width:100%;min-width:60px;padding:5px 8px;
   font-size:13.5px;border:1px solid transparent;border-radius:6px;background:transparent}
-#roster-overlay .roster-rows input[type=text]:hover{border-color:var(--line)}
-#roster-overlay .roster-rows input[type=text]:focus{outline:none;border-color:var(--acc);
+#view-roster .roster-rows input[type=text]:hover{border-color:var(--line)}
+#view-roster .roster-rows input[type=text]:focus{outline:none;border-color:var(--acc);
   background:#fff}
-#roster-overlay .roster-rows tr.off{opacity:.45}
+#view-roster .roster-rows tr.off{opacity:.45}
 /* AI banner (dual-mode: run the AI before or after the teacher's evaluation).
    Rendered dynamically inside #report / #hist-report, so scope by class not id. */
 .ai-banner-card{--ai:#7c3aed;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:14px;margin-bottom:14px}
@@ -2081,17 +2082,17 @@ g.g-exit{pointer-events:none}
     </div>
   </div>
 
-  <!-- Roster photo import modal (2026-11-08): one modal, 3 states
-       (upload -> extracting -> review), like the evaluator modals. -->
-  <div id="roster-overlay" class="modal-overlay hide">
-    <div class="modal-box" role="dialog" aria-modal="true" style="max-width:680px">
-      <!-- Persistent header: same shape as the other modals (title left, close
-           right) so the import can be aborted at ANY step, not only by
-           finalizing (tibo 2026-11-29: no way back to the menu without a
-           header like the other pages). -->
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
-        <h3 style="margin:0" data-i18n="roster.title">Import a class from photos</h3>
-        <button class="btn sm ghost" id="roster-close" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+  <!-- Roster photo import (2026-11-08; 2026-11-29: NOUVELLE PAGE, plus modale)
+       2026-11-29 (tibo) : l'import doit être une vraie page de l'app, avec le
+       même en-tête global (logo BabelGrade + langue + profil) que les autres
+       vues — la modale le recouvrait (z-80 > header z-74). Section dans
+       .wrap, 3 étapes (upload -> extracting -> review), retour = #roster-back
+       ou le back du navigateur (annule le job en cours, cf. closeRosterView). -->
+  <section id="view-roster" class="hide">
+    <div class="card">
+      <div class="detail-head">
+        <button class="btn ghost" id="roster-back" data-i18n="st.back">← Back</button>
+        <h2 style="margin:0" data-i18n="roster.title">Import a class from photos</h2>
       </div>
       <!-- STEP 1 · upload -->
       <div id="roster-step-upload">
@@ -2132,11 +2133,11 @@ g.g-exit{pointer-events:none}
         </thead><tbody id="roster-tbody"></tbody></table></div>
         <div style="display:flex;gap:8px;margin-top:12px;align-items:center">
           <button class="btn" id="roster-commit"></button>
-          <button class="btn ghost" id="roster-close2" data-i18n="conf.cancel">Cancel</button>
+          <button class="btn ghost" id="roster-back2" data-i18n="st.back">← Back</button>
         </div>
       </div>
     </div>
-  </div>
+  </section>
 
 </main>
 
@@ -2403,7 +2404,7 @@ let asgnEditId=null, _confirmResolve=null, _detailSub=null, _detailAid=null;
    attribute (#eval, #annot); #lvl-sheet flips its own `.show` class.
    ================================================================ */
 const FOCUS_TRAP = {
-  classSel: '#confirm-overlay,#roster-overlay,#assignment-detail-overlay,#assignment-edit-overlay,#job-json-overlay,#lvl-sheet,#lightbox',
+  classSel: '#confirm-overlay,#assignment-detail-overlay,#assignment-edit-overlay,#job-json-overlay,#lvl-sheet,#lightbox',
   attrSel:  '#eval,#annot',
   _raf: 0, _prevFocus: null,
   isOn(el){
@@ -3215,7 +3216,7 @@ const RADIAL_MENU=[
   ]},
   {id:'prepare',ico:'📚',i18n:'home.prepare',sub:[
     {id:'class',ico:'🏫',i18n:'home.prepClass',go:()=>navGo('students',null,{scroll:true})},
-    {id:'importclass',ico:'📷',i18n:'home.prepImportClass',go:()=>openRosterImport()},
+    {id:'importclass',ico:'📷',i18n:'home.prepImportClass',go:()=>navGo('roster',null,{scroll:true})},
     {id:'subject',ico:'📚',i18n:'home.prepSubject',go:()=>navGo('assignments',null,{scroll:true})},
   ]},
   /* "Mode avancé" n'est PAS un secteur (tibo, 2026-10-27) : le bouton
@@ -3919,6 +3920,10 @@ let _navReconcilePending=false; // set by back/forward so loadHistory reconciles
 
 function navApplyView(view,sub,opts){
   opts=opts||{};
+  /* 2026-11-29: leaving the roster import page via ANY navigation (nav bar,
+     radial, back) aborts the in-flight extraction — the old modal closed the
+     same way. An already-extracted draft is kept for re-entry (no cancel). */
+  if(view!=='roster'&&!$('#view-roster').classList.contains('hide'))_rosterAbort();
   document.body.classList.remove('home-active');   /* home-only header trims; home branch re-adds */
   pieClose();   /* radial v3: the home radial menu never overlays another view
                     (the home branch below re-opens it via rAF after layout). */
@@ -3942,6 +3947,9 @@ function navApplyView(view,sub,opts){
     return;
   }
   if(view==='evaluator'){_evaluatorEnter();requestAnimationFrame(syncHdrH);return;}
+  /* roster import (2026-11-29: modal -> page): like the evaluator, an
+     action view with the global header; _rosterEnter owns the section swap. */
+  if(view==='roster'){_rosterEnter();requestAnimationFrame(syncHdrH);return;}
   /* ststats: with a pending id, open that student's charts; without one, keep
      whatever is cached, else go home. openStudentStats() does the section
      swap itself (hides all .wrap sections) — same contract as the history
@@ -3971,12 +3979,19 @@ function navApplyView(view,sub,opts){
    "home" for browser back (stack top replaced, not pushed) and open the sub. */
 function _navTypedTo(entry){
   if(!entry||!entry.view)return;
-  if(!isNavView(entry.view)&&entry.view!=='evaluator'&&entry.view!=='ststats')return;
+  if(!isNavView(entry.view)&&!['evaluator','ststats','roster'].includes(entry.view))return;
   if(entry.view==='home'){
     /* typed #home = go to the simplified start screen (replaces the top). */
     NAV_HISTORY[NAV_HISTORY.length-1]={view:'home',sub:null};
     _navHashSeq=++_navHashSeq;history.replaceState({view:'home',sub:null},null,'#home');
     navApplyView('home');
+    return;
+  }
+  if(entry.view==='roster'){
+    /* the import page is an action view: adopt it as the stack top. */
+    NAV_HISTORY[NAV_HISTORY.length-1]={view:'roster',sub:null};
+    _navHashSeq=++_navHashSeq;history.replaceState({view:'roster',sub:null},null,'#roster');
+    navApplyView('roster');
     return;
   }
   const wantSub=entry.view==='history'||entry.view==='ststats'?entry.sub:null;
@@ -4066,7 +4081,7 @@ function navGo(view,sub,opts){
    apply the target entry, trim the forward branch. NEVER pushes. */
 function _navUserTo(entry){
   if(!entry||!entry.view)return;
-  if(!isNavView(entry.view)&&entry.view!=='evaluator'&&entry.view!=='ststats')return;
+  if(!isNavView(entry.view)&&!['evaluator','ststats','roster'].includes(entry.view))return;
   let i=NAV_HISTORY.length-1;
   while(i>=0&&!navEntriesEqual(NAV_HISTORY[i],entry))i--;
   if(i<0){_navTypedTo(entry);return;}   // 2026-10-14 P0: not in stack = typed address
@@ -4076,7 +4091,7 @@ function _navUserTo(entry){
 function _navParseHash(){
   const m=location.hash.replace(/^#/,'');if(!m)return null;
   const [v,s]=m.split('/');
-  const okV=isNavView(v)||v==='evaluator'||v==='ststats';
+  const okV=isNavView(v)||['evaluator','ststats','roster'].includes(v);
   if(!okV)return null;
   const entry={view:v,sub:(v==='history'||v==='ststats')?(s||null):null};
   return entry;
@@ -4605,26 +4620,57 @@ function rosterSetStep(n){
   ['roster-step-upload','roster-step-run','roster-step-review'].forEach((id,i)=>{
     $('#'+id).classList.toggle('hide',i+1!==n);});
 }
-function openRosterImport(){
+/* 2026-11-29 (tibo): the import is a PROPER PAGE (#view-roster), not a modal —
+   it navigates like the evaluator (navGo/navApplyView), so the global header
+   (logo + language + profile) stays visible. Entry = navGo('roster');
+   exit = #roster-back / browser back / any other navigation, which aborts an
+   in-flight extraction (same contract as the old modal close). */
+function _rosterReset(){
   ROSTER.files=[];ROSTER.jobId=null;ROSTER.draft=null;ROSTER.ctrl=null;
   $('#roster-thumbs').innerHTML='';$('#roster-classcode').value='';
   $('#roster-runbox').textContent='';
   rosterSetStep(1);
-  $('#roster-overlay').classList.remove('hide');
 }
-function closeRosterImport(){
+function _rosterEnter(){
+  _rosterBackPending=false;
+  /* re-entry after leaving with an extracted draft (job done — _rosterAbort
+     never cancels a job whose draft is in hand): restore step 3 from the
+     in-memory draft instead of re-running the extraction. */
+  const restore=ROSTER.jobId!=null&&ROSTER.draft!=null;
+  if(!restore)_rosterReset();
+  $$('.wrap > section').forEach(v=>v.classList.add('hide'));
+  $('#view-roster').classList.remove('hide');
+  $('#nav').classList.remove('hide');
+  $('#hdr-home').classList.remove('hide');
+  $$('#nav button').forEach(x=>x.classList.remove('on'));
+  refreshTblWraps();
+  window.scrollTo({top:0});
+  if(restore){rosterRenderDraft(ROSTER.draft);rosterSetStep(3);}
+}
+/* Abort the in-flight extraction (SSE stream + the roster_import job) without
+   navigating. A draft already in hand (step 3) is NEVER cancelled. */
+function _rosterAbort(){
   if(ROSTER.ctrl){try{ROSTER.ctrl.abort()}catch(_){}}
+  ROSTER.ctrl=null;
   if(ROSTER.jobId!=null&&ROSTER.draft==null)
     api('/api/jobs/'+ROSTER.jobId+'/cancel',{method:'POST'}).catch(()=>{});
-  ROSTER.jobId=null;ROSTER.ctrl=null;
-  $('#roster-overlay').classList.add('hide');
+  ROSTER.jobId=null;
 }
-$('#s-import-photos').onclick=()=>openRosterImport();
-$('#roster-close').onclick=()=>closeRosterImport();
-$('#roster-close2').onclick=()=>closeRosterImport();
-$('#roster-overlay').addEventListener('click',e=>{if(e.target===e.currentTarget)closeRosterImport();});
+let _rosterBackPending=false;
+function closeRosterView(){
+  /* return from the page: abort, then the REAL browser back (lands on
+     whatever view we came from: the home radial or the Students list). */
+  if(_rosterBackPending)return;
+  _rosterBackPending=true;
+  _rosterAbort();
+  if(NAV_HISTORY.length<=1){navGo('home',{replace:true});return;}
+  history.back();
+}
+$('#s-import-photos').onclick=()=>navGo('roster',null,{scroll:true});
+$('#roster-back').onclick=closeRosterView;
+$('#roster-back2').onclick=closeRosterView;
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&!$('#roster-overlay').classList.contains('hide'))closeRosterImport();});
+  if(e.key==='Escape'&&!$('#view-roster').classList.contains('hide'))closeRosterView();});
 /* photo picker + drag&drop */
 $('#roster-drop').onclick=()=>$('#roster-file').click();
 ['dragover','dragenter'].forEach(ev=>$('#roster-drop').addEventListener(ev,e=>{
@@ -4704,26 +4750,28 @@ async function rosterLoadDraft(jobId){
     const r=await api('/api/students/import-photos/'+jobId);
     if(!r.draft){toast('⚠ '+t('roster.error'));rosterSetStep(1);return;}
     ROSTER.draft=r.draft;
-    const d=r.draft;
-    $('#roster-school').value=d.school_name||'';
-    $('#roster-classroom').value=d.class_code_hint||'';
-    const tb=$('#roster-tbody');tb.innerHTML='';
-    d.students.forEach((s,i)=>{
-      const tr=document.createElement('tr');
-      tr.innerHTML=`<td><input type="checkbox" checked data-ri="${i}"></td>
-        <td><input type="text" data-rf="${i}" value=""></td>
-        <td><input type="text" data-rl="${i}" value=""></td>`;
-      tr.querySelector('[data-rf]').value=s.first_name||'';
-      tr.querySelector('[data-rl]').value=s.last_name||'';
-      tr.querySelector('input[type=checkbox]').onchange=e=>tr.classList.toggle('off',!e.target.checked);
-      tb.appendChild(tr);
-    });
-    const w=d.warnings||[];
-    $('#roster-warns').innerHTML=w.length
-      ? w.map(x=>`⚠ ${esc(x)}`).join('<br>') : '';
-    rosterUpdateCommit();
+    rosterRenderDraft(r.draft);
     rosterSetStep(3);
   }catch(e){toast('⚠ '+e.message);rosterSetStep(1);}
+}
+function rosterRenderDraft(d){
+  $('#roster-school').value=d.school_name||'';
+  $('#roster-classroom').value=d.class_code_hint||'';
+  const tb=$('#roster-tbody');tb.innerHTML='';
+  d.students.forEach((s,i)=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td><input type="checkbox" checked data-ri="${i}"></td>
+        <td><input type="text" data-rf="${i}" value=""></td>
+        <td><input type="text" data-rl="${i}" value=""></td>`;
+    tr.querySelector('[data-rf]').value=s.first_name||'';
+    tr.querySelector('[data-rl]').value=s.last_name||'';
+    tr.querySelector('input[type=checkbox]').onchange=e=>tr.classList.toggle('off',!e.target.checked);
+    tb.appendChild(tr);
+  });
+  const w=d.warnings||[];
+  $('#roster-warns').innerHTML=w.length
+    ? w.map(x=>`⚠ ${esc(x)}`).join('<br>') : '';
+  rosterUpdateCommit();
 }
 function rosterUpdateCommit(){
   const n=[...$('#roster-tbody').querySelectorAll('input[type=checkbox]')]
@@ -4749,7 +4797,7 @@ $('#roster-commit').onclick=async()=>{
       ? t('roster.doneSkipped').replace('{n}',r.skipped.length):'';
     toast('✓ '+t('roster.done').replace('{created}',r.created)
       .replace('{updated}',r.updated).replace('{skipped}',sk),6000);
-    ROSTER.jobId=null;closeRosterImport();
+    ROSTER.jobId=null;ROSTER.draft=null;closeRosterView();
     loadStudents();
   }catch(e){toast('⚠ '+e.message);$('#roster-commit').disabled=false;}
 };

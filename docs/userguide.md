@@ -247,6 +247,11 @@ cible.
 2. Code de classe (suggéré : `AAAA/AA-COLE-CLASSE`, ex. `26/27-LMY-2G1`) ·
 3. Actions par élève : 📋 historique · 📈 évolution · ✕ retirer.
 
+- Le **📷 Importer la classe** ouvre une page dédiée (3 étapes : photos →
+  lecture → vérification de la liste) — l'entrée existe aussi dans le menu
+  radial *Préparer*. La liste lue est conservée si l'on quitte la page : on
+  y revient sans relancer la lecture.
+
 - L'élève se crée aussi **à la volée** dans l'Évaluateur.
 - Le **code de classe** sert à purger une classe d'un clic (panneau *Purger*)
   et à ranger la liste.
