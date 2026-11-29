@@ -79,7 +79,7 @@ with sync_playwright() as pw:
     errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     login(pg, "fr")
-    pg.click('#nav button[data-view="history"]'); pg.wait_for_timeout(2000)
+    pg.evaluate("navGo('history')"); pg.wait_for_timeout(2000)  # mobile: nav is a ☰ sheet now
     h = history_kind_texts(pg)
     check("FR mobile hcard meta: no raw 'written'", not h["anyWrittenRaw"], h["cards"][:3])
     check("FR mobile hcard meta: 'Écrit' present", any("Écrit" in c for c in h["cards"]), h["cards"][:3])

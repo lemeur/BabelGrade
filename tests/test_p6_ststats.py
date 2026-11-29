@@ -132,8 +132,7 @@ with sync_playwright() as pw:
     ensure_app(m)
     m.wait_for_timeout(800)
     m.evaluate("navGo('assignments')")   # 2026-10-27: boot default = home, nav hidden
-    m.wait_for_timeout(300)
-    m.click('#nav button[data-view="students"]')
+    m.evaluate("navGo('students')")      # mobile: nav is a ☰ sheet now, use navGo
     m.wait_for_selector("#students tbody tr:not(:has(td[colspan]))")
     msid = m.evaluate("document.querySelector('button[data-ststats]').dataset.ststats")
     m.click(f'button[data-ststats="{msid}"]')

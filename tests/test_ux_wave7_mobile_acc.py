@@ -18,7 +18,6 @@ Covers the round-2 mobile feedback lot on the evaluator accordion:
 Run: /tmp/bg_venv/bin/python tests/test_ux_wave7_mobile_acc.py
 Live server on :8090 required; login tibo/<tests/.credentials>; lang forced FR.
 """
-import os
 import _testpw as TESTPW
 from playwright.sync_api import sync_playwright
 

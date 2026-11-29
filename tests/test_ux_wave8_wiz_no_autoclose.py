@@ -16,7 +16,6 @@ close a section; filling a field never closes it, and a filled (.done)
 section stays freely re-openable. The .done badge + CTA band still repaint
 on input.
 """
-import os
 import _testpw as TESTPW
 from playwright.sync_api import sync_playwright
 BASE = "http://127.0.0.1:8090"

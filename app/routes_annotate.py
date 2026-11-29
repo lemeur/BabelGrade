@@ -96,11 +96,22 @@ def _validate_annotation_span(body: dict, sub: dict, span: dict):
         ocr_data = sub.get("ocr") or {}
         pages = ocr_data.get("pages") or []
         if not pages:
-            raise ValueError("no OCR lines available for this copy yet")
-        page = int(span.get("page", 0))
-        if not (0 <= page < len(pages)):
-            raise ValueError("page out of range")
-        lines = pages[page].get("lines") or []
+            # Text-based written copy (pasted text, or a text-layer PDF whose
+            # pages were extracted to text but never rendered to JPEGs): there
+            # is NOTHING to OCR, so a word/line span is validated against the
+            # STORED text as one virtual page. This is what makes a text copy
+            # annotable without ever offering an OCR.
+            text = (sub.get("payload_path") or "").strip()
+            if not text:
+                raise ValueError("no OCR lines available for this copy yet")
+            lines = [{"i": i, "text": ln}
+                     for i, ln in enumerate(text.split("\n"))]
+            page = 0
+        else:
+            page = int(span.get("page", 0))
+            if not (0 <= page < len(pages)):
+                raise ValueError("page out of range")
+            lines = pages[page].get("lines") or []
 
         # WORD-based span (2026-10-18). start_word/end_word are global
         # indices into the page's word list; the covered-line range is

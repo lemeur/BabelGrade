@@ -1,7 +1,20 @@
 #!/usr/bin/env python3
-"""P0.2b verify: mobile bottom nav — active indicator not clipped at screen edge,
-top separator visible, no JS errors. Then screenshot for vision check."""
+"""P0.2b (rewritten 2026-11-29): the mobile bottom band is gone — nav is a ☰
+FAB + bottom sheet. The "active indicator" now lives on the ACTIVE ROW inside
+the sheet (accent colour, not a 3px underline that could clip at the edge).
+
+Checks (390px mobile):
+ 1. the active row in the sheet shows the accent colour (clear indicator)
+ 2. the sheet header (title + ✕ close) is present and tappable
+ 3. no JS errors
+
+Run: /tmp/bg_venv/bin/python tests/test_p0_nav_indicator.py
+"""
 import os
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
 import _testpw as TESTPW
 from playwright.sync_api import sync_playwright
 BASE = "http://127.0.0.1:8090"
@@ -29,33 +42,38 @@ with sync_playwright() as pw:
     errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     login(pg)
-    H = 844
-    # 2026-10-27: boot default is the home view, where the tab bar is HIDDEN
-    # (display:none → zero rect + Playwright click refuses) — navGo() it first.
+    # boot default = home (nav hidden) → open assignments first.
     pg.evaluate("navGo('assignments')")
     pg.wait_for_timeout(500)
 
-    nb = pg.evaluate("() => { const n=document.getElementById('nav'); const r=n.getBoundingClientRect(); return {top:r.top,bottom:r.bottom,height:r.height,pos:getComputedStyle(n).position}; }")
-    check("nav fixed bottom", nb["pos"] == "fixed" and abs(nb["bottom"] - H) < 3, nb)
-
-    # active button (assignments) geometry: indicator must NOT be flush at screen edge
+    # open the sheet; the active row (assignments) must read clearly.
+    pg.click("#nav-fab"); pg.wait_for_timeout(400)
     info = pg.evaluate("""() => {
       const btn = document.querySelector('#nav button.on');
-      const r = btn.getBoundingClientRect();
       const cs = getComputedStyle(btn);
-      return {bottom: r.bottom, height: r.height,
-              borderBottom: cs.borderBottomWidth, borderBottomColor: cs.borderBottomColor,
-              background: cs.backgroundColor};
+      const head = document.querySelector('.nav-sheet-head');
+      const close = document.getElementById('nav-sheet-close');
+      const r = close.getBoundingClientRect();
+      // accent colour, normalized to rgb via a probe element (var(--acc) is a hex).
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--acc)'; document.body.appendChild(probe);
+      const acc = getComputedStyle(probe).color; probe.remove();
+      const inactive = document.querySelector('#nav button[data-view]:not(.on)');
+      const inCol = inactive ? getComputedStyle(inactive).color : '';
+      return { color: cs.color, accent: acc, inactive: inCol,
+               headVis: head ? getComputedStyle(head).display !== 'none' : false,
+               closeW: Math.round(r.width), closeH: Math.round(r.height) };
     }""")
-    check("active indicator not flush at edge (button bottom < screen bottom - 3px)",
-          info["bottom"] <= H - 4, info)
+    # active row reads as the accent colour AND is distinct from an inactive row
+    check("active sheet row uses the accent colour (≠ inactive)",
+          info["color"] == info["accent"] and info["inactive"] and info["color"] != info["inactive"], info)
+    check("sheet header (title + close) visible", info["headVis"], info)
+    check("✕ close button tappable (>=44px)", info["closeW"]>=44 and info["closeH"]>=44, info)
 
-    # top separator present
-    sep = pg.evaluate("() => getComputedStyle(document.getElementById('nav')).borderTopWidth")
-    check("nav top border present", float(sep.rstrip('px')) >= 1, sep)
-
-    pg.screenshot(path=os.path.join(OUT, "p02b_history_after.png"))
-    pg.click('#nav button[data-view="students"]'); pg.wait_for_timeout(900)
+    # switching the active row moves the indicator (no clip: it's a colour, not a border)
+    pg.click('#nav button[data-view="students"]'); pg.wait_for_timeout(600)
+    moved = pg.evaluate("document.querySelector('#nav button.on')?.dataset.view")
+    check("indicator moves to the new active row", moved == "students", moved)
     pg.screenshot(path=os.path.join(OUT, "p02b_students_after.png"))
     check("no JS errors", not errs, errs[:2])
     b.close()

@@ -248,7 +248,7 @@ with sync_playwright() as p:
     m.click("#asg-filter-tgl")
     ov = m.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
     check("390: asg row open, no overflow", ov <= 0, ov)
-    m.click('#nav button[data-view="history"]')
+    m.evaluate("navGo('history')")   # mobile: nav is a ☰ sheet now, use navGo
     m.wait_for_selector("#hist-cards .hcard")
     m.click("#hist-filter-tgl")
     ov = m.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")

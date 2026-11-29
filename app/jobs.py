@@ -322,6 +322,10 @@ def _copy_text_basis(sub_id: int | None) -> dict | None:
         if row:
             return {"mode": "running", "job_id": row[0]}
         return {"mode": "none"}
+    # text-only copy (pasted text) OR a text-layer PDF (pages were extracted
+    # to text but not rendered to JPEGs -> nothing to OCR): the text IS the
+    # basis. Must NOT report "none"/"running" for a text-layer PDF, or the UI
+    # would offer a pointless "Run OCR".
     return {"mode": "text", "text": (sub.get("payload_path") or "").strip() or None}
 
 
