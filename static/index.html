@@ -2990,12 +2990,23 @@ function applyI18n(){
   $$('#hist tbody tr[data-kind]').forEach(tr=>{
     const td=tr.children[4];
     if(td&&td.classList.contains('col-sec'))td.textContent=kindLabel(tr.dataset.kind);
+    /* P0.4 (2026-11-29): rubric column (index 6) was re-pointed NOWHERE on a
+       language switch — the grid name stayed in the fetch-time language.
+       data-rubric carries the canonical name; empty rows (hist.empty) have no
+       data-rubric and are skipped. */
+    if(tr.dataset.rubric!=null){const rtd=tr.children[6];
+      if(rtd&&rtd.classList.contains('col-sec'))rtd.textContent=gGrid(tr.dataset.rubric);}
   });
   $$('#hist-cards .hcard[data-kind]').forEach(c=>{
     const meta=c.querySelector('.hcard-meta');
     if(!meta)return;
     meta.innerHTML=`${c.dataset.student||'—'}${c.dataset.classroom?' · <span class="muted">'+c.dataset.classroom+'</span>':''}
       <span class="muted"> · ${kindLabel(c.dataset.kind)}</span> · ${c.dataset.when||''}`;
+    /* mobile hcard-sub rubric tail (same gap as the desktop column above);
+       skip when the row has no rubric (tail was never rendered) */
+    const sub=c.querySelector('.hcard-sub');
+    if(sub&&c.dataset.rubric){const i=sub.textContent.lastIndexOf(' · ');
+      if(i>=0)sub.textContent=sub.textContent.slice(0,i+3)+gGrid(c.dataset.rubric);}
   });
   /* Students toggle icons: re-point the tooltips in place
      (P3.2: + the visible mobile label span via data-stlbl — short i18n key,
