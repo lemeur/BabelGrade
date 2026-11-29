@@ -6,11 +6,12 @@ Regression checks (390px mobile):
  1. the ☰ FAB is present, fixed bottom-right, tappable; NOT a full-width band
  2. the sheet is CLOSED by default (nav translated off-screen, no `.open`)
  3. the FAB opens the sheet: `.open` + dimmer backdrop + 5 views + Docs
- 4. picking a destination navigates AND closes the sheet
- 5. Esc / backdrop-tap / ✕ close the sheet
- 6. content is not covered: main's bottom padding clears the FAB
- 7. toasts are no longer hidden behind a bottom band (sit in the clear zone)
- 8. no JS errors
+ 4. the sheet items stack VERTICALLY, one full-width row each (tibo 2026-11-29)
+ 5. picking a destination navigates AND closes the sheet
+ 6. Esc / backdrop-tap / ✕ close the sheet
+ 7. content is not covered: main's bottom padding clears the FAB
+ 8. toasts are no longer hidden behind a bottom band (sit in the clear zone)
+ 9. no JS errors
 
 The old test (fixed band, 6 tabs, full width) is obsolete by design.
 
@@ -82,6 +83,17 @@ with sync_playwright() as pw:
     docs = pg.evaluate("""()=>{const a=document.querySelector('#nav a.ext-docs');
       const r=a.getBoundingClientRect();return{vis:getComputedStyle(a).display!=='none',h:Math.round(r.height)};}""")
     check("Docs link present in sheet", docs["vis"] and docs["h"]>=44, docs)
+    # 3b) tibo 2026-11-29: the sheet items stack VERTICALLY (one per full-width
+    # row), not in one horizontal row — the base nav flex-direction is row
+    # (desktop strip) and used to let the row run off the right edge.
+    col = pg.evaluate("""()=>{const n=document.getElementById('nav');
+      return{dir:getComputedStyle(n).flexDirection,
+        rows:[...n.querySelectorAll('button[data-view]')].map(b=>{const r=b.getBoundingClientRect();
+          return{y:Math.round(r.top),w:Math.round(r.width)};})};}""")
+    ys = [r["y"] for r in col["rows"]]
+    check("sheet items vertical: column direction", col["dir"] == "column", col["dir"])
+    check("sheet items vertical: distinct rows, full width",
+          len(set(ys)) == len(ys) and all(r["w"] >= 350 for r in col["rows"]), col["rows"])
     pg.screenshot(path=os.path.join(OUT,"p02_assignments.png"))
 
     # 4) picking a destination navigates + closes the sheet
