@@ -362,6 +362,18 @@ button.btn.ai:disabled{opacity:.55;cursor:default}
    2026-11-28 round 2: while the 4 accordion steps are not all filled, the
    band is a COMPACT static line (no sticky, no shadow) so it stops eating
    vertical space mid-form; wizSync() adds .cta-waiting / removes it. */
+/* 2026-11-28 round 4 (tibo): once a LIVE report is rendered in the form
+   view (#view-analyze.report-open), the 458px accordion must NOT stay
+   pinned under the header — the result is what's being read, and on a
+   phone the pinned form left only ~300px for it (CTA band sticky-bottom
+   on top of that). .report-open un-sticks BOTH the accordion plan and the
+   mobile CTA band; nothing is removed from the DOM (the 4 collapsed
+   sections stay as a compact summary above the report, and #run/#run-eval
+   stay reachable near it — re-running just re-fills the form). */
+#view-analyze.report-open #wz-steps{position:static}
+@media (max-width:760px){
+  #view-analyze.report-open .card.an-actions{position:static}
+}
 .an-actions{margin-bottom:0}
 /* 2026-11-28 round 3: the band's own layout lives in CSS (not the inline
    style) so .cta-waiting{display:none} actually wins — an inline
@@ -3950,6 +3962,9 @@ function _evaluatorEnter(){
   /* the evaluator is an ACTION, not a collection: it is no longer a nav tab */
   $$('.wrap > section').forEach(v=>v.classList.add('hide'));
   $('#view-analyze').classList.remove('hide');
+  /* round 4: re-entry = form mode again → the sticky plan + mobile CTA band
+     come back (a live report inside the view had un-stickened them). */
+  $('#view-analyze').classList.remove('report-open');
   $('#nav').classList.remove('hide');
   $('#hdr-home').classList.remove('hide');
   $$('#nav button').forEach(x=>x.classList.remove('on'));
@@ -6260,6 +6275,9 @@ $('#run').onclick=async()=>{
      teacher may navigate away; the SSE keeps streaming in the background. */
   RUNOBJ.active=true;
   $('#work').classList.remove('hide');$('#report').innerHTML='';
+  /* round 4: a fresh run clears the old report → the sticky accordion plan +
+     mobile CTA band come back while the teacher fills/reads the new one. */
+  $('#view-analyze').classList.remove('report-open');
   startRunClock();
   const box=$('#stream');box.textContent='';
   box.parentElement.scrollIntoView({behavior:'smooth',block:'center'});
@@ -6442,6 +6460,10 @@ document.addEventListener('click',async function copyTextRunOcr(e){
 function renderReport(d, targetSel='#report'){
   const P=d.data,R=$(targetSel);
   d.id=d.id||d.analysis_id;   // SSE done payload carries analysis_id
+  /* 2026-11-28 round 4: a LIVE report in the form view un-sticks the
+     accordion plan + mobile CTA band (see #view-analyze.report-open CSS).
+     History/job-follow reports don't touch the form view. */
+  if(targetSel==='#report')$('#view-analyze').classList.add('report-open');
   /* per-root data; the job-follow card's render is throwaway (it must NOT
      clobber LIVE_D, which the real Analyze view re-renders from) */
   if(targetSel==='#hist-report')HIST_D=d;
@@ -7080,6 +7102,9 @@ $('#run-eval').onclick=async()=>{
   if(KIND==='written')currenasgnFiles.forEach(f=>fd.append('images',f));
   if(KIND==='oral')fd.append('audio',currentAudio);
   $('#run-eval').disabled=true;$('#work').classList.remove('hide');$('#report').innerHTML='';
+  /* round 4: a fresh run clears the old report → the sticky accordion plan +
+     mobile CTA band come back. */
+  $('#view-analyze').classList.remove('report-open');
   startRunClock();
   const box=$('#stream');box.textContent='';
   try{
@@ -7112,10 +7137,14 @@ $('#run-eval').onclick=async()=>{
             toast(t('ai.evalReady'),5000);
             $('#report').scrollIntoView({behavior:'smooth',block:'start'});
           }
+          /* the handler `return`s on success, so re-enable HERE — otherwise
+             the button at the bottom stays disabled forever after a run. */
+          $('#run-eval').disabled=false;
           $('#work').classList.add('hide');finishRunClock(true);loadHistory();
           return;
         }
         else if(ev==='cancelled'){$('#work').classList.add('hide');finishRunClock(false,'');
+          $('#run-eval').disabled=false;
           toast(t('jobs.cancelledToast'),5000);loadHistory();return;}
         else if(ev==='error')throw new Error(d.error);
       }
