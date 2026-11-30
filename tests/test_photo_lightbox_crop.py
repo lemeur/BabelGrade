@@ -17,7 +17,6 @@ shrinks the stored File. Runs against the live server.
 Login tibo / test-pw-9876.
 """
 import os
-import sys
 import tempfile
 from pathlib import Path
 
