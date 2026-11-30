@@ -26,7 +26,10 @@ Covers (desktop 1280, FR; then 390px mobile):
   (progression/results/Grilles — Historique moved under Évaluer 2026-10-29);
   click Grilles → rubrics; re-open via #home-reopen pill
 - "Mode avancé" rectangular button (ACTIVE while menu open) → assignments
-  view; "◂ Simplified" header → back to home (menu re-opens)
+  view; round logo home button in the header → back to home (menu re-opens) —
+  2026-11-30: it replaced the "◂ Simplified" text button, and the header
+  "✍️ Evaluate" button was removed (radial menu + tab nav are the other ways
+  into the evaluator)
 - Évaluateur verb → its sub-crown (Sur sujet / Nouveau sujet / Historique):
   "Sur sujet" pre-selects the most recent assignment, "Nouveau sujet" enters
   the evaluator with NO subject selected (dropdown = "Nouveau sujet") —
@@ -168,9 +171,11 @@ with sync_playwright() as p:
     check("boot: hero title not dimmed (z-71, above the menu backdrop)",
           pg.evaluate("getComputedStyle(document.querySelector('#view-home .home-hero')).zIndex") == "71")
     check("boot: centre empty at boot (no pre-selected verb, 2026-10-29)", s["center"] == "", s["center"])
-    check("boot: header trimmed on home — 'Évaluer' button + Data menu hidden",
-          pg.evaluate("getComputedStyle(document.querySelector('#hdr-evaluate')).display") == "none"
-          and pg.evaluate("getComputedStyle(document.querySelector('#menu-data-wrap')).display") == "none")
+    check("boot: header trimmed on home — home button + Data menu hidden, "
+          "'✍️ Evaluate' button gone from the DOM (2026-11-30)",
+          pg.evaluate("document.querySelector('#hdr-home').classList.contains('hide')")
+          and pg.evaluate("getComputedStyle(document.querySelector('#menu-data-wrap')).display") == "none"
+          and not pg.evaluate("!!document.querySelector('#hdr-evaluate')"))
     check("boot: header ACTIVE on home (user chip + language flag reachable, above the backdrop)",
           pg.evaluate("getComputedStyle(document.querySelector('header')).zIndex") == "74"
           and pg.evaluate("!!document.querySelector('#user-chip-wrap') && "
@@ -370,13 +375,16 @@ with sync_playwright() as p:
           pg.evaluate("location.hash") == "#assignments"
           and not pg.evaluate("document.querySelector('#nav').classList.contains('hide')")
           and not pg.evaluate("document.querySelector('#pie-wrap').classList.contains('open')"))
-    check("'Mode avancé': header restored — 'Évaluer' + Data menu back on the advanced screen",
-          pg.evaluate("getComputedStyle(document.querySelector('#hdr-evaluate')).display") != "none"
-          and pg.evaluate("getComputedStyle(document.querySelector('#menu-data-wrap')).display") != "none")
+    check("'Mode avancé': header restored — Data menu back + round home button "
+          "visible (the '✍️ Evaluate' button is gone for good, 2026-11-30)",
+          pg.evaluate("getComputedStyle(document.querySelector('#menu-data-wrap')).display") != "none"
+          and not pg.evaluate("document.querySelector('#hdr-home').classList.contains('hide')")
+          and pg.evaluate("document.querySelector('#hdr-home').classList.contains('hdr-home-btn')")
+          and not pg.evaluate("!!document.querySelector('#hdr-evaluate')"))
     pg.click("#hdr-home")
     pg.wait_for_timeout(400)
     s = pg.evaluate(JS_CROWNS)
-    check("'◂ Simplified': back to home + menu open",
+    check("round home button: back to home + menu open",
           pg.evaluate("location.hash") == "#home" and s["open"], s["open"])
 
     # --- Evaluate verb → its sub-crown (Sur sujet / Nouveau sujet / Historique);

@@ -10,7 +10,7 @@ Proves the 5 desktop items shipped in Wave 3 (docs/ux-audit-2026-11-23.md §4):
   D3  the 4-step plan is an honest SUMMARY: the accordion step badges flip
       .done (✓) with the completion state — clearing the rubric select makes
       step 4 lose its badge, re-selecting regains it (change-driven sync).
-  D4  tooltips ×4 on « ◂ Simplifié » (home.advBackTip) + « ⚙ Données »
+  D4  tooltips ×4 on the round logo home button (home.advBackTip) + « ⚙ Données »
       (nav.dataTip); the Whisper pill is muted for the WRITTEN channel and
       un-muted when the channel switches to oral.
   D5  Sujets table nits: DEPUIS date on one line (white-space:nowrap),
@@ -83,7 +83,7 @@ with sync_playwright() as pw:
       dataTip: document.getElementById('menu-data-btn').getAttribute('title'),
       sttMuted: document.getElementById('badge-stt').classList.contains('muted'),
       kind: KIND})""")
-    check("D4: '◂ Simplifié' has a FR tooltip",
+    check("D4: round home button has a FR tooltip",
           d4["homeTip"] and "accueil" in d4["homeTip"].lower(), d4["homeTip"])
     check("D4: '⚙ Données' has a FR tooltip",
           d4["dataTip"] and "Données" in d4["dataTip"], d4["dataTip"])
