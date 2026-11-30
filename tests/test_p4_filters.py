@@ -105,6 +105,19 @@ with sync_playwright() as pw:
     pg.wait_for_timeout(300)
     s = state(pg, **A)
     check("asg: second filter -> badge 2", s["badge"] == "2", s)
+    # 2026-11-29: one removable chip per active filter; clicking the NAME chip
+    # clears just that filter (the level filter stays)
+    check("asg: two chips for two active filters",
+          pg.evaluate("document.querySelectorAll('#asg-chips .fchip').length") == 2)
+    pg.click("#asg-chips [data-fchip=\"#asg-filter-name\"]")
+    pg.wait_for_timeout(300)
+    s = state(pg, **A)
+    check("asg: chip click -> name cleared, level kept, badge 1",
+          s["badge"] == "1"
+          and pg.evaluate("document.querySelector('#asg-filter-name').value") == ""
+          and pg.evaluate("document.querySelector('#asg-filter-level').value") == "B2", s)
+    check("asg: only the level chip remains",
+          pg.evaluate("document.querySelectorAll('#asg-chips .fchip').length") == 1)
 
     pg.click("#asg-filter-clear")
     pg.wait_for_timeout(300)
@@ -138,8 +151,24 @@ with sync_playwright() as pw:
     pg.wait_for_timeout(900)
     s = state(pg, **H)
     check("hist: title + assignment -> badge 2", s["badge"] == "2", s)
-    chip = pg.evaluate("!document.querySelector('#hist-assignment-chip').classList.contains('hide')")
-    check("hist: assignment chip visible (synced)", chip)
+    # 2026-11-29: the assignment filter is now one of the removable chips
+    # (#hist-assignment-chip was replaced by the .fchip system)
+    chip_visible = pg.evaluate(
+        "!!document.querySelector('#hist-chips [data-fchip=\"#hist-assignment\"]')")
+    check("hist: assignment chip visible (synced)", chip_visible)
+    chip_title = pg.evaluate(
+        "document.querySelector('#hist-chips [data-fchip=\"#hist-assignment\"]')?.textContent||''")
+    check("hist: chip shows the assignment name", "P4 toggle check" in chip_title, chip_title)
+
+    # clicking the assignment chip clears JUST that filter (title stays)
+    pg.click("#hist-chips [data-fchip=\"#hist-assignment\"]")
+    pg.wait_for_timeout(900)
+    s = state(pg, **H)
+    check("hist: chip click -> assignment cleared, badge back to 1", s["badge"] == "1", s)
+    check("hist: chip click -> only the title chip remains",
+          pg.evaluate("document.querySelectorAll('#hist-chips .fchip').length") == 1)
+    check("hist: chip click -> title field still set",
+          pg.evaluate("document.querySelector('#hist-title').value") == "P4-toggle")
 
     pg.click("#hist-clear")
     pg.wait_for_timeout(900)
@@ -172,7 +201,9 @@ with sync_playwright() as pw:
     overflow = m.evaluate(
         "document.documentElement.scrollWidth - document.documentElement.clientWidth")
     check("390: no horizontal overflow with row open", overflow <= 0, overflow)
-    m.click('#nav button[data-view="history"]')
+    # 2026-11-29: mobile nav is a closed bottom-sheet, so the #nav buttons are
+    # off-screen — navigate via navGo() instead of a Playwright click.
+    m.evaluate("navGo('history')")
     m.wait_for_selector("#hist-cards .hcard")   # mobile: the table is hidden, cards are the list
     m.wait_for_load_state("networkidle")
     m.click("#hist-filter-tgl")

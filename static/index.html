@@ -609,10 +609,18 @@ tr[data-sub].sel td:first-child,tr[data-sub]:focus-visible td:first-child{box-sh
 /* point 11 (2026-10-10): assignment filter chip — shown when the Evaluations
    list is filtered to one assignment (via the Submissions count on the
    Assignments tab or the assignment filter select). Clearing it reverts to all. */
-#hist-assignment-chip{display:inline-flex;align-items:center;gap:6px;background:var(--acc-soft);
-  color:var(--acc);border:1px solid var(--acc);border-radius:999px;padding:3px 10px;font-size:12.5px;
-  font-weight:600;cursor:pointer;margin-left:8px;vertical-align:middle}
-#hist-assignment-chip:hover{filter:brightness(.97)}
+/* 2026-11-29: active-filter chips — ONE removable tag per active filter
+   ("Label: value ✕"), shown even when the filter row is closed. A click on
+   the chip clears just that filter. Replaces the old #hist-assignment-chip
+   (the assignment filter is now just one of the chips). */
+.fchips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.fchip{display:inline-flex;align-items:center;gap:6px;background:var(--acc-soft);
+  color:var(--acc);border:1px solid var(--acc);border-radius:999px;
+  padding:3px 8px 3px 11px;font:inherit;font-size:12.5px;font-weight:600;
+  line-height:1.35;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fchip:hover{filter:brightness(.97)}
+.fchip-x{font-weight:700;padding:0 3px;border-radius:999px}
+.fchip:hover .fchip-x{background:var(--acc);color:#fff}
 /* clickable Submissions count in the Assignments table */
 /* V3-D2 (2026-11-24): the 5 row actions were a ragged 2×2+1 cluster —
    now ONE regular line. The td keeps its table-cell display (display:flex
@@ -1890,9 +1898,9 @@ g.g-exit{pointer-events:none}
     <div class="card">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <h2 data-i18n="hist.title">Evaluations</h2>
-        <button id="hist-assignment-chip" class="hide"></button>
         <button class="ftl off" id="hist-filter-tgl" style="flex:0 0 auto" title="Filters">🔍 <span data-i18n="f.filters">Filters</span><span class="ftl-n hide" id="hist-ftl-n"></span></button>
       </div>
+      <div class="fchips hide" id="hist-chips"></div>
       <div class="row hide" id="hist-filters" style="margin-bottom:12px">
         <div style="flex:1.2"><label data-i18n="h.title">Title</label>
           <input type="text" id="hist-title" data-i18n-ph="ph.filterTitle" placeholder="Filter by title…" style="width:100%"></div>
@@ -1928,6 +1936,7 @@ g.g-exit{pointer-events:none}
         <h2 style="margin:0"><span data-i18n="assignments.title">Assignments</span> <span class="pill muted" data-i18n="assignments.sub">the work to be assessed</span></h2>
         <button class="btn" id="asg-new" style="flex:0 0 auto;margin-left:auto">+ <span data-i18n="assignments.new">New assignment</span></button>
       </div>
+      <div class="fchips hide" id="asg-chips"></div>
       <div class="row" style="align-items:center;margin-bottom:10px">
         <button class="ftl off" id="asg-filter-tgl" title="Filters">🔍 <span data-i18n="f.filters">Filters</span><span class="ftl-n hide" id="asg-ftl-n"></span></button>
       </div>
@@ -2601,8 +2610,8 @@ const I18N={
   'an.savedMedia':'stored assignment materials were sent to the model',
   'mode.written':'Written','mode.oral':'Oral','mode.photo':'Photo','mode.pdf':'PDF','mode.text':'Text','mode.audio':'Audio',
   'skill.comprehension':'Comprehension','skill.expression':'Expression','assignments.skill':'Exercise type','assignments.channel':'Channel','assignments.skillNote':'The type suggests the matching evaluation grid in the evaluation settings.','an.rubricSuggest':'suggested grid',
-  'hist.title':'Evaluations','hist.classroom':'Classroom (prefix)','hist.student':'Student','hist.assignment':'Assignment','hist.all':'— all students —','hist.reset':'Reset','f.filters':'Filters',
-  'hist.hint':'Click a row or card to open its detail below.','hist.swipe':'← → swipe the table for more columns','hist.valid':'validated','hist.chipTitle':'Showing only the productions of this assignment — click to clear the filter',
+  'hist.title':'Evaluations','hist.classroom':'Classroom (prefix)','hist.student':'Student','hist.assignment':'Assignment','hist.all':'— all students —','hist.reset':'Reset','f.filters':'Filters','fchip.clear':'Remove the {k} filter',
+  'hist.hint':'Click a row or card to open its detail below.','hist.swipe':'← → swipe the table for more columns','hist.valid':'validated',
   'h.when':'When','h.student':'Student','h.classroom':'Classroom','h.assignment':'Assignment','h.kind':'Kind','h.title':'Title','h.rubric':'Rubric','h.level':'Level',
   'hist.adhoc':'ad-hoc','hist.close':'✕ Close','hist.back':'← Back to the list','hist.countUnit':'productions','hist.assignmentPill':'Assignment','hist.rubricPill':'Rubric','hist.target':'Target','hist.accomPill':'Accommodations',
   'hist.noAnalysis':'No analysis yet — run one from the Analyze tab.','hist.loadFail':'analysis load failed',
@@ -2686,8 +2695,8 @@ const I18N={
   'an.savedMedia':'les ressources stockées du sujet ont été envoyées au modèle',
   'mode.written':'Écrit','mode.oral':'Oral','mode.photo':'Photo','mode.pdf':'PDF','mode.text':'Texte','mode.audio':'Audio',
   'skill.comprehension':'Compréhension','skill.expression':'Expression','assignments.skill':'Type d’exercice','assignments.channel':'Canal','assignments.skillNote':'Le type détermine la grille d’évaluation suggérée dans les paramètres d’évaluation.','an.rubricSuggest':'grille suggérée',
-  'hist.title':'Évaluations','hist.classroom':'Classe (préfixe)','hist.student':'Élève','hist.assignment':'Sujet','hist.all':'— tous les élèves —','hist.reset':'Réinitialiser','f.filters':'Filtres',
-  'hist.hint':'Cliquez sur une ligne ou une carte pour ouvrir son détail ci-dessous.','hist.swipe':'← → faites glisser le tableau pour plus de colonnes','hist.valid':'validé','hist.chipTitle':'Productions de ce sujet uniquement — cliquer pour retirer le filtre',
+  'hist.title':'Évaluations','hist.classroom':'Classe (préfixe)','hist.student':'Élève','hist.assignment':'Sujet','hist.all':'— tous les élèves —','hist.reset':'Réinitialiser','f.filters':'Filtres','fchip.clear':'Retirer le filtre {k}',
+  'hist.hint':'Cliquez sur une ligne ou une carte pour ouvrir son détail ci-dessous.','hist.swipe':'← → faites glisser le tableau pour plus de colonnes','hist.valid':'validé',
   'h.when':'Quand','h.student':'Élève','h.classroom':'Classe','h.assignment':'Sujet','h.kind':'Type','h.title':'Titre','h.rubric':'Grille','h.level':'Niveau',
   'hist.adhoc':'ad-hoc','hist.close':'✕ Fermer','hist.back':'← Retour à la liste','hist.countUnit':'productions','hist.assignmentPill':'Sujet','hist.rubricPill':'Grille','hist.target':'Cible','hist.accomPill':'Aménagements',
   'hist.noAnalysis':'Pas encore d’analyse — lancez-en une depuis l’onglet Analyser.','hist.loadFail':'chargement de l’analyse échoué',
@@ -2771,8 +2780,8 @@ const I18N={
   'an.savedMedia':'los materiales guardados de la tarea se enviaron al modelo',
   'mode.written':'Escrito','mode.oral':'Oral','mode.photo':'Foto','mode.pdf':'PDF','mode.text':'Texto','mode.audio':'Audio',
   'skill.comprehension':'Comprensión','skill.expression':'Expresión','assignments.skill':'Tipo de ejercicio','assignments.channel':'Canal','assignments.skillNote':'El tipo determina la rúbrica de evaluación sugerida en los ajustes de evaluación.','an.rubricSuggest':'rúbrica sugerida',
-  'hist.title':'Evaluaciones','hist.classroom':'Aula (prefijo)','hist.student':'Estudiante','hist.assignment':'Tarea','hist.all':'— todos los estudiantes —','hist.reset':'Reiniciar','f.filters':'Filtros',
-  'hist.hint':'Haz clic en una fila o tarjeta para abrir su detalle abajo.','hist.swipe':'← → desliza la tabla para más columnas','hist.valid':'validado','hist.chipTitle':'Solo las producciones de esta tarea — haz clic para quitar el filtro',
+  'hist.title':'Evaluaciones','hist.classroom':'Aula (prefijo)','hist.student':'Estudiante','hist.assignment':'Tarea','hist.all':'— todos los estudiantes —','hist.reset':'Reiniciar','f.filters':'Filtros','fchip.clear':'Quitar el filtro {k}',
+  'hist.hint':'Haz clic en una fila o tarjeta para abrir su detalle abajo.','hist.swipe':'← → desliza la tabla para más columnas','hist.valid':'validado',
   'h.when':'Cuándo','h.student':'Estudiante','h.classroom':'Aula','h.assignment':'Tarea','h.kind':'Tipo','h.title':'Título','h.rubric':'Rúbrica','h.level':'Nivel',
   'hist.adhoc':'ad hoc','hist.close':'✕ Cerrar','hist.back':'← Volver a la lista','hist.countUnit':'producciones','hist.assignmentPill':'Tarea','hist.rubricPill':'Rúbrica','hist.target':'Objetivo','hist.accomPill':'Adaptaciones',
   'hist.noAnalysis':'Aún no hay análisis — lánzalo desde la pestaña Analizar.','hist.loadFail':'fallo al cargar el análisis',
@@ -2856,8 +2865,8 @@ const I18N={
   'an.savedMedia':'die gespeicherten Materialien der Aufgabe wurden an das Modell gesendet',
   'mode.written':'Geschrieben','mode.oral':'Mündlich','mode.photo':'Foto','mode.pdf':'PDF','mode.text':'Text','mode.audio':'Audio',
   'skill.comprehension':'Verstehen','skill.expression':'Ausdruck','assignments.skill':'Übungstyp','assignments.channel':'Kanal','assignments.skillNote':'Der Typ bestimmt das in den Bewertungseinstellungen vorgeschlagene Bewertungsraster.','an.rubricSuggest':'empfohlenes Raster',
-  'hist.title':'Bewertungen','hist.classroom':'Klasse (Präfix)','hist.student':'Schüler:in','hist.assignment':'Aufgabe','hist.all':'— alle Schüler:innen —','hist.reset':'Zurücksetzen','f.filters':'Filter',
-  'hist.hint':'Zeile oder Karte anklicken, um die Details unten zu öffnen.','hist.swipe':'← → Tabelle wischen für mehr Spalten','hist.valid':'validiert','hist.chipTitle':'Nur die Produktionen dieser Aufgabe — klicken, um den Filter zu entfernen',
+  'hist.title':'Bewertungen','hist.classroom':'Klasse (Präfix)','hist.student':'Schüler:in','hist.assignment':'Aufgabe','hist.all':'— alle Schüler:innen —','hist.reset':'Zurücksetzen','f.filters':'Filter','fchip.clear':'Filter {k} entfernen',
+  'hist.hint':'Zeile oder Karte anklicken, um die Details unten zu öffnen.','hist.swipe':'← → Tabelle wischen für mehr Spalten','hist.valid':'validiert',
   'h.when':'Wann','h.student':'Schüler:in','h.classroom':'Klasse','h.assignment':'Aufgabe','h.kind':'Art','h.title':'Titel','h.rubric':'Rubrik','h.level':'Stufe',
   'hist.adhoc':'Ad-hoc','hist.close':'✕ Schließen','hist.back':'← Zur Liste zurück','hist.countUnit':'Produktionen','hist.assignmentPill':'Aufgabe','hist.rubricPill':'Rubrik','hist.target':'Ziel','hist.accomPill':'Anpassungen',
   'hist.noAnalysis':'Noch keine Analyse — starte eine über den Tab Analysieren.','hist.loadFail':'Analyse-Load fehlgeschlagen',
@@ -3039,6 +3048,7 @@ function applyI18n(){
   $$('button[data-ststats]').forEach(b=>b.title=t('st.statsTitle'));
   renderLangMenu();
   runChipSet();   /* point 9: re-paint the background-analysis chip in the new language */
+  _fchipsPaint('asg');_fchipsPaint('hist');   /* 2026-11-29: filter chips bake translated labels */
   // re-render dynamic bits if present
   if(ASSIGNMENTS.length)renderAssignmentInherited();
   if(TDB){const td=$('#assignment-detail-overlay');if(!td.classList.contains('hide'))renderAssignmentDetail(TDB);}
@@ -5201,7 +5211,57 @@ function _ftlPaint(view){
   const tgl=$('#'+view+'-filter-tgl');
   tgl.classList.toggle('off',c===0);
   tgl.setAttribute('aria-expanded',String(!$('#'+view+'-filters').classList.contains('hide')));
+  _fchipsPaint(view);   /* 2026-11-29: keep the removable chips in sync too */
 }
+/* 2026-11-29: removable active-filter chips. One tag per ACTIVE filter
+   ("Label: value ✕"), visible even when the filter row is closed. A click
+   on a chip clears JUST that filter (the field is reset + the list re-renders).
+   The assignment filter is now one of the hist chips (the old
+   #hist-assignment-chip next to the title was removed). Select values show
+   the option text (so a student/assignment id renders as the name); text
+   filters show the raw value (truncated). */
+function _fchipsPaint(view){
+  const spec=view==='asg'
+    ?{box:$('#asg-chips'),fields:[
+        {id:'#asg-filter-name',key:'asgn.name'},
+        {id:'#asg-filter-type',key:'asgn.type'},
+        {id:'#asg-filter-level',key:'asgn.level'}]}
+    :{box:$('#hist-chips'),fields:[
+        {id:'#hist-title',key:'h.title'},
+        {id:'#hist-classroom',key:'hist.classroom'},
+        {id:'#hist-student',key:'hist.student'},
+        {id:'#hist-assignment',key:'hist.assignment'}]};
+  const items=spec.fields.map(f=>{
+    const el=$(f.id);if(!el)return null;
+    const v=(el.value||'').trim();if(!v)return null;
+    const disp=(el.tagName==='SELECT')
+      ?((el.options[el.selectedIndex]&&el.options[el.selectedIndex].text)||v)
+      :v;
+    return `<button class="fchip" data-fchip="${f.id}" `
+      +`title="${esc(t('fchip.clear').replace('{k}',t(f.key)))}" `
+      +`aria-label="${esc(t('fchip.clear').replace('{k}',t(f.key)))}">`
+      +`<span class="fchip-l">${esc(t(f.key))}:</span> `
+      +`<span class="fchip-v">${esc(disp)}</span> `
+      +`<span class="fchip-x" aria-hidden="true">✕</span></button>`;
+  }).filter(Boolean);
+  spec.box.classList.toggle('hide',!items.length);
+  spec.box.innerHTML=items.join('');
+}
+/* one delegated click handler per chip bar: find the .fchip, reset THAT field,
+   re-render the list. No event dispatch (avoids double re-render through the
+   existing input/change listeners). */
+function _fchipClear(boxSel,view){
+  $(boxSel).addEventListener('click',e=>{
+    const chip=e.target.closest('.fchip');
+    if(!chip)return;
+    const id=chip.dataset.fchip, el=$(id);
+    if(!el)return;
+    el.value='';
+    if(view==='asg')renderAssignmentsTable();else loadHistory();
+  });
+}
+_fchipClear('#asg-chips','asg');
+_fchipClear('#hist-chips','hist');
 _ftlPaint('asg');_ftlPaint('hist');
 $('#asg-filter-tgl').onclick=()=>{$('#asg-filters').classList.toggle('hide');_ftlPaint('asg');};
 $('#hist-filter-tgl').onclick=()=>{$('#hist-filters').classList.toggle('hide');_ftlPaint('hist');};
@@ -7350,17 +7410,6 @@ function fillHistAssignmentSelect(){
   if(keep && ASSIGNMENTS.some(a=>String(a.id)===String(keep))) sel.value=keep;
   _histPendingAssignment='';
 }
-function _histAssignmentName(id){
-  const a=ASSIGNMENTS.find(x=>String(x.id)===String(id));
-  return a?esc(a.name):esc(String(id));
-}
-/* keep the chip next to the "Evaluations" title in sync with the select */
-function _syncHistAssignmentChip(){
-  const v=$('#hist-assignment').value, chip=$('#hist-assignment-chip');
-  chip.classList.toggle('hide',!v);
-  if(v)chip.innerHTML=`📋 ${_histAssignmentName(v)} <span>✕</span>`;
-  chip.title=t('hist.chipTitle');
-}
 function histUrl(){
   const p=new URLSearchParams({limit:'200'});
   const st=$('#hist-student').value, cl=$('#hist-classroom').value.trim(),
@@ -7375,7 +7424,6 @@ async function loadHistory(){
   await fillHistStudentSelect();
   fillHistAssignmentSelect();
   const rows=await api(histUrl());
-  _syncHistAssignmentChip();
   const whenOf=r=>esc((r.created_at||'').slice(0,16).replace('T',' '));
   /* point 8: smart display title — legacy rows whose backend title is a
      placeholder ("written submission" / "oral submission" / "(transcribed from…)")
@@ -7462,7 +7510,6 @@ async function loadHistory(){
 $('#hist-student').addEventListener('change',loadHistory);
 /* point 11: assignment filter select + chip (chip click = clear the filter) */
 $('#hist-assignment').addEventListener('change',()=>{loadHistory();});
-$('#hist-assignment-chip').addEventListener('click',()=>{$('#hist-assignment').value='';loadHistory();});
 $('#hist-classroom').addEventListener('input',()=>{clearTimeout(_histDebounce);_histDebounce=setTimeout(loadHistory,350);});
 $('#hist-title').addEventListener('input',()=>{clearTimeout(_histDebounce);_histDebounce=setTimeout(loadHistory,350);});
 $('#hist-clear').onclick=()=>{$('#hist-student').value='';$('#hist-classroom').value='';$('#hist-title').value='';$('#hist-assignment').value='';loadHistory();};
