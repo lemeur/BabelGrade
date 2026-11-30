@@ -129,6 +129,17 @@ with sync_playwright() as pw:
     # crop mode closed after apply
     chk("crop mode off after apply", page.evaluate("!LBC.on"))
 
+    # REGRESSION (bug tibo 2026-11-30): after ✓ the lightbox must re-load the
+    # CROPPED file into #lb-img — NOT keep showing the stale full-size blob.
+    lbimg = page.evaluate("""async () => {
+      const img = $('#lb-img');
+      return {w: img.naturalWidth, h: img.naturalHeight};
+    }""")
+    chk("lightbox img shows CROPPED file (w<700)", lbimg["w"] < 700, str(lbimg))
+    chk("lightbox img shows CROPPED file (h<600)", lbimg["h"] < 600, str(lbimg))
+    chk("lightbox img matches stored file dims",
+        lbimg["w"] == dims["w"] and lbimg["h"] == dims["h"], f"{lbimg} vs {dims}")
+
     # Escape in view mode closes the lightbox (regression)
     page.keyboard.press("Escape")
     page.wait_for_timeout(100)

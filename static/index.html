@@ -6320,7 +6320,10 @@ function lbCropApply(){
       nf._raw=nf;nf._rot=0;nf._crop=true;
       const a=arr.slice();a[LB.idx]=nf;
       LB.src.setFiles(a);
-      lbCropCancel();                              // back to view mode, re-paint
+      /* re-paint the LIGHTBOX from the store: lbPaint() re-loads #lb-img with
+         the CROPPED file (not lbCropCancel, which only hides the frame and
+         would keep showing the stale full-size blob) and cancels crop mode. */
+      lbPaint();
     },f.type&&f.type==='image/png'?'image/png':'image/jpeg',0.92);
   };
   img.onerror=()=>{URL.revokeObjectURL(url);};
