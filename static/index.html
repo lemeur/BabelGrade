@@ -31,7 +31,8 @@ header{background:var(--panel);border-bottom:1px solid var(--line);position:stic
 .wrap{max-width:1100px;margin:0 auto;padding:0 20px}
 header .wrap{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;min-height:58px}
 .logo{display:flex;align-items:center;gap:8px;font-weight:800;font-size:17px;letter-spacing:.2px}
-.logo img{width:28px;height:auto;display:block}
+/* 2026-11-30 round 3 (tibo): the wordmark no longer carries its own icon —
+   the round home button (#hdr-home, far left) IS the brand mark now. */
 .logo span{color:var(--acc)}
 .logo .wordmark{display:inline;white-space:nowrap;color:inherit}
 .badges{display:flex;gap:8px;margin-left:auto;align-items:center}
@@ -796,17 +797,20 @@ table.conv-tab thead td.conv-bd{font-weight:700}
      the band scrolled off-screen instead of pinning under the header.
      html alone: no vertical consequence, sticky keeps the viewport. */
   html{max-width:100vw;overflow-x:hidden}
-  header .wrap{flex-wrap:wrap;height:auto;padding:8px 12px;row-gap:2px}
-  .logo{order:1}
-  #hdr-home{order:1}   /* 2026-11-30 round 2: home button on the LEFT, same row as the logo */
-  .hdr-controls{order:2;margin-left:auto}
-  /* 2026-10-27: "◂ Simplified" was icon-only on phones — the full label
-     ("◂ Simplifié") + "✍️ Évaluer" + the ⚙ Data menu pushed the header
-     controls past the 390px viewport (P3 overflow 418px). 2026-11-30 (tibo):
-     the button is now a ROUND logo button — icon-only at every size, so no
-     mobile-specific rule is needed here anymore. */
-  .run-chip-wrap{order:2}   /* point 9: keep the chip in the top row, after the controls */
-  .lang-tgl{margin:0}
+  /* 2026-11-30 round 3 (tibo): the mobile header is a 2-col × 2-row grid —
+     column 1 (narrow) = the round home button in ONE cell spanning BOTH rows
+     (the taller cell frees room for a bigger, thicker-ringed logo); column 2
+     = the wordmark on top + the language / user / data controls below it.
+     The wordmark no longer carries its own icon (the round button IS the
+     brand mark). nav / #nav-fab / #nav-sheet-bd are position:fixed (out of
+     the grid flow) and .badges is display:none, so they don't participate. */
+  header .wrap{display:grid;grid-template-columns:auto 1fr;
+    grid-template-areas:"home top" "home ctrl";align-items:center;gap:6px 10px;padding:8px 12px}
+  #hdr-home{grid-area:home;align-self:center;width:52px;height:52px}
+  #hdr-home img{width:34px;height:34px}
+  .logo{grid-area:top;justify-self:start}
+  .hdr-controls{grid-area:ctrl;justify-self:start;margin-left:0}
+  .run-chip-wrap{grid-area:top;justify-self:end;margin:0}   /* analysis chip stays top-right */
   .badges{display:none}
   nav{position:fixed;left:0;right:0;bottom:0;z-index:45;background:var(--panel);
      border-top:1px solid var(--line);box-shadow:0 -4px 14px rgba(15,23,42,.07);
@@ -843,7 +847,7 @@ table.conv-tab thead td.conv-bd{font-weight:700}
   /* dimmer behind the open sheet — tap to close */
   #nav-sheet-bd{position:fixed;inset:0;background:rgba(15,23,42,.4);z-index:44}
   #nav.hide ~ #nav-fab,#nav.hide ~ #nav-sheet-bd{display:none}
-  .lang-tgl{margin:0 4px 0 8px;background:var(--panel)}
+  .lang-tgl{margin:0;background:var(--panel)}   /* 2026-11-30 round 3: flush to the grid edge */
   /* 2026-10-14 P0 → 2026-11-29: the bottom band is gone (now a ☰ sheet),
      so main only needs breathing room above the floating ☰ button. */
   main.wrap{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
@@ -1670,10 +1674,11 @@ g.g-exit{pointer-events:none}
 
 <header>
   <div class="wrap">
-    <div class="logo"><img src="/static/logo.svg" alt="BabelGrade" loading="lazy"><span class="wordmark">Babel<span>Grade</span></span></div>
-    <!-- 2026-11-30 round 2 (tibo): the round logo home button now sits on the
-         LEFT, right after the brand; slightly larger + thicker ring. -->
+    <!-- 2026-11-30 round 3 (tibo): the round logo home button is the FIRST
+         element (far left) and carries the brand icon — the wordmark's own
+         icon was removed. On mobile it is grid col 1, spanning both rows. -->
     <button class="hdr-home-btn" id="hdr-home" style="flex:0 0 auto" data-i18n-aria="home.homeAria" aria-label="Home" data-i18n-title="home.advBackTip"><img src="/static/logo-square.svg" alt=""></button>
+    <div class="logo"><span class="wordmark">Babel<span>Grade</span></span></div>
     <nav id="nav">
       <div class="nav-sheet-head"><span class="nav-sheet-title" data-i18n="nav.menu">Menu</span>
         <button id="nav-sheet-close" data-i18n-aria="a11y.close" aria-label="Close">✕</button></div>
