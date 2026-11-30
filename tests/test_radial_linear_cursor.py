@@ -24,7 +24,7 @@ def check(n, c, x=""):
     print(("PASS " if c else "FAIL ") + n + (f" | {x}" if x and not c else ""))
 
 # FR labels (as asserted in test_p8_home.py)
-EV = ["Sur sujet", "Directe", "Historique"]
+EV = ["Sur sujet", "Nouveau sujet", "Historique"]
 AN = ["Progression d’un élève", "Résultats sur un sujet", "Grilles"]
 PR = ["Classe / élèves", "Importer une classe (photos)", "Sujet"]
 
@@ -81,7 +81,7 @@ with sync_playwright() as pw:
 
     press(pg, "ArrowDown")
     s = sel_state(pg)
-    check("F3: ArrowDown → S(0,1) 'Directe'",
+    check("F3: ArrowDown → S(0,1) 'Nouveau sujet'",
           s["sel"] == [0, 1] and s["l1"][1]["sel"] == "true", str(s["sel"]))
 
     press(pg, "ArrowDown")

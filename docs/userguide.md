@@ -45,8 +45,8 @@ L'action **Évaluer** (✍️) commence par un petit choix :
 ![Sous-menu Évaluer — BabelGrade](assets/ug-home-radial-eval-annot.png)
 
 **Légende** — 1. *Évaluer* (action sélectionnée) · 2. *Sur un sujet* (évaluer
-une production liée à un sujet existant) · 3. *Évaluation directe*
-(nécessite de définir le sujet).
+une production liée à un sujet existant) · 3. *Nouveau sujet*
+(définir le sujet dans l'Évaluateur avant de commencer).
 
 Les deux mènent au formulaire **Évaluateur** (§3). Vous y déposez le
 travail de l'élève, et le bouton principal — **✦ Analyser avec l'IA** — lance
@@ -232,8 +232,9 @@ cible.
 - **Le type d'exercice choisit la grille** : quand vous sélectionnez le sujet
   dans l'Évaluateur, le canal (écrit/oral) et la grille LVA/LVB correspondante
   sont proposés d'office.
-- Un sujet se crée aussi **directement depuis l'Évaluateur** (bouton 💾) pour
-  une réexploitation ultérieure.
+- Un sujet se crée aussi **directement depuis l'Évaluateur** (bouton ＋
+  *Nouveau sujet*) pour une réutilisation ultérieure ; à l'enregistrement, il
+  est sélectionné automatiquement et vous restez dans le formulaire.
 - Le **📊** ouvre les résultats du sujet (§11.2).
 
 ---

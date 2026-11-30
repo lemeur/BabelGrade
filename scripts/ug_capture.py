@@ -279,7 +279,7 @@ def main():
             "(() => { const s = document.querySelector('#rg-1 .sector[data-idx=\"0\"]'); const r = s.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
             "(() => { const s = document.querySelector('#rg-1 .sector[data-idx=\"1\"]'); const r = s.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
         ])
-        labels = {1: "Évaluer (sélectionné)", 2: "Sur un sujet", 3: "Évaluation directe"}
+        labels = {1: "Évaluer (sélectionné)", 2: "Sur un sujet", 3: "Nouveau sujet"}
         annotate("home-radial-eval", [(path, w, h)],
                  {1: (labels[1], boxes[0], "left"),
                   2: (labels[2], boxes[1], "left"),
@@ -295,9 +295,17 @@ def main():
                     "[...s.options].forEach(o => { if (o.textContent.includes('CommonWealth')) s.value = o.value; }); "
                     "s.dispatchEvent(new Event('change')); })()")
         pg.wait_for_timeout(700)
-        path, w, h = shoot(pg, "evaluator-top", 1280, 900)
+        # docs shot: expand panels 1+2 (Sujet + Élève & niveau) so the subject
+        # row and the inherited level-target row are both visible in one frame.
+        # Keep panels 3+4 collapsed to stay within the 900px viewport.
+        pg.evaluate("""() => { const s = document.createElement('style');
+          s.id='ug-all-open';
+          s.textContent='#view-analyze .acc-item:nth-child(1) .acc-body,'+
+                        '#view-analyze .acc-item:nth-child(2) .acc-body{grid-template-rows:1fr!important}';
+          document.head.appendChild(s); }""")
+        path, w, h = shoot(pg, "evaluator-top", 1280, 900, scroll=0)
         boxes = get_boxes(pg, [
-            "(() => { const e = document.querySelector('#view-analyze .wiz-chips'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+            "(() => { const e = document.querySelector('#view-analyze .wz-steps'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
             "(() => { const r = document.getElementById('assignment').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()",
             "(() => { const e = document.getElementById('lvl-inherit-lab'); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
             "(() => { const e = document.getElementById('who-opts'); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
@@ -309,6 +317,9 @@ def main():
         annotate("evaluator-top", [(path, w, h)],
                  {k: (labels[k], boxes[k - 1], "left") for k in range(1, 6) if boxes[k - 1]})
         shots_log.append(("evaluator-top", "Évaluateur blocs 1-2"))
+        # restore the accordion (single open panel) for the following shots
+        pg.evaluate("() => { const s = document.getElementById('ug-all-open'); if(s) s.remove(); wizOpen(1, false); }")
+        pg.wait_for_timeout(300)
 
         # ---- 4. evaluator, work + rubric + CTAs (scrolled)
         pg.evaluate("document.querySelector('#view-analyze .card.an-actions')?.scrollIntoView({block:'end'})")

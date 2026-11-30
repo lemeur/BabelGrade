@@ -27,9 +27,11 @@ Covers (desktop 1280, FR; then 390px mobile):
   click Grilles → rubrics; re-open via #home-reopen pill
 - "Mode avancé" rectangular button (ACTIVE while menu open) → assignments
   view; "◂ Simplified" header → back to home (menu re-opens)
-- Évaluateur verb → its sub-crown (Sur sujet / Directe): "Sur sujet"
-  pre-selects the most recent assignment (inherited card up, ad-hoc boxes
-  hidden), "Directe" is ad-hoc (context boxes visible) — 2026-10-28
+- Évaluateur verb → its sub-crown (Sur sujet / Nouveau sujet / Historique):
+  "Sur sujet" pre-selects the most recent assignment, "Nouveau sujet" enters
+  the evaluator with NO subject selected (dropdown = "Nouveau sujet") —
+  2026-11-30: the inline ad-hoc fields were removed; a new subject is created
+  through the shared "Nouveau sujet" modal from the evaluator
 - back button: home → assignments (push) → back lands on home + menu open
 - typed #home from another view
 - 390px: menu opens, crowns in viewport, leaf click navigates
@@ -330,7 +332,7 @@ with sync_playwright() as p:
           s["sectors"][0]["items"][0]["sel"]
           and not any(i["sel"] for i in s["sectors"][1]["items"])
           and [i["t"] for i in s["sectors"][1]["items"]] ==
-              ["Sur sujet", "Directe", "Historique"],
+              ["Sur sujet", "Nouveau sujet", "Historique"],
           s["sectors"])
     pg.mouse.wheel(0, 120)
     pg.wait_for_timeout(250)
@@ -342,16 +344,16 @@ with sync_playwright() as p:
     pg.mouse.wheel(0, 120)
     pg.wait_for_timeout(250)
     s = pg.evaluate(JS_CROWNS)
-    check("wheel: L1 selection moves to 'Directe'",
+    check("wheel: L1 selection moves to 'Nouveau sujet'",
           s["sectors"][1]["items"][1]["sel"] and s["center"] == "✍️",
           [i["t"] for i in s["sectors"][1]["items"]])
     pg.keyboard.press("Enter")
     pg.wait_for_timeout(500)
-    check("Enter on 'Directe': evaluator form + ad-hoc context boxes visible",
+    check("Enter on 'Nouveau sujet': evaluator form + no subject selected (dropdown = 'Nouveau sujet')",
           pg.evaluate("location.hash") == "#evaluator"
           and not pg.evaluate("document.querySelector('#view-analyze').classList.contains('hide')")
-          and pg.evaluate("document.querySelector('#assignment-edit-row').classList.contains('hide')"
-                          " && document.querySelector('#context-panel').style.display!=='none'"))
+          and pg.evaluate("document.querySelector('#assignment').selectedIndex === 0")
+          and pg.evaluate("!document.querySelector('#direct-title-row')"))
     check("menu closed after Enter",
           not pg.evaluate("document.querySelector('#pie-wrap').classList.contains('open')"))
 
@@ -377,39 +379,39 @@ with sync_playwright() as p:
     check("'◂ Simplified': back to home + menu open",
           pg.evaluate("location.hash") == "#home" and s["open"], s["open"])
 
-    # --- Evaluate verb → its sub-crown (Sur sujet / Directe); each leaf goes
-    #     to the evaluator in its own state: "Sur sujet" pre-selects the most
-    #     recent assignment (inherited card up, ad-hoc boxes hidden), "Directe"
-    #     is ad-hoc (context boxes visible) ---
+    # --- Evaluate verb → its sub-crown (Sur sujet / Nouveau sujet / Historique);
+    #     each leaf goes to the evaluator in its own state: "Sur sujet"
+    #     pre-selects the most recent assignment, "Nouveau sujet" enters with NO
+    #     subject selected (the 2026-11-30 ad-hoc fields are gone — the dropdown
+    #     just shows "Nouveau sujet") ---
     pg.evaluate("navGo('home')"); pg.wait_for_timeout(350)
     click_sector(pg, "#rg-0 .sector[data-idx='0']")          # Évaluer (top, verb)
     pg.wait_for_timeout(400)
     s = pg.evaluate(JS_CROWNS)
-    check("Évaluateur sub-crown open: L1 = Sur sujet / Directe / Historique",
+    check("Évaluateur sub-crown open: L1 = Sur sujet / Nouveau sujet / Historique",
           len(s["sectors"]) == 2
           and [i["t"] for i in s["sectors"][1]["items"]] ==
-              ["Sur sujet", "Directe", "Historique"],
+              ["Sur sujet", "Nouveau sujet", "Historique"],
           s["sectors"])
     click_sector(pg, "#rg-1 .sector[data-idx='0']")          # Sur sujet (leaf)
     pg.wait_for_timeout(400)
     check("'Sur sujet' → evaluator + most recent assignment pre-selected",
           pg.evaluate("location.hash") == "#evaluator"
           and not pg.evaluate("document.querySelector('#view-analyze').classList.contains('hide')")
-          and pg.evaluate("document.querySelector('#assignment').value!==''")
-          and pg.evaluate("!document.querySelector('#assignment-edit-row').classList.contains('hide')"))
+          and pg.evaluate("document.querySelector('#assignment').value!==''"))
     check("menu closed after 'Sur sujet'",
           not pg.evaluate("document.querySelector('#pie-wrap').classList.contains('open')"))
-    # back to home, then the Directe branch
+    # back to home, then the "Nouveau sujet" branch
     pg.evaluate("navGo('home')"); pg.wait_for_timeout(350)
     click_sector(pg, "#rg-0 .sector[data-idx='0']")          # Évaluer
     pg.wait_for_timeout(300)
-    click_sector(pg, "#rg-1 .sector[data-idx='1']")          # Directe (leaf)
+    click_sector(pg, "#rg-1 .sector[data-idx='1']")          # Nouveau sujet (leaf)
     pg.wait_for_timeout(400)
-    check("'Directe' → evaluator + ad-hoc context boxes visible (no subject)",
+    check("'Nouveau sujet' → evaluator + no subject selected (dropdown = 'Nouveau sujet')",
           pg.evaluate("location.hash") == "#evaluator"
           and not pg.evaluate("document.querySelector('#view-analyze').classList.contains('hide')")
           and pg.evaluate("document.querySelector('#assignment').selectedIndex === 0")
-          and pg.evaluate("document.querySelector('#context-panel').style.display !== 'none'"))
+          and pg.evaluate("!document.querySelector('#context-panel')"))
 
     # --- browser back/forward through home (menu must re-open on home) ---
     pg.evaluate("navGo('home')"); pg.wait_for_timeout(350)   # pop-back to the root entry

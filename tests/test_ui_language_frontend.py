@@ -149,11 +149,10 @@ def main():
         #    hidden on the simplified home screen (2026-10-28), so it can't be
         #    the entry point here.
         pg.evaluate("goEvaluate()")
-        # 2026-11-25 Direct-mode: #run/#run-eval run ensureDirectSubject() FIRST
-        # — with no subject selected and no ad-hoc title the run is BLOCKED
-        # (toast "Titre du sujet", no POST). Select a subject so the run carries
-        # an assignment_id and the guards proceed to the real AI request.
-        # The #assignment select is hidden in Direct mode (its row is .hide), so
+        # A subject is now REQUIRED (2026-11-30: the inline ad-hoc/Direct fields
+        # were removed) — with no subject selected the run is BLOCKED. Select a
+        # subject so the run carries an assignment_id and the guards proceed to
+        # the real AI request. The #assignment select is always visible now, so
         # set the value + dispatch change by JS (select_option needs visible).
         pg.evaluate("""() => { const s=document.getElementById('assignment'); s.value='48'; s.dispatchEvent(new Event('change',{bubbles:true})); }""")
         pg.wait_for_timeout(400)

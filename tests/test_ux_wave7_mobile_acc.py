@@ -12,8 +12,8 @@ Covers the round-2 mobile feedback lot on the evaluator accordion:
   all 4 are filled.
 - M6 done badge: a filled step shows the ✓ via .wz-num::after while the step
   NUMBER stays visible (the old ::before replaced the digit).
-- M7 ad-hoc title (Direct mode): typing a subject title fills step 1 even with
-  no subject selected.
+- M7 subject selection: selecting a subject fills step 1 (2026-11-30: the
+  ad-hoc Direct-mode title was removed — a subject must be selected).
 - no JS errors.
 Run: /tmp/bg_venv/bin/python tests/test_ux_wave7_mobile_acc.py
 Live server on :8090 required; login tibo/<tests/.credentials>; lang forced FR.
@@ -96,10 +96,14 @@ with sync_playwright() as pw:
     check("M1: Previous on step 3 returns to step 2", open_step(pg) == 2, open_step(pg))
 
     # ---- M6 + M7 + M2: fill all 4 steps, watch .done badge + CTA reveal ----
-    # step 1: ad-hoc title in Direct mode (M7) — no subject selected
+    # step 1: select a subject (2026-11-30: the ad-hoc Direct-mode title was
+    # removed — step 1 is filled when a subject is selected)
     pg.click('.acc-hd[data-wz-hd="1"]')
     pg.wait_for_timeout(300)
-    pg.fill("#direct-subject-title", "Bac blanc — rédaction argumentée")
+    pg.evaluate("""() => {
+      const s=document.getElementById('assignment');
+      if(s.options.length>1){s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}));}
+    }""")
     pg.wait_for_timeout(400)
     s1 = pg.evaluate("""() => ({
       filled1: wizFilled()[0],
@@ -108,7 +112,7 @@ with sync_playwright() as pw:
       after: getComputedStyle(document.querySelector('.acc-item[data-step="1"] .wz-num'),'::after').content,
       num: document.querySelector('.acc-item[data-step="1"] .wz-num span').textContent.trim()
     })""")
-    check("M7: ad-hoc title fills step 1 (Direct mode)", s1["filled1"] is True, s1)
+    check("M7: selecting a subject fills step 1", s1["filled1"] is True, s1)
     check("M6: step 1 .done badge via ::after (✓)", '✓' in s1["after"] or '2713' in s1["after"], s1["after"])
     check("M6: step 1 NUMBER still visible (digit not replaced)", s1["num"] == "1", s1["num"])
 

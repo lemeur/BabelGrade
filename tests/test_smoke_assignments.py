@@ -11,7 +11,9 @@ Covers (desktop 1280, FR):
   and the evaluator opens with the new subject selected
 - edit prefill via the ✎ row button, cancel closes
 - delete via ✕ (confirm auto-accepted) -> API row gone
-- ad-hoc entry: "Évaluer sans sujet" opens the evaluator with no subject
+- goEvaluate() opens the evaluator with no subject selected (the ad-hoc
+  #asg-adhoc button + the inline ad-hoc/Direct fields are gone since
+  2026-11-30 — new subjects are created through the shared modal)
 - 390px: assignments table fits (no page-level horizontal overflow)
 Teardown: any leftover 'Smoke probe' rows are deleted at the end."""
 import sys
