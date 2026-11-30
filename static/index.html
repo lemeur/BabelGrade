@@ -798,6 +798,7 @@ table.conv-tab thead td.conv-bd{font-weight:700}
   html{max-width:100vw;overflow-x:hidden}
   header .wrap{flex-wrap:wrap;height:auto;padding:8px 12px;row-gap:2px}
   .logo{order:1}
+  #hdr-home{order:1}   /* 2026-11-30 round 2: home button on the LEFT, same row as the logo */
   .hdr-controls{order:2;margin-left:auto}
   /* 2026-10-27: "◂ Simplified" was icon-only on phones — the full label
      ("◂ Simplifié") + "✍️ Évaluer" + the ⚙ Data menu pushed the header
@@ -1470,14 +1471,15 @@ nav a.ext-docs::after{content:" ↗";font-size:12px}
    clickable — the header z-74 sits above the radial backdrop z-70).
    Driven by body.home-active (navApplyView), so it only applies on home. */
 body.home-active #menu-data-wrap{display:none}
-/* 2026-11-30 (tibo): the header "home" button is now a ROUND logo button —
-   the circle evokes the radial menu = "Home". 36px white disc, 1px line
-   border (28px logo leaves a 4px ring), hover = accent border like the
-   .home-reopen pill. Hidden ON home by JS (#hdr-home .hide). */
-.hdr-home-btn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);
+/* 2026-11-30 round 2 (tibo): the header "home" button is a ROUND logo button
+   on the LEFT (right after the brand), slightly larger with a THICKER ring —
+   the circle evokes the radial menu = "Home". 44px white disc, 3px border
+   (30px logo → white ring on each side), hover = accent border. Hidden
+   ON home by JS (#hdr-home .hide). */
+.hdr-home-btn{width:44px;height:44px;border-radius:50%;border:3px solid var(--line);
   background:var(--panel);padding:0;cursor:pointer;display:flex;align-items:center;
   justify-content:center;flex:0 0 auto;box-shadow:var(--shadow)}
-.hdr-home-btn img{width:26px;height:26px;object-fit:contain;display:block}
+.hdr-home-btn img{width:30px;height:30px;object-fit:contain;display:block}
 .hdr-home-btn:hover{border-color:var(--acc)}
 .hdr-home-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media(max-width:480px){
@@ -1669,6 +1671,9 @@ g.g-exit{pointer-events:none}
 <header>
   <div class="wrap">
     <div class="logo"><img src="/static/logo.svg" alt="BabelGrade" loading="lazy"><span class="wordmark">Babel<span>Grade</span></span></div>
+    <!-- 2026-11-30 round 2 (tibo): the round logo home button now sits on the
+         LEFT, right after the brand; slightly larger + thicker ring. -->
+    <button class="hdr-home-btn" id="hdr-home" style="flex:0 0 auto" data-i18n-aria="home.homeAria" aria-label="Home" data-i18n-title="home.advBackTip"><img src="/static/logo-square.svg" alt=""></button>
     <nav id="nav">
       <div class="nav-sheet-head"><span class="nav-sheet-title" data-i18n="nav.menu">Menu</span>
         <button id="nav-sheet-close" data-i18n-aria="a11y.close" aria-label="Close">✕</button></div>
@@ -1683,10 +1688,6 @@ g.g-exit{pointer-events:none}
     <div id="nav-sheet-bd"></div>
     <button id="nav-fab" data-i18n-aria="nav.menu" aria-label="Menu" aria-expanded="false">☰</button>
     <div class="hdr-controls">
-      <!-- 2026-11-30 (tibo): "◂ Simplified" is now a ROUND logo button — the
-           circle evokes the radial menu = "Home". The "✍️ Evaluate" button was
-           removed (the radial menu + nav are the other ways in). -->
-      <button class="hdr-home-btn" id="hdr-home" style="flex:0 0 auto" data-i18n-aria="home.homeAria" aria-label="Home" data-i18n-title="home.advBackTip"><img src="/static/logo-square.svg" alt=""></button>
       <div class="menu">
         <button class="lang-tgl" id="lang-tgl"><span class="flag" id="lang-flag">🇬🇧</span></button>
         <div class="menu-list lang-menu hide" id="menu-lang"></div>
