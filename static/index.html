@@ -812,6 +812,16 @@ table.conv-tab thead td.conv-bd{font-weight:700}
   .hdr-controls{grid-area:ctrl;justify-self:start;margin-left:0}
   .run-chip-wrap{grid-area:top;justify-self:end;margin:0}   /* analysis chip stays top-right */
   .badges{display:none}
+  /* 2026-11-30 round 4 (tibo): the header menus (language / user / Data) now
+     sit on the LEFT of the mobile header, so the global `right:0` anchor made
+     their lists expand LEFTWARD off-viewport (invisible). Open them RIGHTWARD
+     instead: anchor the list's LEFT edge to the trigger's left edge. BUT the
+     Data menu is the RIGHTMOST trigger (x≈203) so a 230px list opening
+     rightward would overflow the 390px viewport (203+230=433>390) — it keeps
+     opening LEFTWARD (right:0). lang (74→304) and user (127→357) fit either
+     way; rightward feels more natural next to their triggers. */
+  .hdr-controls .menu-list{right:auto;left:0}
+  .hdr-controls #menu-data{right:0;left:auto}
   nav{position:fixed;left:0;right:0;bottom:0;z-index:45;background:var(--panel);
      border-top:1px solid var(--line);box-shadow:0 -4px 14px rgba(15,23,42,.07);
      /* 2026-11-29 (tibo): the band is now a bottom SHEET. Closed = translated
@@ -2659,6 +2669,7 @@ function wireAuth(){
   $('#auth-register-btn').addEventListener('click',()=>_authSubmit('register'));
   $('#user-chip').addEventListener('click',e=>{
     $('#user-menu').classList.toggle('hide');
+    closeOtherHdrMenus('#user-menu');
     e.stopPropagation();});
   document.addEventListener('click',()=>$('#user-menu').classList.add('hide'));
   $('#user-menu').addEventListener('click',e=>e.stopPropagation());
@@ -3205,12 +3216,22 @@ function refreshUploadStatuses(){
 function setLang(l){
   LANG=l;localStorage.setItem('babelgrade-lang',l);applyI18n();
 }
+/* 2026-11-30 (tibo): opening ONE header menu (language / user / Data) must
+   CLOSE the other two. Previously the lang toggle only closed the Data menu
+   and the user / Data toggles closed nothing, so two header menus could stay
+   open at the same time. Hoisted function declaration → available to every
+   handler below regardless of where the consts are defined. */
+function closeOtherHdrMenus(exceptSel){
+  ['#menu-lang','#user-menu','#menu-data'].forEach(sel=>{
+    if(sel!==exceptSel)$(sel).classList.add('hide');
+  });
+}
 /* flag menu: shows the ACTIVE language's flag; click to pick another */
 const menuLang=$('#menu-lang');
 $('#lang-tgl').addEventListener('click',e=>{
   e.stopPropagation();
   menuLang.classList.toggle('hide');
-  menuData.classList.add('hide');
+  closeOtherHdrMenus('#menu-lang');
 });
 menuLang.addEventListener('click',e=>{
   const b=e.target.closest('[data-lang]');if(!b)return;
@@ -4322,6 +4343,7 @@ const menuData=$('#menu-data');
 $('#menu-data-btn').addEventListener('click',e=>{
   e.stopPropagation();
   menuData.classList.toggle('hide');
+  closeOtherHdrMenus('#menu-data');
 });
 document.addEventListener('click',e=>{
   if(!e.target.closest('.menu')){menuData.classList.add('hide');menuLang.classList.add('hide');}
