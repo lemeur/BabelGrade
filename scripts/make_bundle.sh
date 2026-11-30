@@ -12,7 +12,7 @@ cp -R Dockerfile docker-compose.yml .env.example .dockerignore \
       requirements.txt run.sh app static docs LICENSE README.md "$DEST/"
 rm -rf "$DEST"/docs/{assets,readme,onepager-fr}
 find "$DEST" -name __pycache__ -prune -exec rm -rf {} +
-sed -i.bak "s/babelgrade:[0-9.]*/babelgrade:${VERSION}/" "$DEST/docker-compose.yml" && rm "$DEST/docker-compose.yml.bak"
+sed -i.bak "s/babelgrade:[0-9][0-9.]*/babelgrade:${VERSION}/" "$DEST/docker-compose.yml" && rm "$DEST/docker-compose.yml.bak"
 
 cat > "$DEST/QUICKSTART.txt" <<TXT
 BabelGrade v${VERSION} — bundle Docker
