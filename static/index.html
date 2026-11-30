@@ -708,6 +708,8 @@ tr[data-sub].sel td:first-child,tr[data-sub]:focus-visible td:first-child{box-sh
 #hist-cards{display:none}
 /* assignments cards: same pattern — mobile stacked layout, table kept on desktop */
 #asg-cards{display:none}
+/* students cards: same pattern — mobile stacked layout, table kept on desktop */
+#st-cards{display:none}
 .hcard-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .hcard-acts .btn{display:inline-block;min-width:34px;padding:4px 0;text-align:center}
 .hcard{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:10px 12px;margin-bottom:10px;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -818,9 +820,12 @@ table.conv-tab thead td.conv-bd{font-weight:700}
      so cover that too (its flex rows must shrink like #view-assignments's did). */
   #view-assignments .row>*{min-width:0}
   #assignment-edit-overlay .row>*{min-width:0}
-  /* the Students toolbar stays a horizontal line on phones (4 compact icon
-     buttons) — the generic .row>* full-width rule would stack them into a column */
-  #view-students .st-toolbar{flex-wrap:nowrap}
+  /* the Students toolbar wraps on phones instead of forcing one 559px line
+     (5 labelled buttons — Ajouter/Purger/Exporter/Importer/Importer classe —
+     overflow a 390px viewport when nowrap). Labels stay visible (P3.2); the
+     generic .row>* full-width rule is still overridden so the buttons keep
+     their intrinsic width and just flow to the next line. */
+  #view-students .st-toolbar{flex-wrap:wrap;gap:8px}
   #view-students .st-toolbar>*{flex:0 0 auto!important;max-width:none!important}
   /* P3.2 (2026-10-15): visible labels under the 4 Students toolbar buttons on
      phones — discoverability. Desktop keeps icon-only (base rule hides .st-lbl). */
@@ -857,6 +862,9 @@ table.conv-tab thead td.conv-bd{font-weight:700}
   /* 2026-11-29: assignments = stacked cards on mobile too (same pattern) */
   #asg-cards{display:block}
   .tbl-wrap:has(#assignments){display:none}
+  /* 2026-11-30: students = stacked cards on mobile too (same pattern, tibo) */
+  #st-cards{display:block}
+  .tbl-wrap:has(#students){display:none}
   .hcard{margin-bottom:10px;padding:12px}
   .hcard-top b{font-size:15px}
   .hcard-top .btn{min-height:44px;min-width:44px;flex:0 0 auto;margin-left:auto}
@@ -2021,6 +2029,7 @@ g.g-exit{pointer-events:none}
         <div style="flex:0 0 auto;align-self:flex-end"><button class="btn ghost" id="st-filter-clear" data-i18n="hist.reset">Reset</button></div>
       </div>
       <div class="tbl-wrap"><table id="students"><caption data-i18n="nav.students">Students</caption><thead><tr><th data-i18n="st.name" scope="col">Name</th><th data-i18n="st.classroom" scope="col">Classroom</th><th data-i18n="st.subs" scope="col">Submissions</th><th data-i18n="st.since" scope="col">Since</th><th scope="col"></th></tr></thead><tbody></tbody></table></div>
+      <div id="st-cards"></div>
     </div>
   </section>
 
@@ -4338,12 +4347,36 @@ function renderStudentsTable(){
          <button class="btn ghost" data-ststats="${s.id}" style="padding:4px 10px" title="${t('st.statsTitle')}">📈</button>
          <button class="btn danger" data-dels="${s.id}" data-sub="${s.submissions}" data-name="${esc(s.name)}" style="padding:4px 10px">✕</button></td></tr>`).join('')
     ||`<tr><td colspan="5" class="muted">${STUDENTS.length?t('st.emptyFiltered'):''}</td></tr>`;
+  /* mobile: stacked cards (1 student = 1 card), same data-* contract as the
+     rows so the delegated click handler works on both — mirrors #hist-cards */
+  $('#st-cards').innerHTML=rows.map(s=>`
+    <div class="hcard">
+      <div class="hcard-top">
+        <b>${esc(s.name)}</b>
+        <button class="btn ghost" data-editname="${s.id}" data-name="${esc(s.name)}" style="padding:4px 10px" title="${esc(t('st.name'))}">✎</button>
+      </div>
+      <div class="hcard-meta">
+        <span data-editclass="${s.id}" data-class="${esc(s.classroom||'')}"
+          style="cursor:pointer;text-decoration:underline dotted" title="Click to edit">${esc(s.classroom||'—')}</span>
+        · ${s.submissions} ${esc(t('st.subs').toLowerCase())}
+        <span class="muted"> · ${esc((s.created_at||'').slice(0,10))}</span>
+      </div>
+      <div class="hcard-acts">
+        <button class="btn ghost sm" data-viewsub="${s.id}" title="${esc(t('st.history'))}" aria-label="${esc(t('st.history'))}">📋</button>
+        <button class="btn ghost sm" data-ststats="${s.id}" title="${esc(t('st.statsTitle'))}" aria-label="${esc(t('st.statsTitle'))}">📈</button>
+        <button class="btn danger sm" data-dels="${s.id}" data-sub="${s.submissions}" data-name="${esc(s.name)}" title="${esc(t('conf.delete'))}" aria-label="${esc(t('conf.delete'))}">✕</button>
+      </div>
+    </div>`).join('')
+    ||`<div class="muted">${STUDENTS.length?t('st.emptyFiltered'):''}</div>`;
 }
 /* students name-filter wiring (debounced re-render of the cached list) */
 let _stFDebounce=null;
 $('#st-filter-name').addEventListener('input',()=>{clearTimeout(_stFDebounce);_stFDebounce=setTimeout(renderStudentsTable,350);});
 $('#st-filter-clear').onclick=()=>{$('#st-filter-name').value='';renderStudentsTable();};
-$('#students').addEventListener('click',async e=>{
+/* delegated on the whole view (not just the table) so the mobile stacked
+   cards in #st-cards share the same data-* handlers — same move as the
+   assignments view did for #asg-cards */
+$('#view-students').addEventListener('click',async e=>{
   const viewId=e.target.dataset.viewsub;
   if(viewId){
     _histPendingStudent=viewId;
