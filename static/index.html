@@ -553,6 +553,10 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 .mfield .mthumbs .mthumb .rot-badge{position:absolute;bottom:2px;left:50%;
   transform:translateX(-50%);background:var(--acc);color:#fff;font-size:10px;
   font-weight:700;padding:0 4px;border-radius:4px;pointer-events:none}
+/* "cropped in lightbox" badge: TOP-center (rot-badge takes bottom-center). */
+.mfield .mthumbs .mthumb .crop-badge{position:absolute;top:2px;left:50%;
+  transform:translateX(-50%);background:#f59e0b;color:#fff;font-size:10px;
+  font-weight:700;padding:0 4px;border-radius:4px;pointer-events:none}
 @media (hover:hover) and (pointer:fine){
   .mfield .mthumbs .mthumb button.mv{opacity:0;transition:opacity .12s}
   .mfield .mthumbs .mthumb:hover button.mv{opacity:1}
@@ -573,8 +577,44 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 #lightbox{position:fixed;inset:0;background:rgba(15,23,42,.88);z-index:90;
   display:none;align-items:center;justify-content:center;flex-direction:column}
 #lightbox.show{display:flex}
+/* #lb-stage shrink-wraps the displayed image so the crop overlay is anchored
+   to the EXACT rendered box of the <img> (object-fit:contain), not to the
+   viewport. line-height:0 kills the descender gap under the img. */
+#lightbox #lb-stage{position:relative;line-height:0}
 #lightbox img{max-width:94vw;max-height:78vh;object-fit:contain;
   border-radius:8px;box-shadow:0 18px 60px rgba(0,0,0,.5);background:#fff}
+/* ---- crop overlay (2026-11-30) : 4 masks dim the outside of the frame ----
+   #lb-croplay is inset:0 of #lb-stage (the exact rendered img box). The frame
+   + its 9 handles are positioned in % of the stage; the masks fill the four
+   regions OUTSIDE the frame. */
+#lightbox #lb-croplay{position:absolute;inset:0;display:none;z-index:2}
+#lightbox #lb-croplay.show{display:block}
+#lightbox .lb-mask{position:absolute;background:rgba(15,23,42,.62);pointer-events:none}
+#lightbox #lb-crop-frame{position:absolute;border:2px solid #f59e0b;border-radius:2px;
+  cursor:move;box-shadow:0 0 0 9999px rgba(15,23,42,0)}
+/* "rule of thirds" guides inside the selection */
+#lightbox #lb-crop-frame::before,#lightbox #lb-crop-frame::after{content:'';position:absolute;
+  left:0;right:0;height:0;border-top:1px solid rgba(245,158,11,.5);pointer-events:none}
+#lightbox #lb-crop-frame::before{top:33.3%}
+#lightbox #lb-crop-frame::after{top:66.6%}
+#lightbox .lb-ch{position:absolute;width:14px;height:14px;background:#fff;
+  border:2px solid #f59e0b;border-radius:3px;margin:-7px 0 0 -7px;z-index:3;
+  box-shadow:0 1px 4px rgba(0,0,0,.5)}
+#lightbox .lb-ch[data-ch=nw]{left:0;top:0;cursor:nwse-resize}
+#lightbox .lb-ch[data-ch=n]{left:50%;top:0;cursor:ns-resize}
+#lightbox .lb-ch[data-ch=ne]{left:100%;top:0;cursor:nesw-resize}
+#lightbox .lb-ch[data-ch=w]{left:0;top:50%;cursor:ew-resize}
+#lightbox .lb-ch[data-ch=e]{left:100%;top:50%;cursor:ew-resize}
+#lightbox .lb-ch[data-ch=sw]{left:0;top:100%;cursor:nesw-resize}
+#lightbox .lb-ch[data-ch=s]{left:50%;top:100%;cursor:ns-resize}
+#lightbox .lb-ch[data-ch=se]{left:100%;top:100%;cursor:nwse-resize}
+/* crop-mode toolbar buttons: a bit wider so "Auto" reads as a word */
+#lightbox #lb-crop-auto,#lightbox #lb-crop-apply,#lightbox #lb-crop-cancel{width:auto;
+  min-width:38px;padding:0 10px;font-size:14px;font-weight:700}
+/* active crop tool: the ✂ stays lit while crop mode is open */
+#lightbox #lb-cropbtn.on{background:rgba(245,158,11,.35);border-color:#f59e0b}
+#lightbox .lb-crop-hint{font-size:12.5px;color:#cbd5e1;max-width:46vw;text-align:center;
+  line-height:1.35}
 #lightbox .lb-bar{display:flex;align-items:center;gap:10px;margin-top:14px;color:#e2e8f0}
 #lightbox .lb-count{font-size:14px;font-weight:700;min-width:54px;text-align:center}
 #lightbox button{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);
@@ -1528,15 +1568,44 @@ g.g-exit{pointer-events:none}
      on screen, display:block under @media print (body>*:not(#print-root) hidden). -->
 <div id="print-root" style="display:none"></div>
 <!-- Photo lightbox: opened by clicking any mode-panel thumbnail (click on
-     the image itself; the × / ‹ / › buttons stopPropagation). -->
+     the image itself; the × / ‹ / › buttons stopPropagation). CROP MODE
+     (2026-11-30, tibo): the ✂ button opens a draggable/resizable frame
+     over the displayed image; "Auto" jumps it onto the ink bounding box;
+     ✓ re-encodes the file to the selected region (the crop becomes the
+     new "original" for further rotations, exactly like a rotation bakes
+     pixels — the backend then gets a lighter file: faster OCR + better
+     display in Annoter / reports). -->
 <div id="lightbox" role="dialog" aria-modal="true">
   <button class="lb-close" id="lb-close" title="Close" data-i18n-aria="a11y.close">✕</button>
-  <img id="lb-img" src="" alt="">
+  <div id="lb-stage">
+    <img id="lb-img" src="" alt="">
+    <!-- crop layer: 4 opaque masks dim the outside of the selection; all
+         coordinates are RELATIVE (0..1) so a window resize keeps the frame
+         anchored to the same fraction of the photo. -->
+    <div id="lb-croplay">
+      <div class="lb-mask lb-m-top"></div>
+      <div class="lb-mask lb-m-bot"></div>
+      <div class="lb-mask lb-m-left"></div>
+      <div class="lb-mask lb-m-right"></div>
+      <!-- the 9 handles live INSIDE the frame so they track it as it moves /
+           resizes; each is centred on its own edge/corner of the frame. -->
+      <div id="lb-crop-frame">
+        <div class="lb-ch" data-ch="nw"></div><div class="lb-ch" data-ch="n"></div><div class="lb-ch" data-ch="ne"></div>
+        <div class="lb-ch" data-ch="w"></div><div class="lb-ch" data-ch="e"></div>
+        <div class="lb-ch" data-ch="sw"></div><div class="lb-ch" data-ch="s"></div><div class="lb-ch" data-ch="se"></div>
+      </div>
+    </div>
+  </div>
   <div class="lb-bar">
     <button id="lb-prev" data-i18n-aria="an.lbPrev">‹</button>
     <span class="lb-count" id="lb-count">1 / 1</span>
     <button id="lb-next" data-i18n-aria="an.lbNext">›</button>
-    <button id="lb-rot" data-i18n-aria="an.lbRot90" title="Rotate 90°">↻</button>
+    <button id="lb-rot" data-i18n-aria="an.lbRot90" data-i18n-title="an.lbRot90">↻</button>
+    <button id="lb-cropbtn" data-i18n-aria="an.lbCrop" data-i18n-title="an.lbCrop">✂</button>
+    <button id="lb-crop-auto" class="hide" data-i18n-aria="an.lbCropAuto" data-i18n-title="an.lbCropAuto">Auto</button>
+    <button id="lb-crop-apply" class="hide" data-i18n-aria="an.lbCropApply" data-i18n-title="an.lbCropApply">✓</button>
+    <button id="lb-crop-cancel" class="hide" data-i18n-aria="an.lbCropCancel" data-i18n-title="an.lbCropCancel">✕</button>
+    <span class="lb-crop-hint hide" id="lb-crop-hint" data-i18n="an.lbCropHint"></span>
   </div>
 </div>
 
@@ -2596,7 +2665,7 @@ const I18N={
   'an.mode':'Mode',
   'an.studentText':'Student’s text (optional if you attach the copy photos)',
   'an.studentTextPh':'Paste the student’s written work here. If the copy is handwritten you can instead attach the page photos below — the model reads them directly.',
-  'an.copyWork':'Copy of the work','an.copyPhotos':'Copy photos (the model OCRs them directly)','an.copyPdf':'Copy as PDF (the model reads the text layer, or scans the pages)','an.dropCopy':'Drop photo(s) of the copy','an.lbPrev':'Previous photo','an.lbNext':'Next photo','an.lbRot90':'Rotate 90°','an.phPrev':'Move photo earlier','an.phNext':'Move photo later',
+  'an.copyWork':'Copy of the work','an.copyPhotos':'Copy photos (the model OCRs them directly)','an.copyPdf':'Copy as PDF (the model reads the text layer, or scans the pages)','an.dropCopy':'Drop photo(s) of the copy','an.lbPrev':'Previous photo','an.lbNext':'Next photo','an.lbRot90':'Rotate 90°','an.lbCrop':'Crop around the text','an.lbCropAuto':'Auto-detect the text','an.lbCropApply':'Apply the crop','an.lbCropCancel':'Cancel the crop','an.lbCropHint':'Drag the frame to move it, drag a handle to resize it — or tap Auto to jump onto the text, then apply.','an.phPrev':'Move photo earlier','an.phNext':'Move photo later',
   'an.onePerPage':'One photo per page, in reading order · png / jpg / webp / heic · or click to browse',
   'an.textPhotoNote':'Text and photos are mutually exclusive: attach the page photos on their own and the model reads the copy directly. If you provide both, the model treats the photos as the ground truth.',
   'an.audio':'Audio recording','an.dropAudio':'Drop the student’s recording',
@@ -2678,7 +2747,7 @@ const I18N={
   'an.mode':'Mode',
   'an.studentText':'Texte de l’élève (optionnel si vous joignez les photos de la copie)',
   'an.studentTextPh':'Collez ici la production écrite de l’élève. Si la copie est manuscrite, vous pouvez à la place joindre les photos des pages ci-contre — le modèle les lit directement.',
-  'an.copyWork':'La copie de l’élève','an.copyPhotos':'Photos de la copie (le modèle fait l’OCR directement)','an.copyPdf':'Copie en PDF (le modèle lit la couche texte, ou numérise les pages)','an.dropCopy':'Déposer photo(s) de la copie','an.lbPrev':'Photo précédente','an.lbNext':'Photo suivante','an.lbRot90':'Pivoter de 90°','an.phPrev':'Déplacer la photo avant','an.phNext':'Déplacer la photo après',
+  'an.copyWork':'La copie de l’élève','an.copyPhotos':'Photos de la copie (le modèle fait l’OCR directement)','an.copyPdf':'Copie en PDF (le modèle lit la couche texte, ou numérise les pages)','an.dropCopy':'Déposer photo(s) de la copie','an.lbPrev':'Photo précédente','an.lbNext':'Photo suivante','an.lbRot90':'Pivoter de 90°','an.lbCrop':'Recadrer autour du texte','an.lbCropAuto':'Détection auto du texte','an.lbCropApply':'Appliquer le recadrage','an.lbCropCancel':'Annuler le recadrage','an.lbCropHint':'Glissez le cadre pour le déplacer, tirez une poignée pour le redimensionner — ou touchez Auto pour coller au texte, puis appliquez.','an.phPrev':'Déplacer la photo avant','an.phNext':'Déplacer la photo après',
   'an.onePerPage':'Une photo par page, dans l’ordre de lecture · png / jpg / webp / heic · ou cliquer pour parcourir',
   'an.textPhotoNote':'Texte et photos sont mutuellement exclusifs : joignez les photos des pages seules et le modèle lit la copie directement. Les deux fournis, le modèle prend les photos comme source de vérité.',
   'an.audio':'Enregistrement audio','an.dropAudio':'Déposer l’enregistrement de l’élève',
@@ -2760,7 +2829,7 @@ const I18N={
   'an.mode':'Modo',
   'an.studentText':'Texto del estudiante (opcional si adjuntas fotos de la copia)',
   'an.studentTextPh':'Pega aquí el trabajo escrito del estudiante. Si la copia es manuscrita, puedes adjuntar fotos de las páginas abajo — el modelo las lee directamente.',
-  'an.copyWork':'La copia del estudiante','an.copyPhotos':'Fotos de la copia (el modelo hace la OCR directamente)','an.copyPdf':'Copia en PDF (el modelo lee la capa de texto, o digitaliza las páginas)','an.dropCopy':'Suelta foto(s) de la copia','an.lbPrev':'Foto anterior','an.lbNext':'Foto siguiente','an.lbRot90':'Girar 90°','an.phPrev':'Mover la foto antes','an.phNext':'Mover la foto después',
+  'an.copyWork':'La copia del estudiante','an.copyPhotos':'Fotos de la copia (el modelo hace la OCR directamente)','an.copyPdf':'Copia en PDF (el modelo lee la capa de texto, o digitaliza las páginas)','an.dropCopy':'Suelta foto(s) de la copia','an.lbPrev':'Foto anterior','an.lbNext':'Foto siguiente','an.lbRot90':'Girar 90°','an.lbCrop':'Recortar alrededor del texto','an.lbCropAuto':'Detección automática del texto','an.lbCropApply':'Aplicar el recorte','an.lbCropCancel':'Cancelar el recorte','an.lbCropHint':'Arrastra el recuadro para moverlo, arrastra un asa para redimensionarlo — o toca Auto para encajar el texto y luego aplica.','an.phPrev':'Mover la foto antes','an.phNext':'Mover la foto después',
   'an.onePerPage':'Una foto por página, en orden de lectura · png / jpg / webp / heic · o haz clic para explorar',
   'an.textPhotoNote':'Texto y fotos son mutuamente excluyentes: adjunta solo las fotos de las páginas y el modelo leerá la copia directamente. Si das ambos, el modelo da la palabra a las fotos.',
   'an.audio':'Grabación de audio','an.dropAudio':'Suelta la grabación del estudiante',
@@ -2842,7 +2911,7 @@ const I18N={
   'an.mode':'Modus',
   'an.studentText':'Text der Schüler:in (optional, wenn du Fotos des Blatts anhängst)',
   'an.studentTextPh':'Füge hier die schriftliche Arbeit der Schüler:in ein. Wenn das Blatt handschriftlich ist, kannst du stattdessen die Seitenfotos unten anhängen — das Modell liest sie direkt.',
-  'an.copyWork':'Die Arbeit (Kopie)','an.copyPhotos':'Fotos des Blatts (das Modell macht das OCR direkt)','an.copyPdf':'Blatt als PDF (das Modell liest die Textschicht oder digitalisiert die Seiten)','an.dropCopy':'Fotos des Blatts ablegen','an.lbPrev':'Vorheriges Foto','an.lbNext':'Nächstes Foto','an.lbRot90':'90° drehen','an.phPrev':'Foto nach vorne verschieben','an.phNext':'Foto nach hinten verschieben',
+  'an.copyWork':'Die Arbeit (Kopie)','an.copyPhotos':'Fotos des Blatts (das Modell macht das OCR direkt)','an.copyPdf':'Blatt als PDF (das Modell liest die Textschicht oder digitalisiert die Seiten)','an.dropCopy':'Fotos des Blatts ablegen','an.lbPrev':'Vorheriges Foto','an.lbNext':'Nächstes Foto','an.lbRot90':'90° drehen','an.lbCrop':'Um den Text zuschneiden','an.lbCropAuto':'Text automatisch erkennen','an.lbCropApply':'Zuschnitt anwenden','an.lbCropCancel':'Zuschnitt abbrechen','an.lbCropHint':'Rahmen ziehen zum Verschieben, Griffe ziehen zum Skalieren — oder Auto antippen, damit er an den Text springt, dann anwenden.','an.phPrev':'Foto nach vorne verschieben','an.phNext':'Foto nach hinten verschieben',
   'an.onePerPage':'Ein Foto pro Seite, in Leseordnung · png / jpg / webp / heic · oder klicken zum Durchsuchen',
   'an.textPhotoNote':'Text und Fotos sind sich gegenseitig ausschließend: hänge nur die Seitenfotos an und das Modell liest das Blatt direkt. Bei beiden behandelt das Modell die Fotos als Quelle.',
   'an.audio':'Audioaufnahme','an.dropAudio':'Aufnahme der Schüler:in ablegen',
@@ -5979,6 +6048,7 @@ function mPhotoPanel(host,cfg,render){
          makes it VISIBLE that the stored file differs from the original. */
       wrap.innerHTML=`<img src="${URL.createObjectURL(f)}" alt="${i+1}"><span>${i+1}</span>`
         +((f._rot)?`<span class="rot-badge" title="${esc(t('an.lbRot90'))}">↻</span>`:'')
+        +((f._crop)?`<span class="crop-badge" title="${esc(t('an.lbCrop'))}">✂</span>`:'')
         +`<button title="${esc(t('st.removePhoto'))}" aria-label="${esc(t('a11y.removePhoto'))}" data-mdel="${i}">×</button>
         <button class="mv" title="${esc(t('an.phPrev'))}" aria-label="${esc(t('an.phPrev'))}" data-mprev="${i}" ${i===0?'disabled':''}>‹</button>
         <button class="mv" title="${esc(t('an.phNext'))}" aria-label="${esc(t('an.phNext'))}" data-mnext="${i}" ${i===arr.length-1?'disabled':''}>›</button>`;
@@ -6090,13 +6160,19 @@ function mSinglePanel(host,cfg,mode,render){
    accumulate JPEG re-encode loss. The backend still runs its EXIF +
    deskew normalization at SUBMIT time as a last-line safety net. */
 let LB={src:null,idx:0};
+/* Lightbox CROP state (2026-11-30): `on` = crop mode open; x0/y0/x1/y1 are the
+   selection as FRACTIONS of the rendered image (0..1), so a window resize
+   keeps the frame anchored to the same region. The crop is applied to the
+   CURRENT file `f` (which already bakes any rotation), and the cropped
+   result becomes the new `_raw` base for further edits (same as rotation). */
+let LBC={on:false,x0:0.1,y0:0.1,x1:0.9,y1:0.9};
 function lbOpen(src,idx){
   if(!src||!src.getFiles)return;
   LB={src,idx:idx||0};
   $('#lightbox').classList.add('show');
   lbPaint();
 }
-function lbClose(){$('#lightbox').classList.remove('show');LB={src:null,idx:0};}
+function lbClose(){lbCropCancel();$('#lightbox').classList.remove('show');LB={src:null,idx:0};}
 function lbFiles(){return LB.src&&LB.src.getFiles?LB.src.getFiles():[];}
 function lbPaint(){
   const arr=lbFiles();
@@ -6114,6 +6190,25 @@ function lbPaint(){
   if(next)next.disabled=arr.length<=1;
   prev&&(prev.style.visibility=arr.length<=1?'hidden':'');
   next&&(next.style.visibility=arr.length<=1?'hidden':'');
+  /* navigating to another photo resets crop mode (the selection is per-photo). */
+  if(LBC.on)lbCropCancel(false);
+  lbCropPaint();
+}
+/* Paint the crop overlay to match LBC.x0..y1 (fractions of #lb-img's rendered
+   box). No-op unless crop mode is on. The 4 masks fill the regions OUTSIDE the
+   frame; the frame + its 9 handles sit at the selection. */
+function lbCropPaint(){
+  const layer=$('#lb-croplay');if(!layer)return;
+  if(!LBC.on){layer.classList.remove('show');return;}
+  layer.classList.add('show');
+  const x0=LBC.x0,y0=LBC.y0,x1=LBC.x1,y1=LBC.y1;
+  const frame=$('#lb-crop-frame');
+  frame.style.cssText=`left:${x0*100}%;top:${y0*100}%;width:${(x1-x0)*100}%;height:${(y1-y0)*100}%`;
+  const m=(sel,l,t,r,b)=>{const el=$(sel);el.style.cssText=`left:${l}%;top:${t}%;width:${r}%;height:${b}%`;};
+  m('.lb-m-top','0','0','100',y0*100);
+  m('.lb-m-bot','0',y1*100,'100',(1-y1)*100);
+  m('.lb-m-left','0',y0,x0*100,(y1-y0)*100);
+  m('.lb-m-right',x1*100,y0,(1-x1)*100,(y1-y0)*100);
 }
 /* Rotate the File at the current position +90° (clockwise) on a canvas and
    replace it in the store — the rotated file is what gets uploaded and
@@ -6153,6 +6248,127 @@ function lbRot90(){
   img.onerror=()=>{URL.revokeObjectURL(url);};
   img.src=url;
 }
+/* ================= lightbox CROP (2026-11-30, tibo) =================
+   The ✂ button opens a selection frame over the current photo. "Auto"
+   jumps the frame onto the INK bounding box (the useful text region) so
+   the teacher mostly just confirms; ✓ then re-encodes the File to that
+   region, which is what gets uploaded — a lighter file the backend OCRs
+   faster and Annoter / reports display more cleanly. The crop composes
+   with rotation: a crop becomes the new `_raw` base (like a rotation
+   bakes pixels), so further rotation re-renders the CROPPED pixels. */
+let LBdrag=null,LBresize=null;
+function lbCropToggle(){if(LBC.on)lbCropCancel();else lbCropStart();}
+function lbCropStart(){
+  LBC.on=true;
+  /* first time on this photo: default to a centred 60% frame. */
+  if(LBC.x1-LBC.x0<0.15||LBC.y1-LBC.y0<0.15)LBC={on:true,x0:0.2,y0:0.2,x1:0.8,y1:0.8};
+  lbCropPaint();lbCropButtons(true);
+}
+function lbCropCancel(){LBC.on=false;lbCropPaint();lbCropButtons(false);}
+function lbCropButtons(crop){
+  ['#lb-crop-auto','#lb-crop-apply','#lb-crop-cancel','#lb-crop-hint'].forEach(sel=>{
+    const el=$(sel);if(el)el.classList.toggle('hide',!crop);});
+  const t=$('#lb-cropbtn');if(t)t.classList.toggle('on',crop);
+}
+function lbCropAuto(){
+  const f=lbFiles()[LB.idx];if(!f)return;
+  const img=new Image();const url=URL.createObjectURL(f);
+  img.onload=()=>{
+    /* downscale for speed: the ink bbox is resolution-independent. */
+    const maxSide=420,sc=Math.min(1,maxSide/Math.max(img.width,img.height));
+    const sw=Math.max(2,Math.round(img.width*sc)),sh=Math.max(2,Math.round(img.height*sc));
+    const c=document.createElement('canvas');c.width=sw;c.height=sh;
+    const ctx=c.getContext('2d');ctx.drawImage(img,0,0,sw,sh);
+    let data;try{data=ctx.getImageData(0,0,sw,sh).data;}catch(err){URL.revokeObjectURL(url);return;}
+    const TH=135; // gray level darker than this = ink
+    let minX=sw,minY=sh,maxX=-1,maxY=-1;
+    for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){
+      const i=(y*sw+x)*4;
+      const g=0.299*data[i]+0.587*data[i+1]+0.114*data[i+2];
+      if(g<TH){if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;}
+    }
+    URL.revokeObjectURL(url);
+    if(maxX<0){lbCropPaint();return;}            // no ink: keep current frame
+    const pad=Math.round(0.02*Math.max(sw,sh));
+    minX=Math.max(0,minX-pad);minY=Math.max(0,minY-pad);
+    maxX=Math.min(sw-1,maxX+pad);maxY=Math.min(sh-1,maxY+pad);
+    LBC.x0=minX/sw;LBC.y0=minY/sh;LBC.x1=(maxX+1)/sw;LBC.y1=(maxY+1)/sh;
+    lbCropPaint();
+  };
+  img.onerror=()=>{URL.revokeObjectURL(url);};
+  img.src=url;
+}
+function lbCropApply(){
+  const arr=lbFiles();if(!arr.length||!LB.src.setFiles)return;
+  const f=arr[LB.idx];
+  const img=new Image();const url=URL.createObjectURL(f);
+  img.onload=()=>{
+    const W=img.width,H=img.height;
+    let sx=Math.round(LBC.x0*W),sy=Math.round(LBC.y0*H);
+    let cw=Math.round((LBC.x1-LBC.x0)*W),ch=Math.round((LBC.y1-LBC.y0)*H);
+    sx=Math.max(0,sx);sy=Math.max(0,sy);
+    cw=Math.min(cw,W-sx);ch=Math.min(ch,H-sy);
+    if(cw<8||ch<8){URL.revokeObjectURL(url);lbCropPaint();return;}
+    const c=document.createElement('canvas');c.width=cw;c.height=ch;
+    c.getContext('2d').drawImage(img,sx,sy,cw,ch,0,0,cw,ch);
+    URL.revokeObjectURL(url);
+    c.toBlob(b=>{
+      if(!b){lbCropPaint();return;}
+      const nf=new File([b],f.name,{type:b.type||f.type,lastModified:Date.now()});
+      /* the cropped file becomes the new base: further rotation re-renders
+         the cropped pixels, not the original uncropped ones. */
+      nf._raw=nf;nf._rot=0;nf._crop=true;
+      const a=arr.slice();a[LB.idx]=nf;
+      LB.src.setFiles(a);
+      lbCropCancel();                              // back to view mode, re-paint
+    },f.type&&f.type==='image/png'?'image/png':'image/jpeg',0.92);
+  };
+  img.onerror=()=>{URL.revokeObjectURL(url);};
+  img.src=url;
+}
+function lbCropStartDrag(e){
+  if(e.target.classList.contains('lb-ch'))return;  // handles handle themselves
+  LBdrag={sx:e.clientX,sy:e.clientY,x0:LBC.x0,y0:LBC.y0,w:LBC.x1-LBC.x0,h:LBC.y1-LBC.y0};
+  document.addEventListener('mousemove',lbCropDrag);
+  document.addEventListener('mouseup',lbCropDragEnd,{once:true});
+  e.preventDefault();e.stopPropagation();
+}
+function lbCropDrag(e){
+  if(!LBdrag)return;
+  const r=$('#lb-img').getBoundingClientRect();if(!r.width)return;
+  const dx=(e.clientX-LBdrag.sx)/r.width,dy=(e.clientY-LBdrag.sy)/r.height;
+  let x0=LBdrag.x0+dx,y0=LBdrag.y0+dy;
+  if(x0<0)x0=0;if(x0>1-LBdrag.w)x0=1-LBdrag.w;
+  if(y0<0)y0=0;if(y0>1-LBdrag.h)y0=1-LBdrag.h;
+  LBC.x0=x0;LBC.y0=y0;LBC.x1=x0+LBdrag.w;LBC.y1=y0+LBdrag.h;
+  lbCropPaint();
+}
+function lbCropDragEnd(){document.removeEventListener('mousemove',lbCropDrag);LBdrag=null;}
+function lbCropStartResize(e){
+  if(e.target.classList.contains('lb-ch')===false)return;
+  LBresize={ch:e.target.dataset.ch,x0:LBC.x0,y0:LBC.y0,x1:LBC.x1,y1:LBC.y1};
+  document.addEventListener('mousemove',lbCropResize);
+  document.addEventListener('mouseup',lbCropResizeEnd,{once:true});
+  e.preventDefault();e.stopPropagation();
+}
+function lbCropResize(e){
+  if(!LBresize)return;
+  const r=$('#lb-img').getBoundingClientRect();if(!r.width)return;
+  const fx=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
+  const fy=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
+  const ch=LBresize.ch;let x0=LBresize.x0,y0=LBresize.y0,x1=LBresize.x1,y1=LBresize.y1;
+  if(ch.includes('w'))x0=fx;
+  if(ch.includes('e'))x1=fx;
+  if(ch.includes('n'))y0=fy;
+  if(ch.includes('s'))y1=fy;
+  const MIN=0.02;
+  if(x1-x0<MIN){if(ch.includes('w'))x0=x1-MIN;else x1=x0+MIN;}
+  if(y1-y0<MIN){if(ch.includes('n'))y0=y1-MIN;else y1=y0+MIN;}
+  if(x0<0)x0=0;if(x1>1)x1=1;if(y0<0)y0=0;if(y1>1)y1=1;
+  LBC.x0=x0;LBC.y0=y0;LBC.x1=x1;LBC.y1=y1;
+  lbCropPaint();
+}
+function lbCropResizeEnd(){document.removeEventListener('mousemove',lbCropResize);LBresize=null;}
 (function initLightbox(){
   const ov=$('#lightbox');
   const close=()=>lbClose();
@@ -6162,12 +6378,21 @@ function lbRot90(){
   $('#lb-next').addEventListener('click',e=>{e.stopPropagation();
     const n=lbFiles().length;LB.idx=(LB.idx+1)%n;lbPaint();});
   $('#lb-rot').addEventListener('click',e=>{e.stopPropagation();lbRot90();});
+  $('#lb-cropbtn').addEventListener('click',e=>{e.stopPropagation();lbCropToggle();});
+  $('#lb-crop-auto').addEventListener('click',e=>{e.stopPropagation();lbCropAuto();});
+  $('#lb-crop-apply').addEventListener('click',e=>{e.stopPropagation();lbCropApply();});
+  $('#lb-crop-cancel').addEventListener('click',e=>{e.stopPropagation();lbCropCancel();});
+  const frame=$('#lb-crop-frame');
+  frame.addEventListener('mousedown',lbCropStartDrag);
+  $$('#lb-croplay .lb-ch').forEach(h=>h.addEventListener('mousedown',lbCropStartResize));
   ov.addEventListener('click',e=>{if(e.target===ov)close();});   // backdrop
   document.addEventListener('keydown',e=>{
     if(!ov.classList.contains('show'))return;
-    if(e.key==='Escape'){e.preventDefault();close();}
-    else if(e.key==='ArrowLeft'){const n=lbFiles().length;if(n>1){LB.idx=(LB.idx-1+n)%n;lbPaint();}}
-    else if(e.key==='ArrowRight'){const n=lbFiles().length;if(n>1){LB.idx=(LB.idx+1)%n;lbPaint();}}
+    if(e.key==='Escape'){e.preventDefault();if(LBC.on)lbCropCancel();else close();}
+    else if(!LBC.on){ // arrow nav only in view mode (crop mode is pointer-driven)
+      if(e.key==='ArrowLeft'){const n=lbFiles().length;if(n>1){LB.idx=(LB.idx-1+n)%n;lbPaint();}}
+      else if(e.key==='ArrowRight'){const n=lbFiles().length;if(n>1){LB.idx=(LB.idx+1)%n;lbPaint();}}
+    }
   });
 })();
 function mTextPanel(host,cfg){
