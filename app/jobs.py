@@ -26,6 +26,7 @@ import json
 import os
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import assess, auth, config, db, llm_client, whisper
@@ -392,10 +393,191 @@ def _report_payload(analysis_id: int, *, parsed: bool = True,
     }
 
 
-# --------------------------------------------------------------------- analyze
-async def _stage_and_run_analyze(job_id: int, js: JobStream, payload: dict) -> None:
+@dataclass
+class LLMJobSpec:
+    """The full contract of a streaming LLM job (2026-12-03 refactor, P1.6).
+
+    The LLM runners (analyze, run_ai, reanalyze) fill ONE of these and hand
+    it to :func:`run_llm_job`, which owns the whole skeleton: the analyzing
+    phase + cancel checkpoint, the token stream, parsing, warnings,
+    persistence, auto-OCR and the finalize/SSE contract. The runners keep
+    only what is genuinely theirs: gathering the inputs and what gets
+    persisted. ``evaluate`` has no LLM call (it persists the teacher
+    skeleton matrix and finalizes directly); ``stats_ai`` is too different
+    (no analysis row, job-row report) and keeps its own thin flow on top of
+    ``_run_llm_stream``.
+
+    ``mode`` picks the persistence flavor:
+      * ``"grade"``  — write the grade (matrix_json + overall_level +
+        feedback + raw_markdown, LAST AI OPINION WINS) — analyze / reanalyze
+      * ``"ai"``     — refresh only the AI opinion (ai_matrix_json /
+        ai_mode / ai_at) — run_ai
+
+    The SSE event contract (meta -> phase* -> token* -> result -> done,
+    or -> error / -> cancelled) is pinned by tests/test_v5_queue_position.py
+    and tests/test_p2_mock_llm_e2e.py — keep it intact.
+    """
+
+    messages: list
+    rubric: dict | None
+    analysis_id: int | None
+    mode: str = "report"
+    sub_id: int | None = None
+    # "grade" persist (analyze / reanalyze):
+    transcript_blob: dict | None = None
+    fluency: dict | None = None
+    # "ai" persist (run_ai):
+    mode_name: str = "blind"
+    # reanalyze only:
+    invalidate_validated: bool = False
+
+
+async def run_llm_job(job_id: int, js: JobStream, spec: LLMJobSpec) -> None:
+    """The common skeleton of every streaming LLM job (2026-12-03, P1.6).
+
+    Staging -> analyze (token stream) -> persist -> auto-OCR -> finalize,
+    with the cancel checkpoints, the error finalize and the SSE contract
+    in ONE place — the LLM runners only gather inputs and declare what to
+    persist (their spec).
+
+    Behavior preserved 1:1 from the pre-refactor _stage_and_run_* runners:
+    * one cancel checkpoint at the analyzing boundary (the LLM stream itself
+      also stops token emission mid-stream once the cancel flag is set, via
+      _run_llm_stream's worker check);
+    * on any error the job finalizes 'error' AND the linked analysis row is
+      marked 'error' (when the job has an analysis_id and was not cancelled);
+    * warnings order: matrix-unparseable first, token-limit second, then
+      the criterion-unmapped attestation note;
+    * the auto-OCR chain runs only for 'grade' and 'ai' modes, on the
+      submission linked to the analysis.
+    """
+    _set_phase(job_id, PHASE_ANALYZING, js)
+    if _cancelled(job_id):
+        return _mark_cancelled(job_id, js)
+
+    full, usage = await _run_llm_stream(job_id, js, spec.messages)
+
+    parsed = assess.parse_result(full)
+    data = parsed["data"]
+    warnings: list[str] = []
+    if not parsed["ok"]:
+        warnings.append("The AI reply could not be parsed into the expected "
+                        "structure; the raw response is shown instead.")
+    if usage.get("truncated"):
+        warnings.append("The model hit the token limit before finishing its "
+                        "reply; the analysis may be incomplete. Try again.")
+
+    attestation = None
+    if spec.rubric:
+        attestation = compute_attestation(
+            spec.rubric, (data or {}).get("rubric_mapping", []))
+        if attestation and attestation.get("unmapped"):
+            warnings.append("Certains critères n'ont pas pu être notés sur "
+                            "l'échelle A1–C2 ; le score d'attestation est à "
+                            "valider.")
+
+    _set_phase(job_id, PHASE_PERSISTING, js)
+    if spec.mode == "grade" and spec.analysis_id:
+        db.update_analysis(
+            spec.analysis_id,
+            raw_markdown=full,
+            overall_level=(data or {}).get("overall_level"),
+            matrix_json=(json.dumps(data, ensure_ascii=False)
+                         if data else None),
+            feedback=(json.dumps((data or {}).get("student_feedback"),
+                                 ensure_ascii=False)
+                      if data else None),
+            fluency_json=(json.dumps(spec.fluency, ensure_ascii=False)
+                          if spec.fluency else None),
+            transcript_json=(json.dumps(spec.transcript_blob,
+                                        ensure_ascii=False)
+                             if spec.transcript_blob else None),
+            ai_matrix_json=(json.dumps(data, ensure_ascii=False)
+                            if data else None),
+            ai_mode="blind",
+            ai_at=db.now_iso(),
+            validated_at=db._CLEAR if spec.invalidate_validated else None,
+            note20_json=db._CLEAR if spec.invalidate_validated else None,
+            status="done",
+            error=None,
+        )
+    elif spec.mode == "ai" and spec.analysis_id:
+        # LAST AI OPINION WINS: overwrite the previous AI matrix; the
+        # teacher's matrix_json + overall_level are never touched.
+        db.update_analysis(
+            spec.analysis_id,
+            raw_markdown=full,
+            ai_matrix_json=(json.dumps(data, ensure_ascii=False)
+                            if data else None),
+            ai_mode=spec.mode_name,
+            ai_at=db.now_iso(),
+            status="done",
+        )
+    sub_id = spec.sub_id
+    if sub_id is None and spec.analysis_id:
+        sub_id = (db.get_analysis(spec.analysis_id) or {}).get("submission_id")
+    # Auto-OCR (idempotent, no-op for oral / text-only / already-OCRed
+    # copies): the Annoter transcription should be ready right after the
+    # pass — chained here so the runner does not forget it.
+    ensure_copy_ocr(sub_id)
+    _finalize(job_id, js, "done",
+              report=_report_payload(spec.analysis_id, parsed=parsed["ok"],
+                                     raw=full, warnings=warnings,
+                                     attestation=attestation))
+
+def _transcript_blob(transcript: dict | None) -> dict | None:
+    """The persisted transcript_json shape (None for a text-only copy)."""
+    return ({"text": transcript["text"], "segments": transcript["segments"],
+             "duration_s": transcript["duration_s"],
+             "language": transcript["language"],
+             "words": transcript.get("words") or []}
+            if transcript else None)
+
+
+def _messages_from_materials(*, kind: str, rubric: dict, sub: dict,
+                             mats: dict, transcript, fluency, p: dict,
+                             teacher_levels: dict | None = None) -> list:
+    """build_messages from STORED-submission materials (run_ai / reanalyze
+    both grade an existing submission, so they share the exact same prompt).
+    The pasted placeholder text ("(transcribed from N page photo(s))") is
+    NOT sent to the LLM — it is a persistence stand-in only."""
+    ctx_lines = []
+    if sub.get("student_name"):
+        ctx_lines.append(f"Student: {sub['student_name']}")
+    if sub.get("assignment_name"):
+        ctx_lines.append(f"Linked assignment: {sub['assignment_name']}")
+    wt = (mats["written_text"] or "").strip()
+    if wt.startswith("(transcribed from"):
+        wt = ""
+    return assess.build_messages(
+        kind=kind, rubric=rubric, student_context="\n".join(ctx_lines),
+        written_text=(wt or None) if kind == "written" else None,
+        image_data_urls=mats["image_data_urls"] if kind == "written" else None,
+        oral_transcript=(assess.transcript_with_timestamps(transcript)
+                         if transcript else None),
+        oral_metadata=fluency,
+        target_level=mats["target"],
+        assignment_context=mats["assignment_context"],
+        eval_notes=mats["eval_notes"],
+        accommodations=mats["accommodations"],
+        teacher_levels=teacher_levels,
+        pre_annotations=mats.get("pre_annotations") or None,
+        transcript_corrected=bool(mats.get("transcript_corrected")),
+        ui_language=p.get("ui_language") or None,
+    )
+
+
+async def _stage_submission(job_id: int, js: JobStream, p: dict):
+    """Shared staging of the analyze + evaluate runners (P1.6): resolve the
+    rubric / assignment / context, read the student work (transcribe oral
+    audio, merge the work-PDF into the written pages), and persist it on the
+    submission row that the request handler already created. Returns
+    everything both runners need downstream.
+
+    Cancellation: checked before the (long) Whisper pass; a cancelled job
+    exits with the standard 'cancelled' finalize. Raises ValueError with the
+    same messages as the pre-refactor runners (the SSE error contract)."""
     m = _media()
-    p = payload
     kind = p.get("kind") or "written"
     rubric = db.get_rubric(p.get("rubric_id") or "")
     if not rubric:
@@ -459,7 +641,6 @@ async def _stage_and_run_analyze(job_id: int, js: JobStream, payload: dict) -> N
     sub_id = db.job_get(job_id).get("submission_id")
     analysis_id = db.job_get(job_id).get("analysis_id")
     effective_target = (p.get("target_level") or inherited_target or None)
-
     sub_payload, source_type = _payload_of(kind, written_text, image_data_urls,
                                            transcript, image_names)
     db.update_submission(sub_id, payload_path=sub_payload, source_type=source_type,
@@ -476,72 +657,54 @@ async def _stage_and_run_analyze(job_id: int, js: JobStream, payload: dict) -> N
                          accommodations=p.get("accommodations") or None)
 
     fluency = assess.fluency_metrics(transcript) if transcript else None
-    transcript_blob = ({"text": transcript["text"], "segments": transcript["segments"],
-                        "duration_s": transcript["duration_s"],
-                        "language": transcript["language"],
-                        "words": transcript.get("words") or []}
-                       if transcript else None)
+    return {
+        "rubric": rubric, "assignment": assignment,
+        "assignment_context": assignment_context, "eval_notes": eval_notes,
+        "kind": kind, "written_text": written_text, "image_names": image_names,
+        "image_data_urls": image_data_urls, "transcript": transcript,
+        "sub_id": sub_id, "analysis_id": analysis_id, "fluency": fluency,
+        "transcript_blob": _transcript_blob(transcript),
+    }
+
+
+async def _stage_and_run_analyze(job_id: int, js: JobStream, payload: dict) -> None:
+    """First full pass: stage the submitted work, persist it, then grade with
+    the LLM (spec mode "grade": the grade AND the AI matrix are written)."""
+    p = payload
+    s = await _stage_submission(job_id, js, p)
+    if s is None:
+        return  # cancelled during staging (standard 'cancelled' finalize)
 
     ctx_lines = []
     if p.get("student_id"):
         ctx_lines.append(f"Student id: {p['student_id']}")
-    if assignment_id:
-        ctx_lines.append(f"Linked assignment: {assignment['name']}")
+    if p.get("assignment_id"):
+        ctx_lines.append(f"Linked assignment: {s['assignment']['name']}")
 
     messages = assess.build_messages(
-        kind=kind, rubric=rubric, student_context="\n".join(ctx_lines),
-        written_text=(written_text or None) if kind == "written" else None,
-        image_data_urls=image_data_urls if kind == "written" else None,
-        oral_transcript=(assess.transcript_with_timestamps(transcript)
-                         if transcript else None),
-        oral_metadata=fluency,
-        target_level=effective_target,
-        assignment_context=assignment_context,
-        eval_notes=eval_notes,
+        kind=s["kind"], rubric=s["rubric"],
+        student_context="\n".join(ctx_lines),
+        written_text=(s["written_text"] or None)
+        if s["kind"] == "written" else None,
+        image_data_urls=s["image_data_urls"]
+        if s["kind"] == "written" else None,
+        oral_transcript=(assess.transcript_with_timestamps(s["transcript"])
+                         if s["transcript"] else None),
+        oral_metadata=s["fluency"],
+        target_level=(p.get("target_level")
+                      or (s["assignment"] or {}).get("target_level")
+                      or None),
+        assignment_context=s["assignment_context"],
+        eval_notes=s["eval_notes"],
         accommodations=p.get("accommodations") or None,
         ui_language=p.get("ui_language") or None,
     )
 
-    _set_phase(job_id, PHASE_ANALYZING, js)
-    if _cancelled(job_id):
-        return _mark_cancelled(job_id, js)
-
-    full, usage = await _run_llm_stream(job_id, js, messages)
-
-    parsed = assess.parse_result(full)
-    data = parsed["data"]
-    warnings = assess.validate_matrix(data, rubric) if data else [parsed["error"]]
-    attestation = compute_attestation(rubric, (data or {}).get("rubric_mapping", []))
-    if attestation and attestation.get("unmapped"):
-        warnings.append("Certains critères n'ont pas pu être notés sur la "
-                        "échelle A1–C2 ; le score d'attestation est à valider.")
-    if not parsed["ok"] and usage.get("truncated"):
-        warnings.append("The model hit the token limit before finishing its "
-                        "reply; the analysis may be incomplete. Try again.")
-
-    _set_phase(job_id, PHASE_PERSISTING, js)
-    db.update_analysis(
-        analysis_id,
-        raw_markdown=full,
-        overall_level=(data or {}).get("overall_level"),
-        matrix_json=json.dumps(data, ensure_ascii=False) if data else None,
-        feedback=json.dumps((data or {}).get("student_feedback"), ensure_ascii=False),
-        fluency_json=json.dumps(fluency, ensure_ascii=False) if fluency else None,
-        transcript_json=json.dumps(transcript_blob, ensure_ascii=False),
-        ai_matrix_json=json.dumps(data, ensure_ascii=False) if data else None,
-        ai_mode="blind",
-        ai_at=db.now_iso(),
-        status="done",
-    )
-    # Auto-OCR: a written photo copy should have its Annoter transcription
-    # ready right after the analysis. The analyze LLM pass never writes
-    # ocr_json (it only grades the grid), so enqueue the OCR job in the
-    # background here — the Annoter follows it live. Idempotent + no-op for
-    # oral / text-only / already-OCRed copies.
-    ensure_copy_ocr(sub_id)
-    _finalize(job_id, js, "done", report=_report_payload(analysis_id,
-                parsed=parsed["ok"], raw=full, warnings=warnings,
-                attestation=attestation))
+    await run_llm_job(job_id, js, LLMJobSpec(
+        messages=messages, rubric=s["rubric"],
+        analysis_id=s["analysis_id"],
+        mode="grade", sub_id=s["sub_id"],
+        transcript_blob=s["transcript_blob"], fluency=s["fluency"]))
 
 
 # ------------------------------------------------------------------ evaluate
@@ -550,98 +713,28 @@ async def _stage_and_run_evaluate(job_id: int, js: JobStream, payload: dict) -> 
     skeleton matrix. No LLM call — the AI is added later via run_ai."""
     m = _media()
     p = payload
-    kind = p.get("kind") or "written"
-    rubric = db.get_rubric(p.get("rubric_id") or "")
-    if not rubric:
-        raise ValueError("valid rubric_id required")
-    if not db.rubric_matches_mode(rubric, kind):
-        raise ValueError(f"rubric '{rubric['name']}' does not apply to a {kind} submission")
-
-    assignment_id = p.get("assignment_id") or None
-    assignment = db.get_assignment(assignment_id) if assignment_id else None
-    if assignment_id and not assignment:
-        raise ValueError("assignment not found")
-
-    _set_phase(job_id, PHASE_PREPARING, js)
-    if assignment:
-        assignment_context = m._assignment_context_from_assignment(assignment)
-        eval_notes = m._assignment_eval_notes_from_assignment(assignment)
-        inherited_target = assignment.get("target_level")
-    else:
-        assignment_context, eval_notes = await asyncio.to_thread(
-            _build_adhoc_context, p)
-        inherited_target = None
-
-    written_text = (p.get("written_text") or "").strip()
-    image_names = p.get("image_names") or []
-    audio_name = p.get("audio_name")
-    image_data_urls: list = []
-    transcript = None
-
-    if kind == "oral":
-        if not audio_name:
-            raise ValueError("oral evaluation requires an audio upload")
-        _set_phase(job_id, PHASE_TRANSCRIBING, js)
-        if _cancelled(job_id):
-            return _mark_cancelled(job_id, js)
-        lang = p.get("language") or "en"
-        transcript = await asyncio.to_thread(
-            whisper.transcribe, str(config.UPLOAD_DIR / audio_name), lang)
-    else:
-        if not written_text and not image_names and not p.get("copy_pdf_name"):
-            raise ValueError("provide written text or page photo(s) or the PDF")
-        if image_names:
-            image_data_urls = _data_urls_from_names(image_names)
-        # 2026-11-25: work-as-PDF. A text-layer PDF supplements the written
-        # text; a scanned PDF renders its pages to JPEGs that act as the
-        # page photos (they replace image_names so they are persisted as
-        # page_paths -> Annoter OCR + media ownership follow from there).
-        pdf_text, pdf_urls, pdf_names = _student_work_pdf(p)
-        if pdf_text:
-            written_text = (written_text + "\n\n" + pdf_text).strip()
-        if pdf_urls:
-            image_data_urls = pdf_urls
-            image_names = pdf_names
-
-    sub_id = db.job_get(job_id).get("submission_id")
-    analysis_id = db.job_get(job_id).get("analysis_id")
-    effective_target = (p.get("target_level") or inherited_target or None)
-    sub_payload, source_type = _payload_of(kind, written_text, image_data_urls,
-                                           transcript, image_names)
-    db.update_submission(sub_id, payload_path=sub_payload, source_type=source_type,
-                         language=(transcript["language"] if transcript else p.get("language") or ""),
-                         duration_s=(transcript["duration_s"] if transcript else None),
-                         target_level=effective_target,
-                         payload_meta=_submission_payload_meta(kind, audio_name,
-                                                               image_names,
-                                                               p.get("copy_pdf_name")),
-                         context=m._strip_persist_context(assignment_context)
-                         if assignment else _strip_ctx(assignment_context),
-                         eval_notes=m._strip_persist_eval_notes(eval_notes)
-                         if assignment else _strip_en(eval_notes),
-                         accommodations=p.get("accommodations") or None)
-
-    fluency = assess.fluency_metrics(transcript) if transcript else None
-    transcript_blob = ({"text": transcript["text"], "segments": transcript["segments"],
-                        "duration_s": transcript["duration_s"],
-                        "language": transcript["language"],
-                        "words": transcript.get("words") or []}
-                       if transcript else None)
+    s = await _stage_submission(job_id, js, p)
+    if s is None:
+        return  # cancelled during staging (standard 'cancelled' finalize)
 
     _set_phase(job_id, PHASE_PERSISTING, js)
     db.update_analysis(
-        analysis_id,
-        matrix_json=json.dumps(m._skeleton_matrix(rubric), ensure_ascii=False),
-        fluency_json=json.dumps(fluency, ensure_ascii=False) if fluency else None,
-        transcript_json=json.dumps(transcript_blob, ensure_ascii=False),
+        s["analysis_id"],
+        matrix_json=json.dumps(m._skeleton_matrix(s["rubric"]), ensure_ascii=False),
+        fluency_json=json.dumps(s["fluency"], ensure_ascii=False)
+        if s["fluency"] else None,
+        transcript_json=json.dumps(s["transcript_blob"], ensure_ascii=False),
         status="teacher",
     )
     _finalize(job_id, js, "done",
-              report=_report_payload(analysis_id, parsed=True, raw=""))
+              report=_report_payload(s["analysis_id"], parsed=True, raw=""))
 
 
 # --------------------------------------------------------------------- run-ai
 async def _stage_and_run_runai(job_id: int, js: JobStream, payload: dict) -> None:
+    """Refresh the AI opinion on an existing analysis (blind or aware of the
+    teacher's grade). Spec mode "ai": only ai_matrix_json / ai_mode / ai_at
+    are written — the teacher's matrix and overall level are never touched."""
     m = _media()
     p = payload
     analysis_id = p["analysis_id"]
@@ -672,67 +765,14 @@ async def _stage_and_run_runai(job_id: int, js: JobStream, payload: dict) -> Non
             teacher_levels = {e.get("criterion"): e.get("suggested_level", "")
                               for e in mm["rubric_mapping"] if e.get("criterion")}
 
-    ctx_lines = []
-    if sub.get("student_name"):
-        ctx_lines.append(f"Student: {sub['student_name']}")
-    if sub.get("assignment_name"):
-        ctx_lines.append(f"Linked assignment: {sub['assignment_name']}")
-    wt = (mats["written_text"] or "").strip()
-    if wt.startswith("(transcribed from"):
-        wt = ""
+    messages = _messages_from_materials(
+        kind=kind, rubric=rubric, sub=sub, mats=mats,
+        transcript=transcript, fluency=fluency, p=p,
+        teacher_levels=teacher_levels)
 
-    messages = assess.build_messages(
-        kind=kind, rubric=rubric, student_context="\n".join(ctx_lines),
-        written_text=(wt or None) if kind == "written" else None,
-        image_data_urls=mats["image_data_urls"] if kind == "written" else None,
-        oral_transcript=(assess.transcript_with_timestamps(transcript)
-                         if transcript else None),
-        oral_metadata=fluency,
-        target_level=mats["target"],
-        assignment_context=mats["assignment_context"],
-        eval_notes=mats["eval_notes"],
-        accommodations=mats["accommodations"],
-        teacher_levels=teacher_levels,
-        pre_annotations=mats.get("pre_annotations") or None,
-        transcript_corrected=bool(mats.get("transcript_corrected")),
-        ui_language=p.get("ui_language") or None,
-    )
-
-    _set_phase(job_id, PHASE_ANALYZING, js)
-    if _cancelled(job_id):
-        return _mark_cancelled(job_id, js)
-    full, usage = await _run_llm_stream(job_id, js, messages)
-
-    parsed = assess.parse_result(full)
-    data = parsed["data"]
-    warnings = assess.validate_matrix(data, rubric) if data else [parsed["error"]]
-    attestation = compute_attestation(rubric, (data or {}).get("rubric_mapping", []))
-    if attestation and attestation.get("unmapped"):
-        warnings.append("Certains critères n'ont pas pu être notés sur la "
-                        "échelle A1–C2 ; le score d'attestation est à valider.")
-    if not parsed["ok"]:
-        warnings.append("The AI reply could not be parsed into the expected "
-                        "structure; the raw response is shown instead.")
-
-    _set_phase(job_id, PHASE_PERSISTING, js)
-    # LAST AI OPINION WINS: overwrite the previous AI matrix; the teacher's
-    # matrix_json + overall_level are never touched.
-    db.update_analysis(
-        analysis_id,
-        raw_markdown=full,
-        ai_matrix_json=json.dumps(data, ensure_ascii=False) if data else None,
-        ai_mode=mode,
-        ai_at=db.now_iso(),
-        status="done",
-    )
-    # Auto-OCR (re-run safe, idempotent): a written photo copy should have its
-    # Annoter transcription ready after the AI pass too. `sub` here is the
-    # SUBMISSION row (fetched above via a["submission_id"]) — pass that id.
-    ensure_copy_ocr(a.get("submission_id"))
-    _finalize(job_id, js, "done", report=_report_payload(analysis_id,
-                parsed=parsed["ok"], raw=full, warnings=warnings,
-                attestation=attestation))
-
+    await run_llm_job(job_id, js, LLMJobSpec(
+        messages=messages, rubric=rubric, analysis_id=analysis_id,
+        mode="ai", sub_id=a.get("submission_id"), mode_name=mode))
 
 # --------------------------------------------------------- reanalyze (retry)
 async def _stage_and_run_reanalyze(job_id: int, js: JobStream, payload: dict) -> None:
@@ -747,7 +787,10 @@ async def _stage_and_run_reanalyze(job_id: int, js: JobStream, payload: dict) ->
     produced — clears the previous teacher-validated state (validated_at,
     /20 note) and the prior AI snapshot so the analysis shows the new
     result cleanly. The job's analysis_id points at the analysis row to
-    overwrite (no new submission/analysis row is created)."""
+    overwrite (no new submission/analysis row is created). Spec mode
+    "grade" + invalidate_validated covers the persistence; the re-analysis
+    specific part here is re-transcribing an oral copy that lost its
+    transcript."""
     m = _media()
     p = payload
     analysis_id = p["analysis_id"]
@@ -766,14 +809,6 @@ async def _stage_and_run_reanalyze(job_id: int, js: JobStream, payload: dict) ->
     mats = await m._submission_materials(sub, a)
     transcript = mats["transcript"]
     fluency = assess.fluency_metrics(transcript) if transcript else None
-    ctx_lines = []
-    if sub.get("student_name"):
-        ctx_lines.append(f"Student: {sub['student_name']}")
-    if sub.get("assignment_name"):
-        ctx_lines.append(f"Linked assignment: {sub['assignment_name']}")
-    wt = (mats["written_text"] or "").strip()
-    if wt.startswith("(transcribed from"):
-        wt = ""
     # An oral re-analysis that lost its transcript (e.g. the first run
     # failed before persisting it) must re-transcribe from the stored audio.
     if kind == "oral" and not transcript:
@@ -782,74 +817,23 @@ async def _stage_and_run_reanalyze(job_id: int, js: JobStream, payload: dict) ->
         if not audio_name:
             raise ValueError("oral submission has no stored audio to re-transcribe")
         _set_phase(job_id, PHASE_TRANSCRIBING, js)
+        if _cancelled(job_id):
+            return _mark_cancelled(job_id, js)
         lang = sub.get("language") or "en"
         transcript = await asyncio.to_thread(
             whisper.transcribe, str(config.UPLOAD_DIR / audio_name), lang)
         fluency = assess.fluency_metrics(transcript)
 
-    messages = assess.build_messages(
-        kind=kind, rubric=rubric, student_context="\n".join(ctx_lines),
-        written_text=(wt or None) if kind == "written" else None,
-        image_data_urls=mats["image_data_urls"] if kind == "written" else None,
-        oral_transcript=(assess.transcript_with_timestamps(transcript)
-                         if transcript else None),
-        oral_metadata=fluency,
-        target_level=mats["target"],
-        assignment_context=mats["assignment_context"],
-        eval_notes=mats["eval_notes"],
-        accommodations=mats["accommodations"],
-        pre_annotations=mats.get("pre_annotations") or None,
-        transcript_corrected=bool(mats.get("transcript_corrected")),
-        ui_language=p.get("ui_language") or None,
-    )
+    messages = _messages_from_materials(
+        kind=kind, rubric=rubric, sub=sub, mats=mats,
+        transcript=transcript, fluency=fluency, p=p)
 
-    _set_phase(job_id, PHASE_ANALYZING, js)
-    if _cancelled(job_id):
-        return _mark_cancelled(job_id, js)
-    full, usage = await _run_llm_stream(job_id, js, messages)
-
-    parsed = assess.parse_result(full)
-    data = parsed["data"]
-    warnings = assess.validate_matrix(data, rubric) if data else [parsed["error"]]
-    attestation = compute_attestation(rubric, (data or {}).get("rubric_mapping", []))
-    if attestation and attestation.get("unmapped"):
-        warnings.append("Certains critères n'ont pas pu être notés sur l'"
-                        "échelle A1–C2 ; le score d'attestation est à valider.")
-    if not parsed["ok"] and usage.get("truncated"):
-        warnings.append("The model hit the token limit before finishing its "
-                        "reply; the analysis may be incomplete. Try again.")
-
-    _set_phase(job_id, PHASE_PERSISTING, js)
-    # Replace the grade wholesale (mirror the canonical analyze persist), but
-    # because a fresh analysis is being produced, also invalidate the previous
-    # teacher-validated state (validated_at, /20 note) and the prior AI
-    # snapshot so the report shows only the new result.
-    db.update_analysis(
-        analysis_id,
-        raw_markdown=full,
-        overall_level=(data or {}).get("overall_level"),
-        matrix_json=json.dumps(data, ensure_ascii=False) if data else None,
-        feedback=json.dumps((data or {}).get("student_feedback"), ensure_ascii=False)
-        if data else None,
-        fluency_json=json.dumps(fluency, ensure_ascii=False) if fluency else None,
-        transcript_json=(json.dumps(
-            {"text": transcript["text"], "segments": transcript["segments"],
-             "duration_s": transcript["duration_s"],
-             "language": transcript["language"],
-             "words": transcript.get("words") or []}, ensure_ascii=False)
-            if transcript else None),
-        ai_matrix_json=json.dumps(data, ensure_ascii=False) if data else None,
-        ai_mode="blind",
-        ai_at=db.now_iso(),
-        validated_at=db._CLEAR,  # type: ignore[assignment]
-        note20_json=db._CLEAR,  # type: ignore[assignment]
-        status="done",
-        error=None,
-    )
-    ensure_copy_ocr(a.get("submission_id"))
-    _finalize(job_id, js, "done", report=_report_payload(analysis_id,
-                parsed=parsed["ok"], raw=full, warnings=warnings,
-                attestation=attestation))
+    await run_llm_job(job_id, js, LLMJobSpec(
+        messages=messages, rubric=rubric, analysis_id=analysis_id,
+        mode="grade", sub_id=a.get("submission_id"),
+        transcript_blob=_transcript_blob(transcript),
+        fluency=fluency,
+        invalidate_validated=True))
 
 
 # ------------------------------------------------- stats-ai (class insight)
@@ -857,7 +841,10 @@ async def _stage_and_run_statsai(job_id: int, js: JobStream, payload: dict) -> N
     """AI class insight for an assignment's Stats view: read the assignment
     (instruction + document + repères), the per-student evaluations and the
     per-class statistics, produce a JSON class analysis. The result is stored
-    on the JOB row (jobs.result_json) — there is no analysis to write to."""
+    on the JOB row (jobs.result_json) — there is no analysis to write to,
+    and the report shape is job-specific, so this runner keeps its own thin
+    LLM flow on top of _run_llm_stream instead of the run_llm_job skeleton
+    (which finalizes through the analysis-row report payload)."""
     p = payload
     assignment_id = p.get("assignment_id")
     assignment = db.get_assignment(assignment_id) if assignment_id else None

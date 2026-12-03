@@ -305,6 +305,8 @@ flowchart TD
 | `JobStream` | `app/jobs.py` | log d'événements + fan-out aux subscribers |
 | `_scheduler()` / `start_workers()` / `recover_orphans()` | `app/jobs.py` | boucle 0,5 s, claim, GC des streams |
 | `run_job()` / `_set_phase()` / `_finalize()` | `app/jobs.py` | exécution d'un job, phases, terminaisons |
-| `_stage_and_run_analyze` / `_evaluate` / `_runai` | `app/jobs.py` | handlers par `kind` |
+| `_stage_and_run_*` (analyze / evaluate / run_ai / reanalyze / stats_ai) | `app/jobs.py` | corps minces par `kind` (gathering + persistance) |
+| `run_llm_job()` + `LLMJobSpec` | `app/jobs.py` | squelette commun des jobs LLM (phases, token stream, parsing, persistance, auto-OCR, finalize) |
+| `_stage_submission()` | `app/jobs.py` | staging partagé analyze/evaluate (rubric, contexte, work, persistance submission) |
 | `job_claim_next` / `job_update` / `job_counts` | `app/db.py` | accès SQLite atomiques |
 | `startRunAi` / `#run-eval` / `followJob` / `loadJobs` | `static/index.html` | suivi SSE côté UI |

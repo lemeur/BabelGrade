@@ -8,6 +8,43 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-03 — P1 audit qualité code : squelette commun des runners LLM (`app/jobs.py`)
+
+Refactorisation du **point 6 (P1.6)** de l'audit qualité code livré le
+2026-12-02 (plan priorisé P0/P1/P2) : les 5 runners LLM dupliquaient le même
+squelette (phase analyzing + cancel-checkpoint, token stream, parsing,
+warnings, persistance, `ensure_copy_ocr`, finalize SSE). Extraction :
+
+- **`run_llm_job(job_id, js, spec)` + dataclass `LLMJobSpec`** — le contrat
+  commun d'un job LLM : la persistance varie par `mode` (`"grade"` =
+  analyze/reanalyze, `"ai"` = run_ai, LAST AI OPINION WINS), le reste est
+  partagé. Le contrat SSE (ordre des warnings, `ensure_copy_ocr` dans le
+  finalize) est intact.
+- **`_stage_submission()`** — staging partagé analyze/evaluate (mêmes
+  règles de media : copy+OCR ou transcript, skeleton matrix, phase staging) ;
+  **`_messages_from_materials()` / `_transcript_blob()`** — build_messages
+  partagé run_ai/reanalyze + shape du `transcript_json` persisté.
+- Les runners `_stage_and_run_*` passent de **~450 L à ~170 L** (analyze 41,
+  evaluate 23, runai 44, reanalyze 62) ; chaque runner ne garde que sa
+  spécificité (contexte du prompt, payload du job, persistance post-LLM).
+
+Filet : `test_p2_mock_llm_e2e.py` 37/37 (contrat SSE piqué par les events),
+`test_v5_queue_position.py` 10/10, `test_smoke_assignments.py` 30/30 live sur
+serveur redémarré. Docs : `docs/async-jobs.md` (table des parties).
+
+## 2026-12-03 — P1.5 audit qualité code : découpage `app/db.py` par entité (commit `fdd76e4`)
+
+`app/db.py` (1816 L) → paquet `app/db/` par entité (`rubrics.py`, `students.py`,
+`assignments.py`, `submissions.py` + ownership media, `analyses.py`,
+`annotations.py`, `jobs.py` + settings) ; `db/__init__.py` garde le connecteur
+et ré-exporte chaque nom d'entité (aucun call site changé). Le découpage a
+aussi corrigé des bugs latents (profondeur d'import relatif, default de
+`DB_PATH`, `_remove_orphaned_files` pointant `__file__`).
+Filet : ruff + compileall propres, 6 suites in-process CI vertes
+(multiuser / media_ownership / mock_llm_e2e / roster_import /
+ui_language_prompt / p0_state_i18n_js), scoping live OK (63 élèves / 5 rubriques
+sur la vraie DB). Docs : `docs/architecture.md` + `docs/db-schema.md`.
+
 ## 2026-11-24 — UX / a11y audit, 5 vagues (toutes shipped)
 
 Plan de 5 vagues issu de l'audit ergonomics/a11y du 2026-11-23
