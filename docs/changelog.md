@@ -8,6 +8,34 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-03 — P1 audit qualité code : scinder `_job_events` + `_stage_submission_payloads` (`app/routes_analyze.py`)
+
+Refactorisation du **point 7 (P1.7)** de l'audit qualité code livré le
+2026-12-02 : les deux helpers partagés des endpoints long-running dépassaient
+~135 lignes et mêlaient plusieurs responsabilités. Découpage sans changer les
+contrats publics (les 4 endpoints analyze/evaluate/run-ai/reanalyze appellent
+toujours les mêmes noms, routes_jobs importe toujours `_job_events`) :
+
+- **`_stage_submission_payloads` (136 l)** → orchestrateur fin +
+  `_stage_oral_media` / `_stage_written_media` (validation & persistance du
+  media par mode, même shape de retour `(image_data_urls, image_paths,
+  copy_pdf_name, audio_name)` sur les deux branches).
+- **`_job_events` (137 l)** → entrée SSE mince + `_sse_event` /
+  `_meta_payload` / `_JobEventCtx` (état partagé du stream : job_row,
+  stream, status, queue_pos) + `_watch_for_claim` (prélude + attente du
+  claim) + `_pump_sse` (pompe des tokens live) + `_rebuild_from_db`
+  (rejeu du terminal quand le stream in-mémoire est GC'd > 15 min).
+
+Le comportement est inchangé — la race pré-claim (UI qui ouvre le stream
+avant que `run_job` n'ait claimé le job) et le replay du terminal
+(stream GC'd) sont tous les deux préservés. Nouveau test hermétique
+`tests/test_sse_rebuild.py` (9/9) verrouille le régime
+**terminal + pas de stream** (rebuild) via un `TestClient` sur un job
+fabriqué à l'état `done` + `jobs.drop_stream(job_id)` ; le régime
+live-stream reste couvert par `test_p2_mock_llm_e2e` (37/37). Ruff clean ;
+pyright : 17 erreurs pré-existantes inchangées (toutes sur le narrowing
+`db.job_get -> dict | None`).
+
 ## 2026-12-03 — P1 audit qualité code : squelette commun des runners LLM (`app/jobs.py`)
 
 Refactorisation du **point 6 (P1.6)** de l'audit qualité code livré le
