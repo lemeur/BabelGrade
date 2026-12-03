@@ -806,6 +806,11 @@ table.conv-tab thead td.conv-bd{font-weight:700}
   .hdr-controls #menu-data{right:0;left:auto}
   nav{position:fixed;left:0;right:0;bottom:0;z-index:45;background:var(--panel);
      border-top:1px solid var(--line);box-shadow:0 -4px 14px rgba(15,23,42,.07);
+     /* 2026-12-03 (W10): the sheet is CLOSED off-screen but still LAYS OUT —
+        the base `nav{display:flex}` row ran the items (incl. .ext-docs) out to
+        x≈615 on a 390px screen, which the overflow check saw. Keep the sheet
+        items stacked in column even when closed (matches the .open state). */
+     flex-direction:column;align-items:stretch;
      /* 2026-11-29 (tibo): the band is now a bottom SHEET. Closed = translated
         fully off-screen; #nav.open = visible. The .nav-sheet-head (title +
         close) is the top of the sheet. */

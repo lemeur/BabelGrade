@@ -164,8 +164,16 @@ def main():
         check("W7 M4: --hdr-h measured + matches header", hdrH > 0 and
               abs(hdrH - pg.evaluate("Math.round(document.querySelector('header').getBoundingClientRect().height)")) <= 1,
               f"--hdr-h={hdrh}")
-        # band pins under header while the att card is on screen
-        pg.evaluate("window.scrollTo({top:1200})"); pg.wait_for_timeout(200)
+        # band pins under header while the att card is on screen.
+        # The band is sticky inside .att-card, so it pins only once its in-flow
+        # top has scrolled up to the header's bottom. Scroll to that exact
+        # position (measured live) instead of a fixed 1200 — the report height
+        # above the att card varies with the analysis, so a fixed offset can
+        # land before (or after) the pin engages.
+        pg.evaluate("window.scrollTo({top:0})"); pg.wait_for_timeout(150)
+        bandTopDoc = pg.evaluate("document.querySelector('#hist-report .att-ess').getBoundingClientRect().top")
+        scrollTo = max(0, bandTopDoc - hdrH + 6)
+        pg.evaluate(f"window.scrollTo({{top:{scrollTo}}})"); pg.wait_for_timeout(200)
         pin = pg.evaluate("""()=>{const h=document.querySelector('header').getBoundingClientRect();
             const e=document.querySelector('#hist-report .att-ess').getBoundingClientRect();
             const card=document.querySelector('#hist-report .att-card').getBoundingClientRect();
