@@ -32,7 +32,7 @@ spécificité en ligne) :
     `=++`), retirée avec ses 10 increments.
 
 Net : +54 lignes (bannières/cartes) − 21 (code mort) sur `index.html`
-(10 075 → 10 130 L). Comportement inchangé — filet complet vert :
+(10 075 → 10 129 L). Comportement inchangé — filet complet vert :
 `test_p0_state_i18n_js` (i18n 570/2280 équilibré, `node --check` OK), 4 suites
 hermétiques (multiuser / media-ownership / mock-LLM E2E 37/37 / roster 28/28),
 `test_ocr_resnap` 11/11, et les 5 Playwright live (eval-mode-header 18/18,
