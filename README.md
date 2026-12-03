@@ -320,9 +320,8 @@ app/config.py          paths + upload limits
 static/index.html      single-page UI (EN/FR/ES/DE)
 docs/                  user guide, architecture, async-jobs (sources for the docs site)
 site/                  GitHub Pages docs site (built from docs/ + README by scripts/build_site.py)
-tests/                 hermetic + Playwright E2E suites, mock LLM server
+tests/                 hermetic + Playwright E2E suites, mock LLM server (input fixtures in tests/fixtures/, tracked; screenshot outputs are gitignored)
 scripts/               dev probes, screenshot generators, docs-site build
-mockups/               standalone UI prototypes (radial menu, hybrid annoter)
 .github/workflows/     CI (lint + hermetic suites, Python 3.11/3.13)
 run.sh                 launcher
 ```

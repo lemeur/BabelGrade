@@ -91,7 +91,8 @@ with sync_playwright() as pw:
 
     # W4: the CTA band still gates on the 4 steps (display-only repaint intact)
     # (student FIRST — the #student change listener legitimately clears the
-    #  previous work, so the work text must be set after it, as in wave7.)
+    #  previous work, so the work text must be set after it, as in
+    #  test_evaluator_accordion_mobile.py.)
     pg.evaluate("() => { const st=document.getElementById('student'); if(st.options.length>1)st.selectedIndex=1; st.dispatchEvent(new Event('change',{bubbles:true})); "
                 "const t=document.getElementById('written-text'); t.value='x'; t.dispatchEvent(new Event('input',{bubbles:true})); "
                 "const s4=document.getElementById('rubric'); if(s4.options.length>1)s4.selectedIndex=1; s4.dispatchEvent(new Event('change',{bubbles:true})); }")

@@ -18,7 +18,7 @@ Proves the 5 desktop items shipped in Wave 3 (docs/ux-audit-2026-11-23.md §4):
       removed + hover affordance), resource badges uniform
       "icon + text" ("📷 2 photo(s)").
 
-Run:  /tmp/bg_venv/bin/python tests/test_ux_wave3.py   (server live on :8090)
+Run:  /tmp/bg_venv/bin/python tests/test_ux_desktop_ergonomics.py   (server live on :8090)
 """
 import re
 import _testpw as TESTPW

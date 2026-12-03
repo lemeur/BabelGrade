@@ -79,12 +79,12 @@ These are intentionally not in CI: they need a live server and real credentials.
 ## Linting
 
 ```bash
-ruff check .            # app/ strict; tests/ + scripts/ + mockups/ relaxed
+ruff check .            # app/ strict; tests/ + scripts/ relaxed
 ruff check . --fix      # auto-fix unused imports etc.
 ```
 
-`app/` is held to the strict rule set; `tests/`, `scripts/`, `mockups/` and
-`mock-hybrid/` relax `E401`/`E402`/`E701`/`E702` (compact test one-liners and
+`app/` is held to the strict rule set; `tests/` and `scripts/` relax
+`E401`/`E402`/`E701`/`E702` (compact test one-liners and
 multi-imports are noise to reformat there).
 
 ## Conventions worth preserving

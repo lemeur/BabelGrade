@@ -13,7 +13,7 @@ Proves the three structural a11y items shipped in Wave 2:
       carrying role=menuitem + aria-selected; ArrowDown cycles a verb
       (aria-selected moves) and Enter executes it (navigates away, menu closes).
 
-Run:  /tmp/bg_venv/bin/python tests/test_a11y_wave2.py   (server live :8090)
+Run:  /tmp/bg_venv/bin/python tests/test_a11y_structure.py   (server live :8090)
 """
 import _testpw as TESTPW
 from playwright.sync_api import sync_playwright

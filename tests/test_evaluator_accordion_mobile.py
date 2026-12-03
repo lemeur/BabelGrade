@@ -15,7 +15,7 @@ Covers the round-2 mobile feedback lot on the evaluator accordion:
 - M7 subject selection: selecting a subject fills step 1 (2026-11-30: the
   ad-hoc Direct-mode title was removed — a subject must be selected).
 - no JS errors.
-Run: /tmp/bg_venv/bin/python tests/test_ux_wave7_mobile_acc.py
+Run: /tmp/bg_venv/bin/python tests/test_evaluator_accordion_mobile.py
 Live server on :8090 required; login tibo/<tests/.credentials>; lang forced FR.
 """
 import _testpw as TESTPW
