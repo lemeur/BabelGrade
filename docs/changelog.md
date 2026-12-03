@@ -8,6 +8,39 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-03 — P2.8 (gen 1) audit front : organiser `static/index.html` en place
+
+**Tâche 8** du plan front de l'audit réflexif 2026-12-02 (« Le front : 1 fichier
+mais organisé ») — génération 1, *sans réordonnancement* (l'ordre CSS est
+sémantique : la cascade dépend de cet ordre, cf. les commentaires de
+spécificité en ligne) :
+
+- **CSS** : table des matières (20 sections) en tête de `<style>` + bannière
+  `═══ CSS · <section> ═══` à chaque début de bloc (HEADER/NAV · AUTH · DIALOGUES ·
+  MODAL · LAYOUT · EVALUATEUR accordéon · FORMULAIRES/TABLES · RÔLE · BANNIÈRE IA ·
+  TÂCHES · TOAST · SELECTEURS DE NIVEAU · LIGHTBOX · HISTORIQUE · SUJETS · GRILLES ·
+  EVALUATEUR plein écran · ANNOTER · IMPRESSION · MENU RADIAL).
+- **JS** : carte des sections en tête de `<script>` ; la bannière i18n mal placée
+  (avant le bloc AUTH) est repositionnée devant `const I18N={`.
+- **Code mort retiré** (vérifié un par un, 0 référence vivante) :
+  - commentaire-tombe `.ev-btns` (L1100 : « the old bottom-bar buttons were
+    removed 2026-11-27 ») — la règle CSS correspondante avait déjà été retirée,
+    seul le commentaire restait ; `test_eval_mode_header` pique `.ev-btns` = 0 ;
+  - `ctxAltSync()` / `evalNotesSync()` : 2 no-op « legacy disclosure removed »
+    sans le plus petit caller ;
+  - `_navHashSeq` : variable « kept for clarity » (0 lecture, 10 écritures
+    `=++`), retirée avec ses 10 increments.
+
+Net : +54 lignes (bannières/cartes) − 21 (code mort) sur `index.html`
+(10 075 → 10 130 L). Comportement inchangé — filet complet vert :
+`test_p0_state_i18n_js` (i18n 570/2280 équilibré, `node --check` OK), 4 suites
+hermétiques (multiuser / media-ownership / mock-LLM E2E 37/37 / roster 28/28),
+`test_ocr_resnap` 11/11, et les 5 Playwright live (eval-mode-header 18/18,
+smoke-assignments 30/30, p4/p5 filters 29/29, p7-eval-exit 18/18) sur le serveur
+tournant (`StaticFiles` relit le fichier à chaque demande — le bundle servi
+contient bien la carte, vérifié par HTTP). Génération 2 (extraction en
+`.css`/`.js` séparés) reste à décider.
+
 ## 2026-12-03 — P1 audit qualité code : scinder `_job_events` + `_stage_submission_payloads` (`app/routes_analyze.py`)
 
 Refactorisation du **point 7 (P1.7)** de l'audit qualité code livré le

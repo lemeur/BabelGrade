@@ -7,6 +7,22 @@
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <link rel="icon" type="image/png" sizes="48x48" href="/static/favicon.png">
 <style>
+/* ═══════════════════════════════════════════════════════════════════════════
+   CSS MAP (2026-12-03, P2.8 gen 1) — ordre réel dans ce fichier, sans
+   réordonnancement : la cascade dépend de cet ordre (voir les commentaires
+   de spécificité en ligne). Cherchez une bannière « ═══ » par section.
+   1  :root (variables)                     · 2 HEADER / NAV
+   3  AUTH (gate de connexion)              · 4 DIALOGS + MODAL générique
+   5  LAYOUT (pages, cartes, typographie)   · 6 EVALUATEUR : accordéon 4 étapes
+   7  FORMULAIRES & TABLES partagés         · 8 RÔLE : import classe photos
+   9  BANNIÈRE IA (rapport)                 · 10 TÂCHES (live-follow)
+   11 TOAST                                 · 12 SELECTEURS DE NIVEAU (pills)
+   13 LIGHTBOX + CROP                       · 14 HISTORIQUE (table + cartes)
+   15 SUJETS (badges, stats, gaussian)      · 16 GRILLES (matrice officielle)
+   17 EVALUATEUR : feuille plein écran #eval (accordéon + rapport IA + print)
+   18 ANNOTER (écrit / oral)                · 19 IMPRESSION (attestation)
+   20 ACCUEIL / MENU RADIAL (mode simplifié)
+   ═══════════════════════════════════════════════════════════════════════════ */
 :root{
   --bg:#f4f6f9; --panel:#ffffff; --ink:#1c2430; --muted:#64748b; --line:#e2e8f0;
   --acc:#2563eb; --acc-soft:#eff6ff; --ok:#16a34a; --warn:#d97706; --err:#dc2626;
@@ -23,6 +39,8 @@
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   background:var(--bg);color:var(--ink)}
+
+/* ═══ CSS · HEADER / NAV — barre collante, menus, run-chip ═══ */
 header{background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:74}
 /* z-74: above the home radial menu's full-viewport backdrop (#pie-wrap z-70)
    so the header controls (user chip, language flag, …) stay clickable/undimmed
@@ -74,6 +92,8 @@ nav button.on{color:var(--acc);border-bottom-color:var(--acc)}
   font-weight:700;color:var(--muted);cursor:pointer}
 .user-chip .u-flag{font-size:13px}
 .user-chip:hover{background:var(--acc-soft)}
+
+/* ═══ CSS · AUTH — gate de connexion / premier compte ═══ */
 #auth-gate{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:80;
   display:flex;align-items:center;justify-content:center;padding:20px}
 .auth-card{background:var(--panel);border:1px solid var(--line);border-radius:16px;
@@ -94,6 +114,8 @@ nav button.on{color:var(--acc);border-bottom-color:var(--acc)}
 .menu .menu-list button.danger-act{color:var(--err)}
 .menu .menu-list button.danger-act:hover{background:#fee2e2}
 .menu .menu-list hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+
+/* ═══ CSS · DIALOGUES — confirmation (cascade de purge) ═══ */
 /* ---- confirm dialog (delete / purge, with cascade checkbox) ---- */
 #confirm-overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:90;
   display:flex;align-items:center;justify-content:center}
@@ -107,6 +129,8 @@ nav button.on{color:var(--acc);border-bottom-color:var(--acc)}
 #confirm-dialog .cascade-check input{margin-top:3px;width:16px;height:16px;accent-color:var(--acc)}
 #confirm-dialog .cascade-check b{color:var(--acc)}
 #confirm-dialog .btn-row{display:flex;gap:10px;justify-content:flex-end}
+
+/* ═══ CSS · MODAL générique (détail tâche / save-as-task) ═══ */
 /* ---- generic modal (task details / save-as-task) ---- */
 .modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:80;
   display:flex;align-items:flex-start;justify-content:center;padding:40px 16px}
@@ -122,9 +146,13 @@ nav button.on{color:var(--acc);border-bottom-color:var(--acc)}
 .modal-box .m-row{margin-bottom:14px}
 .modal-box pre{white-space:pre-wrap;font-size:14px;background:#f8fafc;border:1px solid var(--line);
   border-radius:8px;padding:10px 12px;margin:4px 0 0}
+
+/* ═══ CSS · LAYOUT — pages, cartes, typographie, .level pills ═══ */
 main{padding:26px 0 60px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
   padding:20px;margin-bottom:18px}
+
+/* ═══ CSS · EVALUATEUR — accordéon des 4 étapes (wz-steps) ═══ */
 /* 2026-11-28 evaluator accordion — replaces the P1.1 sticky chip stepper:
    the 4 steps ARE the form. One step is open at a time; the others show
    their label only (the global plan is always visible). .wz-steps is sticky
@@ -189,6 +217,8 @@ main{padding:26px 0 60px}
   padding:9px 14px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
 .wz-prev:hover{background:var(--acc-soft);color:var(--acc);border-color:var(--acc)}
 @media (prefers-reduced-motion:reduce){.acc-body,.wz-chev,.acc-hd .wz-num{transition:none}}
+
+/* ═══ CSS · FORMULAIRES & TABLES partagés (h2/h3/label/input/table) ═══ */
 h2{margin:0 0 14px;font-size:18px}
 h3{margin:18px 0 8px;font-size:15px}
 label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:12px 0 5px;text-transform:uppercase;letter-spacing:.4px}
@@ -267,6 +297,8 @@ button.btn:disabled{opacity:.5;cursor:wait}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
     transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+/* ═══ CSS · RÔLE — import de classe par photos (#view-roster) ═══ */
 /* Roster photo import (2026-11-08; 2026-11-29: modal -> proper view
    #view-roster, under the global header): photo thumbnails in the dropzone
    + the editable review rows (compact inputs, first/last split). */
@@ -288,6 +320,8 @@ button.btn:disabled{opacity:.5;cursor:wait}
 #view-roster .roster-rows input[type=text]:focus{outline:none;border-color:var(--acc);
   background:#fff}
 #view-roster .roster-rows tr.off{opacity:.45}
+
+/* ═══ CSS · BANNIÈRE IA — haut du rapport (dual-mode) ═══ */
 /* AI banner (dual-mode: run the AI before or after the teacher's evaluation).
    Rendered dynamically inside #report / #hist-report, so scope by class not id. */
 .ai-banner-card{--ai:#7c3aed;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:14px;margin-bottom:14px}
@@ -419,6 +453,8 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 .warn{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 12px;font-size:13.5px;margin:6px 0}
 .streambox{white-space:pre-wrap;font:13px/1.6 ui-monospace,Menlo,monospace;background:#0f172a;color:#e2e8f0;
   border-radius:10px;padding:14px;max-height:260px;overflow:auto}
+
+/* ═══ CSS · TÂCHES — lignes de phase en live-follow ═══ */
 /* Tâches live-follow: phase lines are readable (dark ink on the white card),
    with the live LLM output in the .streambox below (light text on dark). */
 .jobphase{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink);margin:3px 0}
@@ -464,6 +500,8 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 .copytext-card .an-w{pointer-events:none}
 .feedback{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:14px 16px}
 .feedback h4{margin:0 0 6px;color:var(--ok)}
+
+/* ═══ CSS · TOAST ═══ */
 .toast{position:fixed;bottom:20px;right:20px;background:#0f172a;color:#fff;padding:12px 18px;border-radius:10px;
   font-size:14px;opacity:0;transform:translateY(10px);transition:.25s;z-index:50;max-width:440px}
 .toast.show{opacity:1;transform:none}
@@ -481,6 +519,8 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 .pill.skill.k-oral{background:#ede9fe;border-color:#c4b5fd;color:#6d28d9}
 .pill.skill.k-unknown{background:#f1f5f9;border-color:#e2e8f0;color:#64748b}
 /* ============ 2026-10-11 UX: level carousel + toggle pills + mode icon controllers ============ */
+
+/* ═══ CSS · SELECTEURS DE NIVEAU — pills CEFR, carrousels, bandes /20 ═══ */
 /* Horizontal CEFR level picker: one pill button per level, "Aucun" clears.
    Overflow scrolls on very narrow screens (6 levels rarely need it). */
 .lvl-carousel{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;-webkit-overflow-scrolling:touch}
@@ -553,6 +593,8 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 .mfield textarea{width:100%;box-sizing:border-box}
 /* compact status line used inside a mode panel */
 .mstat{margin-top:6px;font-size:12.5px}
+
+/* ═══ CSS · LIGHTBOX + CROP (photo pleine taille) ═══ */
 /* ---- photo lightbox: click a mode-panel thumbnail → full-size preview ----
    z-90 = above the modals (z-80) and #eval/#annot (z-80), below the auth
    gate (z-80 is the modal layer; the gate is also 80 but never open while
@@ -604,6 +646,8 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
   color:#fff;border-radius:8px;width:38px;height:38px;font-size:16px;cursor:pointer;line-height:1}
 #lightbox button:hover{background:rgba(255,255,255,.25)}
 #lightbox .lb-close{position:absolute;top:14px;right:16px;width:40px;height:40px;font-size:18px}
+
+/* ═══ CSS · SUJETS — badges ressources, stats par classe, gaussian ═══ */
 /* ---- resource badges (Sujets list + detail modal) ---- */
 .res{display:inline-flex;gap:5px;align-items:center;font-size:12.5px;background:var(--acc-soft);
   color:var(--acc);border-radius:999px;padding:3px 10px;font-weight:600}
@@ -619,6 +663,8 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
   text-transform:none;letter-spacing:0;margin:4px 0}
 .lvl-block .lvl-opt input,.opts-panel .lvl-opt input{width:auto}
 .lvl-block .diff,.opts-panel .diff{color:var(--warn);font-weight:700;font-size:13px}
+
+/* ═══ CSS · HISTORIQUE — table, badges, cartes mobiles, detail ═══ */
 /* ---- history: selected row + detail header ---- */
 tr[data-sub]{cursor:pointer;outline:none}
 tr[data-sub]:hover,tr[data-sub]:focus-visible{background:#f8fafc}
@@ -748,6 +794,8 @@ tr[data-sub].sel td:first-child,tr[data-sub]:focus-visible td:first-child{box-sh
 @keyframes rubflash{0%{box-shadow:0 0 0 5px var(--acc)}100%{box-shadow:0 0 0 2px var(--acc)}}
 .rub-row{cursor:default}
 .rub-row.sel{background:var(--acc-soft);box-shadow:inset 3px 0 0 var(--acc)}
+
+/* ═══ CSS · GRILLES — matrice officielle (critères × CEFR × points) ═══ */
 /* official rubric detail matrix (criteria × CEFR × points) */
 table.rub-det{min-width:640px;width:100%;border-collapse:collapse;font-size:13px}
 table.rub-det th,table.rub-det td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}
@@ -967,6 +1015,8 @@ table.conv-tab thead td.conv-bd{font-weight:700}
   #lvl-sheet{border-radius:0}
 }
 /* ============ Mode Évaluation — fullscreen 3-level overlay (2026-10-02) ============ */
+
+/* ═══ CSS · EVALUATEUR — feuille plein écran #eval (3 colonnes + rapport IA) ═══ */
 /* Fullscreen sheet: one criterion at a time, 3 columns (below / entered / above).
    The entered level's .att-lvl selects are updated live, so the existing
    attPaintReport /120 recalc + PUT /api/analyses/{id} save are reused. */
@@ -1097,8 +1147,6 @@ table.conv-tab thead td.conv-bd{font-weight:700}
 #eval .ev-chip .c-name{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #eval .ev-chip.on{background:var(--acc-soft);border-color:var(--acc)}
 #eval .ev-chip.on .c-name{color:var(--acc)}
-/* the old bottom-bar buttons (.ev-btns) were removed 2026-11-27 — their styles
-   now live on #eval .ev-hdr .ev-hdr-btns (see the header rules above). */
 /* AI report bottom sheet (closed by default — tibo's option (a)) */
 #eval-ai{position:fixed;left:0;right:0;bottom:0;max-height:52%;background:var(--panel);
   border-top:2px solid var(--warn);border-radius:14px 14px 0 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));
@@ -1215,7 +1263,8 @@ table.conv-tab thead td.conv-bd{font-weight:700}
 #eval.ev-port .ev-port-gain .pg-row.down .pg-lv{color:var(--err)}
 #eval.ev-port .ev-port-gain .pg-txt{color:#475569;min-width:0}
 @media print{header,nav,.actions,.toast,.lang-tgl{display:none}main{padding:0}}
-/* ============ Annoter — copy viewer with interleaved OCR + highlights (2026-10-08) ============ */
+/* ═══ CSS · ANNOTER — copy viewer (OCR + highlights, écrit/oral) ═══
+   ============ copy viewer with interleaved OCR + highlights (2026-10-08) ============ */
 #annot{position:fixed;inset:0;background:var(--bg);z-index:80;display:flex;flex-direction:column}
 #annot[hidden]{display:none}
 #annot .an-hdr{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--panel);
@@ -1392,6 +1441,8 @@ table.conv-tab thead td.conv-bd{font-weight:700}
 /* transcript-edit mode: word spans become editable text, not selection
    targets (a click must position the caret, not start a word selection) */
 .an-tsegt[contenteditable=true] .an-w{cursor:text;user-select:text}
+
+/* ═══ CSS · IMPRESSION — attestation imprimable (@media print) ═══ */
 .print-sheet{background:#fff;border:1.5px solid #0f172a;border-radius:12px;padding:26px 30px;
   margin:18px 0;box-shadow:none;font-size:14px;color:#0f172a;page-break-after:avoid}
 .print-sheet .ps-head{display:flex;align-items:center;gap:14px;border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:14px}
@@ -1431,6 +1482,8 @@ nav a.ext-docs{padding:18px 14px;font-size:14.5px;font-weight:600;color:var(--mu
   text-decoration:none;border-bottom:3px solid transparent}
 nav a.ext-docs:hover{color:var(--acc)}
 nav a.ext-docs::after{content:" ↗";font-size:12px}
+
+/* ═══ CSS · ACCUEIL / MENU RADIAL — mode simplifié (crowns SVG) ═══ */
 /* ---- home (simplified mode, boot default — 2026-10-27, radial v3 2026-10-27) ----
    No more rectangular buttons: the RADIAL menu opens by default, centred where
    the 3 verbs used to sit. Each submenu level = a crown of SVG sectors
@@ -2481,6 +2534,14 @@ g.g-exit{pointer-events:none}
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>(v??'').toString().replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* JS MAP (2026-12-03, P2.8 gen 1) — ordre réel, bannières « ═══ » par section :
+   a11y focus-trap · I18N (packs + applyI18n) · AUTH · TOAST + run-chip ·
+   MENU RADIAL (moteur home) · NAV (back-button aware) · DATA menu · HEALTH ·
+   RUBRICS/STUDENTS loaders · STUDENTS (table + modales) · per-student STATS ·
+   PURGE · RÔLE (import photos) · SUJETS (listes + stats + IA classe) ·
+   WIZARD + mode-field engine · LIGHTBOX + CROP · RUN ANALYSIS (SSE) ·
+   REPORT (renderReport + attestation) · HISTORIQUE · GRILLES (list + editor) ·
+   MODE ÉVALUATION (#eval) · TÂCHES (queue async) · ANNOTER · BOOT */
 let KIND='written', RUBRICS=[], currenasgnFiles=[], currentAudio=null, currentDocAudio=null,
     currentDocPdf=null, currentInstrPdf=null,
     currentCopyPdf=null,
@@ -2581,9 +2642,6 @@ const FOCUS_TRAP = {
 })();
 
 
-/* ================================================================
-   i18n — EN / FR
-   ================================================================ */
 /* ---------------- multi-user auth (2026-10-13) ---------------- */
 let AUTH_STATE={user:null,has_account:false};
 function _authShow(el,on){el.classList.toggle('hide',!on);}
@@ -2653,6 +2711,7 @@ function wireAuth(){
     try{await api('/api/auth/logout',{method:'POST'});}catch(_){}
     location.reload();});
 }
+/* ═══ I18N — packs EN/FR/ES/DE + applyI18n / setLang / t() ═══ */
 const I18N={
  en:{
   'nav.history':'Evaluations','nav.assignments':'Assignments','nav.rubrics':'Rubrics','nav.students':'Students','nav.data':'Data','nav.dataTip':'Data: export / import students (CSV), reset the database','nav.jobs':'Jobs',
@@ -3953,7 +4012,6 @@ function navHashOf(e){return '#'+e.view+(e.sub!=null?'/'+e.sub:'');}
 function navEntriesEqual(a,b){return a&&b&&a.view===b.view&&String(a.sub??'')===String(b.sub??'');}
 let NAV_HISTORY=[];
 let _navFromPop=false;    // popstate handled the transition; skip the matching hashchange
-let _navHashSeq=0;        // (unused — pushState does not fire hashchange; kept for clarity)
 let _navReconcilePending=false; // set by back/forward so loadHistory reconciles the detail
 
 function navApplyView(view,sub,opts){
@@ -4021,21 +4079,21 @@ function _navTypedTo(entry){
   if(entry.view==='home'){
     /* typed #home = go to the simplified start screen (replaces the top). */
     NAV_HISTORY[NAV_HISTORY.length-1]={view:'home',sub:null};
-    _navHashSeq=++_navHashSeq;history.replaceState({view:'home',sub:null},null,'#home');
+    history.replaceState({view:'home',sub:null},null,'#home');
     navApplyView('home');
     return;
   }
   if(entry.view==='roster'){
     /* the import page is an action view: adopt it as the stack top. */
     NAV_HISTORY[NAV_HISTORY.length-1]={view:'roster',sub:null};
-    _navHashSeq=++_navHashSeq;history.replaceState({view:'roster',sub:null},null,'#roster');
+    history.replaceState({view:'roster',sub:null},null,'#roster');
     navApplyView('roster');
     return;
   }
   const wantSub=entry.view==='history'||entry.view==='ststats'?entry.sub:null;
   if(entry.view==='evaluator'){
     NAV_HISTORY[NAV_HISTORY.length-1]={view:'evaluator',sub:null};
-    _navHashSeq=++_navHashSeq;history.replaceState({view:'evaluator',sub:null},null,'#evaluator');
+    history.replaceState({view:'evaluator',sub:null},null,'#evaluator');
     navApplyView('evaluator');   /* V3 fix 2026-11-24: navApplyView calls pieClose()
       — the old direct _evaluatorEnter() left the home radial menu OPEN over the
       evaluator (backdrop intercepted every click, P1 wizard test). */
@@ -4048,7 +4106,7 @@ function _navTypedTo(entry){
        left the home radial menu OPEN over the stats view (typed #ststats/189).
        The stack entry stays {students} on purpose: back = the students list. */
     NAV_HISTORY[NAV_HISTORY.length-1]={view:'students',sub:null};
-    _navHashSeq=++_navHashSeq;history.replaceState({view:'ststats',sub:wantSub},null,navHashOf({view:'ststats',sub:wantSub}));
+    history.replaceState({view:'ststats',sub:wantSub},null,navHashOf({view:'ststats',sub:wantSub}));
     pieClose();
     if(wantSub!=null)openStudentStats(wantSub);else _ststatsEnter();
     return;
@@ -4098,7 +4156,7 @@ function navGo(view,sub,opts){
   if(i>=0&&!opts.replace){
     const keep=NAV_HISTORY.slice(0,i+1);
     NAV_HISTORY=keep;
-    _navHashSeq=++_navHashSeq;history.replaceState(target,null,navHashOf(target));
+    history.replaceState(target,null,navHashOf(target));
     navApplyView(view,sub,opts);
     if(opts.scroll)window.scrollTo({top:0});
     return;
@@ -4106,11 +4164,11 @@ function navGo(view,sub,opts){
   const h=navHashOf(target);
   if(opts.replace){
     NAV_HISTORY[NAV_HISTORY.length-1]=target;
-    _navHashSeq=++_navHashSeq;history.replaceState(target,null,h);
+    history.replaceState(target,null,h);
     navApplyView(view,sub,opts);
   }else{
     NAV_HISTORY.push(target);
-    _navHashSeq=++_navHashSeq;history.pushState(target,null,h);
+    history.pushState(target,null,h);
     navApplyView(view,sub,opts);
   }
   if(opts.scroll)window.scrollTo({top:0});
@@ -4636,7 +4694,7 @@ function closeStudentStats(){
   const top=NAV_HISTORY[NAV_HISTORY.length-1];
   if(top&&top.view==='ststats'){
     NAV_HISTORY[NAV_HISTORY.length-1]={view:'students',sub:null};
-    _navHashSeq=++_navHashSeq;
+    
     history.replaceState(null,'','#students');
   }
 }
@@ -6501,10 +6559,6 @@ function renderEvalMField(){
   });
 }
 
-/* Ad-hoc "other input formats" panels were replaced by the mode-field engine
-   (2026-10-11). Keep a safe no-op so refreshUploadStatuses/setLang stay valid. */
-function ctxAltSync(){ /* legacy disclosure removed — no-op */ }
-function evalNotesSync(){ /* legacy disclosure removed — no-op */ }
 
 /* multi-page photo upload (written copies) — card 3 "student work" is now a
    mode-field engine panel (2026-11-23): the photo dropzone + thumbs + status
@@ -7676,7 +7730,7 @@ function _closeHistDetail(){
   const top=NAV_HISTORY[NAV_HISTORY.length-1];
   if(top&&top.view==='history'&&top.sub!=null){
     NAV_HISTORY[NAV_HISTORY.length-1]={view:'history',sub:null};
-    _navHashSeq=++_navHashSeq;
+    
     history.replaceState(null,'','#history');
   }
 }
@@ -10046,7 +10100,7 @@ async function bootApp(){
   const boot=_navParseHash()||{view:'home',sub:null};
   const bootStack=(boot.view==='ststats')?{view:'students',sub:null}:boot;
   NAV_HISTORY=[bootStack];
-  _navHashSeq=++_navHashSeq;history.replaceState(bootStack,null,navHashOf(bootStack));
+  history.replaceState(bootStack,null,navHashOf(bootStack));
   /* a boot deep link into a history detail must open it: loadHistory()'s
      reconciler does the row click, but it only runs when pending. */
   if(boot.view==='history'&&boot.sub!=null)_navReconcilePending=true;
