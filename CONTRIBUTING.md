@@ -27,8 +27,8 @@ for that account.
 
 > **Backend `.py` edits need a restart.** `run.sh` starts uvicorn *without*
 > `--reload`, so any change to `app/*.py` is not live until the server is
-> restarted. The front end (`static/index.html`) is served fresh on each
-> browser load — just hard-refresh.
+> restarted. The front end (`static/index.html` + `app.js` + `style.css`) is
+> served fresh on each browser load — just hard-refresh.
 
 ### Safe server kill / relaunch
 

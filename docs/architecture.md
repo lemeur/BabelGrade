@@ -22,13 +22,16 @@ docs: **Async jobs** (deep dive on the job queue) and the README (features).
 | `app/llm_client.py` | 160 | SGLang OpenAI-compatible client: `chat_json` + `stream_chat` (honours `thinking_budget`). |
 | `app/config.py` | 21 | Paths + upload limits (`UPLOAD_DIR`, `MAX_*_BYTES`…). Import from here, never re-define. |
 | `app/docs_catalog.py` | 21 | Which markdown docs the in-app Docs view can render (slug → path + category). |
-| `static/index.html` | ~7700 | The whole SPA: views, i18n (4 languages), hand-rolled charts, the doc-view markdown renderer + vendored mermaid. |
+| `static/index.html` | ~950 | The SPA **markup**: views (home, analyze, history, …), the header/nav, and `<head>`. Pure HTML — no inline JS/CSS (extracted to `app.js` / `style.css` in P2.8 gen 2, 2026-12-03). |
+| `static/app.js` | ~7600 | All SPA JS: state, i18n (4 languages), hand-rolled charts, the radial-menu engine, evaluator, Annoter, SSE job follow. One `<script>` block. |
+| `static/style.css` | ~1600 | All SPA CSS, organised by section banners (header/nav, auth, evaluator, Annoter, radial menu, …). |
+| `static/grid-i18n.js` | — | Official-rubric grid i18n (`window.BG_GRID_I18N`), loaded before `app.js`. |
 
 ## Module structure
 
 ```mermaid
 flowchart LR
-  UI["static/index.html<br/>SPA · i18n x4 · charts"]
+  UI["static/index.html + app.js + style.css<br/>SPA · i18n x4 · charts"]
   MAIN["app/main.py<br/>factory · auth gate ·<br/>include_router x12"]
   subgraph RT["route modules — 12 APIRouters"]
     RA["analyze"]
@@ -139,8 +142,8 @@ sequenceDiagram
 2. Add a slug to `DOCS_INDEX` in `app/docs_catalog.py` with its `category`
    (`user` or `dev`).
 3. i18n: add `docs.tab.<slug>` in all 4 languages.
-4. Frontend: the dev sub-tab labels come from an inline ternary in the docs
-   view JS block (`paintDocsSubtabs`, `static/index.html`) that maps slugs
+4. Frontend: the dev sub-tab labels come from a ternary in the docs view
+   JS (`paintDocsSubtabs`, `static/app.js`) that maps slugs
    to i18n keys — add your slug if its i18n key is not just the slug
    itself (`architecture` is the new case; `async-jobs`→`asyncjobs`).
 5. Verify in the app: Docs → Dev section → new sub-tab renders, mermaid

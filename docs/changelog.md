@@ -8,6 +8,51 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-03 — P2.8 (gen 2) audit front : extraire `style.css` + `app.js` de `index.html`
+
+**Tâche 9** (génération 2) du plan front de l'audit réflexif 2026-12-02 —
+l'UI reste vanilla (pas de build tool, pas de framework), mais le fichier de
+10 129 lignes est scindé en 3 :
+
+- **`static/index.html`** (10 129 → 954 L) : le seul **markup** (views,
+  header/nav, `<head>`). Plus AUCUN bloc `<style>` ni `<script>` inline —
+  remplacés par `<link rel="stylesheet" href="/static/style.css">` et
+  `<script src="/static/app.js"></script>` (après `grid-i18n.js`).
+- **`static/style.css`** (1 583 L) : tout le CSS, extraction **byte-exacte**
+  de ce qui était entre `<style>`/`</style>`, avec les bannières de section
+  de la gen 1 + la CSS MAP.
+- **`static/app.js`** (7 593 L) : tout le JS, extraction byte-exacte de ce
+  qui était entre `<script>`/`</script>` (i18n 4×570 clés, moteur radial,
+  évaluateur, Annoter, SSE…), avec la JS MAP.
+
+Aucun changement de comportement — le contenu est identique à l'octet près
+(extraction entre balises, `node --check` OK sur les 2 scripts, i18n 4×4
+équilibré 0 mismatch). Service sans modification : `StaticFiles(directory=STATIC_DIR)`
++ middleware no-cache sur `/static/` couvraient déjà `style.css`/`app.js`
+(les 3 URLs servies 200, vérifiées par HTTP).
+
+**Tests mis à jour** : 7 lecteurs statiques de `static/index.html` redirigés
+vers `static/app.js` (les packs i18n y vivent désormais) —
+`test_p0_state_i18n_js.py` (récrite : i18n slice dans `app.js` + `node --check`
+des 2 scripts frontend au lieu des blocs inline), `test_p0_required_fields`,
+`test_p1_wizard`, `test_p1_tooltips`, `test_p1_devdocs`,
+`test_ux_desktop_ergonomics`, `test_p1_dedup`. Bonus : `test_p1_dedup`
+vérifiait que `ai.noOpHint` était défini 4× alors que la clé avait été
+retirée comme morte le 2026-11-28 (`af6b6f8`) — assertion corrigée
+(`rep.levelLbl`=4, `ai.noOpHint`=0) : **le test était rouge avant cette
+extraction** (vérifié contre `HEAD`).
+
+Docs : `docs/architecture.md` (table de modules + mermaid + pas-à-pas docs),
+`README.md`, `CONTRIBUTING.md` décrivent maintenant la structure à 3 fichiers.
+
+Filet complet vert : `test_p0_state_i18n_js` (i18n 570/2280 + node ×2),
+hermétiques (multiuser, media-ownership, mock-LLM E2E 37/37, roster 28/28,
+ui-language-prompt), `test_ocr_resnap` 11/11, et les 12 Playwright live
+(p0_required_fields 16/16, p1_wizard OK, p1_dedup 17/17, p1_tooltips OK,
+p1_devdocs 21/21, ux_desktop_ergonomics 25/25, eval_mode_header 18/18,
+smoke_assignments 30/30, p4/p5 filters 29/29, p7_eval_exit 18/18,
+ux_mobile_portrait 17/17) sur le serveur tournant.
+
 ## 2026-12-03 — P2.8 (gen 1) audit front : organiser `static/index.html` en place
 
 **Tâche 8** du plan front de l'audit réflexif 2026-12-02 (« Le front : 1 fichier

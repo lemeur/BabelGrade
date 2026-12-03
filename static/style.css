@@ -1,0 +1,1583 @@
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   CSS MAP (2026-12-03, P2.8 gen 1) — ordre réel dans ce fichier, sans
+   réordonnancement : la cascade dépend de cet ordre (voir les commentaires
+   de spécificité en ligne). Cherchez une bannière « ═══ » par section.
+   1  :root (variables)                     · 2 HEADER / NAV
+   3  AUTH (gate de connexion)              · 4 DIALOGS + MODAL générique
+   5  LAYOUT (pages, cartes, typographie)   · 6 EVALUATEUR : accordéon 4 étapes
+   7  FORMULAIRES & TABLES partagés         · 8 RÔLE : import classe photos
+   9  BANNIÈRE IA (rapport)                 · 10 TÂCHES (live-follow)
+   11 TOAST                                 · 12 SELECTEURS DE NIVEAU (pills)
+   13 LIGHTBOX + CROP                       · 14 HISTORIQUE (table + cartes)
+   15 SUJETS (badges, stats, gaussian)      · 16 GRILLES (matrice officielle)
+   17 EVALUATEUR : feuille plein écran #eval (accordéon + rapport IA + print)
+   18 ANNOTER (écrit / oral)                · 19 IMPRESSION (attestation)
+   20 ACCUEIL / MENU RADIAL (mode simplifié)
+   ═══════════════════════════════════════════════════════════════════════════ */
+:root{
+  --bg:#f4f6f9; --panel:#ffffff; --ink:#1c2430; --muted:#64748b; --line:#e2e8f0;
+  --acc:#2563eb; --acc-soft:#eff6ff; --ok:#16a34a; --warn:#d97706; --err:#dc2626;
+  /* point 7: 6 distinct CEFR level shades — green (A) → blue (B) → purple (C),
+     so B1 vs B2 and C1 vs C2 read differently, not just by the letter */
+  /* 2026-11-23 a11y (Wave 1): A1/A2/B1 darkened to *-700 shades so the white
+     12.5px/700 pill text passes WCAG AA (4.5:1). Before: 3.30 / 3.74 / 2.77.
+     After: 5.02 / 5.47 / 5.93 (B2/C1/C2 already passed). */
+  --lvl-a1:#15803d; --lvl-a2:#0f766e; --lvl-b1:#0369a1;
+  --lvl-b2:#2563eb; --lvl-c1:#7c3aed; --lvl-c2:#4c1d95;
+  --b1:#0369a1; --b2:#2563eb; --c1:#7c3aed; --a:#94a3b8;
+  --radius:12px; --shadow:0 1px 3px rgba(16,24,40,.08),0 1px 2px rgba(16,24,40,.04);
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  background:var(--bg);color:var(--ink)}
+
+/* ═══ CSS · HEADER / NAV — barre collante, menus, run-chip ═══ */
+header{background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:74}
+/* z-74: above the home radial menu's full-viewport backdrop (#pie-wrap z-70)
+   so the header controls (user chip, language flag, …) stay clickable/undimmed
+   on the simplified home screen; still below modals (z-80) and sheets (z-92+).
+   Harmless elsewhere — the radial menu only exists on home. */
+.wrap{max-width:1100px;margin:0 auto;padding:0 20px}
+header .wrap{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;min-height:58px}
+.logo{display:flex;align-items:center;gap:8px;font-weight:800;font-size:17px;letter-spacing:.2px}
+/* 2026-11-30 round 3 (tibo): the wordmark no longer carries its own icon —
+   the round home button (#hdr-home, far left) IS the brand mark now. */
+.logo span{color:var(--acc)}
+.logo .wordmark{display:inline;white-space:nowrap;color:inherit}
+.badges{display:flex;gap:8px;margin-left:auto;align-items:center}
+.badge{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--acc-soft);color:var(--acc);
+  display:inline-flex;gap:6px;align-items:center}
+.badge.err{background:#fee2e2;color:var(--err)}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+nav{display:flex;gap:4px;align-items:center}
+/* 2026-11-29 (tibo): the mobile nav is a ☰ button + bottom sheet, not a
+   93px fixed band. .nav-sheet-head / #nav-fab are mobile-only (see the
+   @media max-width:760px block). */
+.nav-sheet-head{display:none}
+#nav-fab{display:none}
+#nav-sheet-bd{display:none}
+nav button{border:0;background:none;padding:18px 14px;font-size:14.5px;font-weight:600;color:var(--muted);
+  cursor:pointer;border-bottom:3px solid transparent}
+nav button.on{color:var(--acc);border-bottom-color:var(--acc)}
+.hdr-controls{display:flex;gap:10px;align-items:center}
+.lang-tgl{margin:0 10px;border:1px solid var(--line);background:none;border-radius:999px;
+  padding:3px 10px;font:inherit;font-size:12.5px;font-weight:700;color:var(--muted);cursor:pointer;
+  display:flex;align-items:center;gap:6px}
+.lang-tgl:hover{color:var(--acc);border-color:var(--acc)}
+.lang-tgl .flag{font-size:17px;line-height:1}
+.lang-menu{min-width:172px}
+.lang-opt{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border-radius:8px;font-size:14px;text-align:left}
+.lang-opt:hover{background:var(--bg)}
+.lang-opt.on{background:var(--acc-soft);color:var(--acc);font-weight:700}
+.lang-opt .flag{font-size:20px;line-height:1}
+.lang-opt .tick{margin-left:auto;color:var(--acc);font-weight:700}
+.menu{position:relative}
+.menu .menu-list{position:absolute;right:0;top:100%;background:var(--panel);border:1px solid var(--line);
+  border-radius:10px;box-shadow:var(--shadow);min-width:230px;z-index:50;padding:6px}
+.menu .menu-list button{display:block;width:100%;text-align:left;border:0;background:none;
+  padding:9px 12px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer;border-radius:8px}
+.menu .menu-list button:hover{background:var(--acc-soft)}
+/* ---- auth: user chip (header) + login gate ---- */
+.user-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);
+  background:none;border-radius:999px;padding:3px 10px;font:inherit;font-size:12.5px;
+  font-weight:700;color:var(--muted);cursor:pointer}
+.user-chip .u-flag{font-size:13px}
+.user-chip:hover{background:var(--acc-soft)}
+
+/* ═══ CSS · AUTH — gate de connexion / premier compte ═══ */
+#auth-gate{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:80;
+  display:flex;align-items:center;justify-content:center;padding:20px}
+.auth-card{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+  box-shadow:0 12px 40px rgba(16,24,40,.25);max-width:400px;width:100%;padding:26px 26px 22px}
+.auth-card h1{font-size:20px;margin:0 0 2px;font-weight:800}
+.auth-card h1 span{color:var(--acc)}
+.auth-logo{display:block;margin:0 auto 12px;width:72px;height:auto}
+.auth-sub{color:var(--muted);font-size:13px;margin:0 0 18px}
+.auth-card label{display:block;font-size:12.5px;font-weight:700;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.4px;margin:10px 0 4px}
+.auth-card input{width:100%;padding:10px 12px;border:1px solid var(--line);
+  border-radius:10px;font:inherit;font-size:15px;box-sizing:border-box}
+.auth-card input:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+.auth-err{display:none;color:var(--err);font-size:13px;margin-top:12px}
+.auth-note{color:var(--muted);font-size:12.5px;margin-top:12px}
+.auth-btn{margin-top:16px;width:100%}
+.auth-hint{font-size:12.5px;color:var(--muted);margin-top:10px;text-align:center}
+.menu .menu-list button.danger-act{color:var(--err)}
+.menu .menu-list button.danger-act:hover{background:#fee2e2}
+.menu .menu-list hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+
+/* ═══ CSS · DIALOGUES — confirmation (cascade de purge) ═══ */
+/* ---- confirm dialog (delete / purge, with cascade checkbox) ---- */
+#confirm-overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:90;
+  display:flex;align-items:center;justify-content:center}
+#confirm-dialog{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 18px 50px rgba(0,0,0,.25);max-width:460px;width:92%;padding:22px}
+#confirm-dialog h3{margin:0 0 10px;font-size:17px}
+#confirm-dialog p{margin:0 0 12px;color:var(--ink);font-size:14.5px;line-height:1.5}
+#confirm-dialog .cascade-check{display:flex;gap:9px;align-items:flex-start;
+  background:var(--acc-soft);border:1px solid var(--line);border-radius:10px;
+  padding:10px 12px;margin:0 0 16px;cursor:pointer;font-size:14px}
+#confirm-dialog .cascade-check input{margin-top:3px;width:16px;height:16px;accent-color:var(--acc)}
+#confirm-dialog .cascade-check b{color:var(--acc)}
+#confirm-dialog .btn-row{display:flex;gap:10px;justify-content:flex-end}
+
+/* ═══ CSS · MODAL générique (détail tâche / save-as-task) ═══ */
+/* ---- generic modal (task details / save-as-task) ---- */
+.modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:80;
+  display:flex;align-items:flex-start;justify-content:center;padding:40px 16px}
+.modal-box{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 18px 50px rgba(0,0,0,.25);max-width:640px;width:100%;padding:22px;
+  max-height:82vh;overflow:auto}
+/* modal form rows: flex children must shrink below their min-content, or the
+   nowrap filebox hints ("text extracted; scans sent to vision"…) force a
+   ~900px row inside the 640px box → horizontal scroll. (The #view-assignments version
+   of this rule lived in the <=760px media query only, so desktop overflowed.) */
+#assignment-edit-overlay .row>*{min-width:0}
+.modal-box h3{margin:0 0 12px;font-size:17px}
+.modal-box .m-row{margin-bottom:14px}
+.modal-box pre{white-space:pre-wrap;font-size:14px;background:#f8fafc;border:1px solid var(--line);
+  border-radius:8px;padding:10px 12px;margin:4px 0 0}
+
+/* ═══ CSS · LAYOUT — pages, cartes, typographie, .level pills ═══ */
+main{padding:26px 0 60px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+  padding:20px;margin-bottom:18px}
+
+/* ═══ CSS · EVALUATEUR — accordéon des 4 étapes (wz-steps) ═══ */
+/* 2026-11-28 evaluator accordion — replaces the P1.1 sticky chip stepper:
+   the 4 steps ARE the form. One step is open at a time; the others show
+   their label only (the global plan is always visible). .wz-steps is sticky
+   under the header; the open step's content stays editable.
+   States: .done = filled (✓ badge) · .cur = active step (blue badge) ·
+   .open = expanded. .wz-hint = the "step N of 4" counter.
+   NOTE: collapsed panels must NOT carry .hide (display:none!important) —
+   the grid-rows trick keeps every panel in the layout so the P0.5 guards,
+   the a11y label associations and Playwright visibility checks keep
+   working on every panel. */
+.wz-steps{position:sticky;top:var(--hdr-h,64px);z-index:30;background:var(--panel);
+  border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+  overflow:hidden;margin-bottom:14px}
+.acc-item{border-bottom:1px solid var(--line)}
+.acc-item:last-child{border-bottom:0}
+.acc-item.open{background:var(--acc-soft)}
+.acc-hd{display:flex;align-items:center;gap:12px;width:100%;padding:13px 16px;
+  background:none;border:0;font:inherit;font-size:14.5px;font-weight:600;color:var(--ink);
+  cursor:pointer;text-align:left}
+.acc-hd:hover{background:var(--acc-soft)}
+.acc-hd .wz-num{flex:0 0 auto;width:26px;height:26px;border-radius:50%;display:inline-flex;
+  align-items:center;justify-content:center;font-size:13px;font-weight:800;
+  background:#fff;border:2px solid var(--line);color:var(--muted);transition:.15s}
+.acc-item.cur .wz-num{background:var(--acc);border-color:var(--acc);color:#fff}
+/* .done = filled: the NUMBER STAYS (2026-11-28 round 2: the old check
+   replaced the digit and hid which step it was) — green ring + a small
+   ✓ badge in the bottom-right corner instead. */
+.acc-item.done .wz-num{position:relative;background:#fff;border-color:var(--ok);color:var(--ok)}
+.acc-item.done .wz-num::after{content:'\2713';position:absolute;right:-3px;bottom:-3px;
+  width:12px;height:12px;border-radius:50%;background:var(--ok);color:#fff;font-size:8px;
+  font-weight:800;display:flex;align-items:center;justify-content:center;line-height:1}
+.wz-lab{flex:1;min-width:0}
+.wz-hint{font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap}
+.acc-item.cur .wz-hint{color:var(--acc)}
+.wz-chev{color:var(--muted);transition:transform .18s;font-size:14px}
+.acc-item.open .wz-chev{transform:rotate(180deg);color:var(--acc)}
+/* collapse/expand without display:none. .acc-item.open .acc-body (0,3,0)
+   beats .acc-body (0,1,0). The .acc-inner scroll-margin keeps a jumped-to
+   step clear of the sticky header + sticky .wz-steps. */
+.acc-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .18s ease;
+  scroll-margin-top:calc(var(--hdr-h,64px) + 150px)}
+.acc-item.open .acc-body{grid-template-rows:1fr}
+/* the panel IS a former .card (same id) — .card's later rule would re-add
+   its padding/margin/border; zero them out on every .acc-body. */
+.acc-body{padding:0;margin-bottom:0;border:0;box-shadow:none;background:transparent;
+  border-radius:0}
+.acc-body>.acc-inner{overflow:hidden;min-height:0;padding:0 16px}
+.acc-item.open .acc-body>.acc-inner{padding:14px 16px 18px}
+.wz-next{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;
+  margin-top:18px;max-width:340px;width:100%;background:none;border:1.5px solid var(--acc);
+  color:var(--acc);border-radius:10px;padding:9px 14px;font:inherit;font-size:13.5px;
+  font-weight:700;cursor:pointer}
+.wz-next:hover{background:var(--acc-soft)}
+/* 2026-11-28 round 2: nav rows (M1) — Previous appears on steps 2-4, Next on
+   1-3. .wz-nav lays prev/next out on ONE row; .wz-next loses its fixed
+   max-width inside a nav row. Previous is a ghost button (back is always
+   allowed — no validation gate on the way down). */
+.wz-nav{display:flex;gap:10px;margin-top:14px}
+.wz-nav .wz-next{margin-top:0;max-width:none;flex:1}
+.wz-prev{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;
+  flex:1;background:none;border:1.5px solid var(--line);color:var(--muted);border-radius:10px;
+  padding:9px 14px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+.wz-prev:hover{background:var(--acc-soft);color:var(--acc);border-color:var(--acc)}
+@media (prefers-reduced-motion:reduce){.acc-body,.wz-chev,.acc-hd .wz-num{transition:none}}
+
+/* ═══ CSS · FORMULAIRES & TABLES partagés (h2/h3/label/input/table) ═══ */
+h2{margin:0 0 14px;font-size:18px}
+h3{margin:18px 0 8px;font-size:15px}
+label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:12px 0 5px;text-transform:uppercase;letter-spacing:.4px}
+/* P0.5 (2026-10-14): required-field markers on the evaluator form.
+   .req = red asterisk next to a mandatory field label / card title.
+   .req-flash = momentary red glow on the card that is missing input when
+   the teacher clicks "Analyze" / "Evaluate first" with an empty field. */
+.req{color:var(--err);font-weight:800;margin-left:4px;text-transform:none}
+@keyframes reqflash{0%{box-shadow:0 0 0 0 rgba(220,38,38,0)}40%{box-shadow:0 0 0 5px rgba(220,38,38,.28)}
+  100%{box-shadow:0 0 0 0 rgba(220,38,38,0)}}
+.req-flash{animation:reqflash .55s ease 2}
+input[type=text],input[type=search],textarea,select{width:100%;padding:9px 11px;border:1px solid var(--line);
+  border-radius:8px;font:inherit;background:#fff;color:inherit}
+textarea{min-height:120px;resize:vertical}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--acc-soft);border-color:var(--acc)}
+/* 2026-11-23 a11y (Wave 1): keyboard focus was INVISIBLE on buttons/links
+   (no :focus-visible rule anywhere; several components set outline:none).
+   Global :focus-visible ring on every interactive element — mouse users never
+   see it (focus-visible only fires for keyboard), keyboard users do.
+   SVG .rsvg sectors keep their own rule below (drop-shadow ring). */
+button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{outline:2px solid var(--acc);
+  outline-offset:2px;border-radius:6px}
+.row{display:flex;gap:14px}.row>*{flex:1}
+/* P3.2 (2026-10-15): Students toolbar label spans — hidden on desktop
+   (icon-only + tooltip), shown on phones via the 760px media query. */
+.st-toolbar .st-lbl{display:none;font-size:12.5px;font-weight:600}
+/* 2026-10-15: filter-collapse toggles (Sujets + Évaluations). The filter rows
+   are closed by default on every viewport; the pill counts active filters so
+   a filtered list is never silently narrowed behind a closed row. */
+button.ftl{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;font:inherit;font-size:13.5px;
+  font-weight:600;cursor:pointer;background:transparent;color:var(--acc);border:1px solid var(--acc);border-radius:999px}
+button.ftl .ftl-n{min-width:18px;padding:0 5px;border-radius:999px;background:var(--acc);color:#fff;
+  font-size:11.5px;line-height:18px;text-align:center}
+button.ftl.off{color:var(--muted);border-color:var(--line);background:#f8fafc}
+button.btn{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;
+  font-weight:600;cursor:pointer}
+button.btn.sm{padding:6px 12px;font-size:13px}
+button.btn.ghost{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+button.btn.danger{background:#fff;color:var(--err);border:1px solid #fca5a5}
+/* point 13 (2026-10-04): history ✕ delete buttons — subtle grey at rest, red
+   on hover. A wall of red crosses on 34 rows reads like an error state. */
+button.btn.delsub{background:transparent;color:var(--muted);border:1px solid transparent}
+button.btn.delsub:hover{color:var(--err);border-color:#fca5a5;background:#fef2f2}
+button.btn:disabled{opacity:.5;cursor:wait}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:#fff;padding:9px 20px;font:inherit;font-weight:600;color:var(--muted);cursor:pointer}
+.seg button.on{background:var(--acc);color:#fff}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:22px;text-align:center;color:var(--muted);
+  cursor:pointer;transition:.15s}
+.drop:hover,.drop.over{border-color:var(--acc);color:var(--acc);background:var(--acc-soft)}
+.drop b{display:block;color:var(--ink);margin-bottom:4px}
+/* point 12 (2026-10-04): compact file-attached status pill — one green
+   "✓ name (MB)" dot instead of the old bold line + black Remove button.
+   The pill IS the remove affordance (click = file removed). */
+.fstat{display:none;margin-top:6px}
+.fstat.on{display:inline-flex;align-items:center;gap:7px;max-width:100%;
+  background:color-mix(in srgb,var(--ok) 11%,#fff);border:1px solid
+  color-mix(in srgb,var(--ok) 45%,#fff);color:#14532d;border-radius:999px;
+  padding:4px 9px;font-size:12.5px;font-weight:600;line-height:1.3;cursor:pointer;
+  transition:border-color .15s,background .15s}
+.fstat.on:hover{border-color:var(--err);background:#fef2f2;color:var(--err)}
+.fstat-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fstat-x{flex:0 0 auto;width:18px;height:18px;border:0;background:transparent;border-radius:50%;
+  color:inherit;font-size:13px;line-height:18px;padding:0;cursor:pointer}
+.fstat-x:hover{background:rgba(0,0,0,.12)}
+.fstat-warn{font-size:11px;color:var(--warn);font-weight:700}
+/* task editor (pt15): × button on the current-attached-file pill */
+/* current-file label: ellipsize like every other .filebox span — the uuid
+   filename is one long unbreakable word; white-space:normal would inflate
+   the box's min-content and push the × past the 390px viewport. */
+.hide{display:none!important}
+/* 2026-11-23 a11y (Wave 1, bonus from Wave 2): honour prefers-reduced-motion —
+   kill all CSS animations/transitions for users who ask for it (the rotate-hint
+   spinning icon, the fan-out/sector transitions, .req-flash glow, etc.). */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
+    transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+
+/* ═══ CSS · RÔLE — import de classe par photos (#view-roster) ═══ */
+/* Roster photo import (2026-11-08; 2026-11-29: modal -> proper view
+   #view-roster, under the global header): photo thumbnails in the dropzone
+   + the editable review rows (compact inputs, first/last split). */
+#view-roster .r-photos{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#view-roster .r-photo{position:relative;width:84px;border:1px solid var(--line);
+  border-radius:8px;overflow:hidden;background:#fff}
+#view-roster .r-photo img{display:block;width:100%;height:64px;object-fit:cover}
+#view-roster .r-photo-x{position:absolute;top:2px;right:2px;width:18px;height:18px;
+  border:0;border-radius:50%;background:rgba(15,23,42,.7);color:#fff;font-size:11px;
+  line-height:18px;padding:0;cursor:pointer}
+#view-roster .r-photo-x:hover{background:var(--err)}
+#view-roster .roster-rows{border:1px solid var(--line);border-radius:10px;
+  max-height:320px;overflow:auto;margin-top:8px}
+#view-roster .roster-rows table{margin:0}
+#view-roster .roster-rows th{position:sticky;top:0;background:#f8fafc;z-index:1}
+#view-roster .roster-rows input[type=text]{width:100%;min-width:60px;padding:5px 8px;
+  font-size:13.5px;border:1px solid transparent;border-radius:6px;background:transparent}
+#view-roster .roster-rows input[type=text]:hover{border-color:var(--line)}
+#view-roster .roster-rows input[type=text]:focus{outline:none;border-color:var(--acc);
+  background:#fff}
+#view-roster .roster-rows tr.off{opacity:.45}
+
+/* ═══ CSS · BANNIÈRE IA — haut du rapport (dual-mode) ═══ */
+/* AI banner (dual-mode: run the AI before or after the teacher's evaluation).
+   Rendered dynamically inside #report / #hist-report, so scope by class not id. */
+.ai-banner-card{--ai:#7c3aed;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:14px;margin-bottom:14px}
+.ai-banner-card h3{margin:0 0 6px;color:var(--ai);font-size:15px}
+.ai-banner-card p{font-size:13.5px;margin:4px 0 10px;color:#475569}
+.ai-seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff;margin:6px 0 10px}
+.ai-seg button{border:0;background:#fff;padding:8px 14px;font:inherit;font-size:13.5px;font-weight:600;color:var(--muted);cursor:pointer;min-height:40px}
+.ai-seg button.on{background:#f5f3ff;color:var(--ai)}
+.ai-runbox{background:#0f172a;color:#e2e8f0;border-radius:10px;padding:12px 14px;font:12.5px/1.5 ui-monospace,monospace;max-height:200px;overflow:auto;white-space:pre-wrap}
+.ai-seg-hint{font-size:12.5px;color:var(--muted);margin:2px 0 10px}
+.ai-recap{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.ai-recap .meta{font-size:12.5px;color:var(--muted);margin-left:auto}
+.ai-wide{width:100%}
+.btn.ghost-warn{background:#fff;color:var(--warn);border:1px solid var(--warn)}
+button.btn.ai{background:#7c3aed}
+button.btn.ai:disabled{opacity:.55;cursor:default}
+/* point 4 (2026-10-03): the essentials band — attested level + /120 score +
+   /20 note as ONE sticky visual block; the criteria table is the main action
+   and comes FIRST inside the attestation card, the /20 reference is
+   collapsible, the AI banner moved after the table */
+.att-card{scroll-margin-top:130px}
+.att-ess{position:sticky;top:60px;z-index:5;background:var(--panel);margin:-14px -14px 14px;
+  padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.att-ess .att-score{font-size:22px;font-weight:800}
+.att-ess .att-level{margin:0 6px 0 2px}
+.att-ess .n20mini{margin-left:auto;font-size:13px;color:var(--muted)}
+.att-ess .n20mini b{color:var(--ink);font-size:15px}
+/* point 5: att row inline justification/evidence expansion */
+.att-table tr .att-crit-cell{cursor:pointer;font-weight:600}
+.att-table tr .att-crit-cell::before{content:"▸ ";color:var(--muted);font-size:11px}
+.att-table tr.att-main-row.open .att-crit-cell::before{content:"▾ "}
+.att-table tr.att-detail-row{display:none}
+.att-table tr.att-main-row.open+tr.att-detail-row{display:table-row}
+.att-table tr.att-detail-row>td{background:#f8fafc;padding:8px 12px}
+/* history detail header = sticky essentials band too (desktop only — on
+   mobile the pills wrap to many lines, so the header scrolls with the page) */
+.detail-head.ess{position:sticky;top:60px;z-index:5;background:var(--panel);
+  margin:-14px -14px 14px;padding:10px 14px;border-bottom:1px solid var(--line)}
+/* /20 reference card: collapsible, closed by default (point 4) */
+.note20-fold{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:12px;background:var(--soft)}
+.note20-fold>summary{cursor:pointer;font-size:13.5px;font-weight:600;list-style:none;display:flex;align-items:center;gap:8px}
+.note20-fold>summary::-webkit-details-marker{display:none}
+.note20-fold>summary::before{content:"▸";color:var(--muted);transition:transform .15s}
+.note20-fold[open]>summary::before{transform:rotate(90deg)}
+.note20-fold .note20-card{border:none;background:transparent;padding:10px 0 0;margin:0}
+@media (max-width:760px){
+  .att-ess{position:sticky;top:var(--hdr-h,59px);margin:0 0 12px;z-index:6;
+    box-shadow:0 4px 12px rgba(15,23,42,.06)}
+  .detail-head.ess{position:static;margin:0 0 14px}
+  .att-ess .n20mini{margin-left:0}
+}
+.ai-chip{display:inline-block;font-size:12.5px;font-weight:700;border-radius:999px;padding:4px 11px;margin:2px 4px 2px 0}
+.ai-chip.ok{background:#f0fdf4;border:1px solid #bbf7d0;color:var(--ok)}
+.ai-chip.diff{background:#fffbeb;border:1px solid #fde68a;color:#92400e}
+.ai-chip.none{background:#f8fafc;border:1px solid var(--line);color:var(--muted)}
+.ai-pill{display:inline-block;font-size:11.5px;font-weight:700;border:1px solid #ddd6fe;background:#f5f3ff;color:var(--ai);border-radius:999px;padding:1px 8px;margin:0 0 0 6px}
+.ai-cell{font-size:12.5px;white-space:nowrap}
+.hist-badge-teacher{display:inline-block;font-size:11px;font-weight:700;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:999px;padding:1px 8px;margin-left:6px}
+.hist-badge-ai{display:inline-block;font-size:11px;font-weight:700;border:1px solid #ddd6fe;background:#f5f3ff;color:#7c3aed;border-radius:999px;padding:1px 8px;margin-left:6px}
+.opts-panel{border-left:4px solid #94a3b8}
+/* collapsible "other input formats" (UX audit 2026-10-03 pt.1): photo/PDF/audio
+   drop zones stay out of the way until the teacher actually needs them */
+/* sticky action bar on mobile: the two main CTAs stay one thumb away at any
+   scroll position (the form is ~5 screens tall before analysis).
+   `.card.an-actions` = 2 class selectors so it beats the later
+   `.card{position:relative}` (equal-specificity-last-wins).
+   2026-11-28 round 2: while the 4 accordion steps are not all filled, the
+   band is a COMPACT static line (no sticky, no shadow) so it stops eating
+   vertical space mid-form; wizSync() adds .cta-waiting / removes it. */
+/* 2026-11-28 round 4 (tibo): once a LIVE report is rendered in the form
+   view (#view-analyze.report-open), the 458px accordion must NOT stay
+   pinned under the header — the result is what's being read, and on a
+   phone the pinned form left only ~300px for it (CTA band sticky-bottom
+   on top of that). .report-open un-sticks BOTH the accordion plan and the
+   mobile CTA band; nothing is removed from the DOM (the 4 collapsed
+   sections stay as a compact summary above the report, and #run/#run-eval
+   stay reachable near it — re-running just re-fills the form). */
+#view-analyze.report-open #wz-steps{position:static}
+@media (max-width:760px){
+  #view-analyze.report-open .card.an-actions{position:static}
+}
+.an-actions{margin-bottom:0}
+/* 2026-11-28 round 3: the band's own layout lives in CSS (not the inline
+   style) so .cta-waiting{display:none} actually wins — an inline
+   display:flex used to keep the band visible at all times (M2 broken). */
+.card.an-actions{display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.card.an-actions.cta-waiting{display:none}
+@media (max-width:760px){
+  .card.an-actions{position:sticky;bottom:calc(56px + env(safe-area-inset-bottom));z-index:40;background:var(--panel);
+    border:1px solid var(--line);border-radius:0 0 var(--radius) var(--radius);
+    box-shadow:0 -6px 18px rgba(15,23,42,.12);padding:10px 14px calc(10px + env(safe-area-inset-bottom));
+    margin-bottom:0}
+}
+/* CTA icons (2026-11-28 round 2): the i18n textContent stays clean — the
+   icons live in ::before so text-based checks (wave3 D1, P1) keep passing. */
+#run::before{content:'\1F3AF';margin-right:6px;font-size:14px;vertical-align:-1px}
+#run-eval::before{content:'\270D\FE0F';margin-right:6px;font-size:14px;vertical-align:-1px}
+@media (max-width:760px){
+  .ai-cell .ai-pill{display:block;margin:2px 0}
+  .ai-recap .meta{margin-left:0;width:100%}
+}
+.hist-hint-mobile{display:none;margin-bottom:10px}
+/* tables: horizontal scroll + JS box-shadow edge fade when more columns are off-screen.
+   Base rule (not just the <=760px media query) so wide tables clip inside their card at
+   ANY viewport width — e.g. a 9-col History table in a 844px landscape phone must scroll,
+   not push the layout viewport wider (which also inflates position:fixed overlays). */
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;position:relative}
+.card{position:relative}
+.level{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12.5px;font-weight:700;color:#fff}
+/* point 7: 6 distinct CEFR shades (green A → blue B → purple C), so B1 vs B2
+   and C1 vs C2 read differently, not just by the letter. levelClass maps each
+   canonical level to its own class; legacy/combined tokens (B2+, B1/B2, bare
+   A/B/C) fall back to a representative shade. */
+.level.A1{background:var(--lvl-a1)}
+.level.A2,.level.A{background:var(--lvl-a2)}
+.level.B1{background:var(--lvl-b1)}
+.level.B2,.level.B2\+,.level.B2-,.level.B2C1,.level.B{background:var(--lvl-b2)}
+.level.C1,.level.C1\+,.level.C1-,.level.C1C2,.level.C{background:var(--lvl-c1)}
+.level.C2{background:var(--lvl-c2)}
+.level.other{background:var(--muted)}
+table{width:100%;border-collapse:collapse}
+table caption{caption-side:top;text-align:left;font-size:11px;font-weight:600;color:var(--muted);padding:0 2px 6px;letter-spacing:.02em}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
+.quotes{margin:4px 0;padding-left:18px}
+.quotes li{margin-bottom:4px}
+.quotes .ts{color:var(--acc);font-weight:700;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.muted{color:var(--muted);font-size:13.5px}
+.warn{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 12px;font-size:13.5px;margin:6px 0}
+.streambox{white-space:pre-wrap;font:13px/1.6 ui-monospace,Menlo,monospace;background:#0f172a;color:#e2e8f0;
+  border-radius:10px;padding:14px;max-height:260px;overflow:auto}
+
+/* ═══ CSS · TÂCHES — lignes de phase en live-follow ═══ */
+/* Tâches live-follow: phase lines are readable (dark ink on the white card),
+   with the live LLM output in the .streambox below (light text on dark). */
+.jobphase{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink);margin:3px 0}
+.jobphase .ph-ic{width:18px;text-align:center;flex:0 0 auto}
+.jobphase .ph-t{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
+.jobphase:last-child{color:var(--acc);font-weight:600}
+/* the sticky app header (~88px) would otherwise cover the follow card's own
+   header (clock + meta) when scrollIntoView snaps the card to the top. */
+#job-follow{scroll-margin-top:104px}
+.progress{height:4px;background:var(--line);border-radius:4px;overflow:hidden;margin:10px 0}
+.progress i{display:block;height:100%;width:30%;background:var(--acc);animation:slide 1.2s infinite}
+/* point 9: background-analysis chip (header, visible from every view) + work-card clock */
+.run-chip-wrap{margin-left:auto}
+.run-chip-wrap:not(.hide)~.badges{margin-left:0}   /* the chip owns the auto-margin */
+.run-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;
+  border:1px solid #fde68a;background:#fffbeb;color:#92400e;font-size:12.5px;font-weight:600;
+  cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums}
+.run-badge .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);animation:badgepulse 1.1s infinite}
+.run-badge.done{border-color:#bbf7d0;background:#f0fdf4;color:#15803d}
+.run-badge.done .dot{animation:none;background:var(--ok)}
+@keyframes badgepulse{0%,100%{opacity:1}50%{opacity:.3}}
+.workmeta{display:inline-flex;align-items:center;gap:8px}
+.workmeta .clock{font:600 15px ui-monospace,Menlo,monospace;color:var(--acc);font-variant-numeric:tabular-nums}
+@keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(400%)}}
+.crit{display:flex;gap:8px;margin:8px 0;align-items:flex-start}
+.crit input{width:auto;flex:1}
+.crit textarea{flex:1;min-height:44px}
+.crit button{flex:0 0 auto}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.kv .box{background:var(--acc-soft);border-radius:10px;padding:10px 14px}
+.kv .box b{display:block;font-size:20px}
+.kv .box span{font-size:12px;color:var(--muted)}
+.transcript{max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:12px;
+  font-size:13.5px}
+.transcript .line{padding:4px 8px;border-radius:6px}
+.transcript .line:hover{background:var(--acc-soft)}
+.transcript .ts{color:var(--acc);font-weight:700;margin-right:8px;font-family:ui-monospace,Menlo,monospace}
+/* Copy-text card (2026-11-21): what the AI read — OCR transcription or the
+   pasted text. Collapsed by default so the report stays lean. */
+.copytext-box{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:12px;
+  font-size:13.5px;white-space:pre-wrap;line-height:1.55;background:var(--acc-soft)}
+.copytext-card summary{cursor:pointer;font-weight:700}
+.copytext-card .an-w{pointer-events:none}
+.feedback{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:14px 16px}
+.feedback h4{margin:0 0 6px;color:var(--ok)}
+
+/* ═══ CSS · TOAST ═══ */
+.toast{position:fixed;bottom:20px;right:20px;background:#0f172a;color:#fff;padding:12px 18px;border-radius:10px;
+  font-size:14px;opacity:0;transform:translateY(10px);transition:.25s;z-index:50;max-width:440px}
+.toast.show{opacity:1;transform:none}
+.toast .ok{color:#4ade80;font-weight:700;margin-right:4px}
+.actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.pill{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:2px 9px;color:var(--muted);margin-left:6px}
+.pill.vbadge{background:#dcfce7;border-color:#86efac;color:#166534;font-weight:700;white-space:nowrap}
+.pill.n20badge{background:var(--acc-soft);border-color:#bfdbfe;color:var(--acc);font-weight:700;white-space:nowrap}
+.pill.soft{background:var(--acc-soft);border-color:#bfdbfe;color:var(--acc);font-weight:600}
+/* assignment exercise-type pills (2026-10-10): the channel (écrit/oral) is
+   neutral, the skill (compréhension/expression) carries the accent color so a
+   subject's grid choice is readable at a glance in the list. */
+.pill.skill{font-weight:700}
+.pill.skill.k-written{background:#dbeafe;border-color:#93c5fd;color:#1d4ed8}
+.pill.skill.k-oral{background:#ede9fe;border-color:#c4b5fd;color:#6d28d9}
+.pill.skill.k-unknown{background:#f1f5f9;border-color:#e2e8f0;color:#64748b}
+/* ============ 2026-10-11 UX: level carousel + toggle pills + mode icon controllers ============ */
+
+/* ═══ CSS · SELECTEURS DE NIVEAU — pills CEFR, carrousels, bandes /20 ═══ */
+/* Horizontal CEFR level picker: one pill button per level, "Aucun" clears.
+   Overflow scrolls on very narrow screens (6 levels rarely need it). */
+.lvl-carousel{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;-webkit-overflow-scrolling:touch}
+.lvl-carousel button{flex:1 0 46px;border:1.5px solid var(--line);background:#fff;border-radius:9px;
+  padding:8px 4px;font:inherit;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;
+  transition:.12s;white-space:nowrap}
+.lvl-carousel button:hover{border-color:var(--acc);color:var(--acc)}
+.lvl-carousel button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+/* Generic single-select pill row (exercise type / channel). */
+.toggle-pills{display:flex;gap:6px;flex-wrap:wrap}
+.toggle-pills button{border:1.5px solid var(--line);background:#fff;border-radius:9px;
+  padding:8px 14px;font:inherit;font-size:13.5px;font-weight:600;color:var(--muted);cursor:pointer;transition:.12s}
+.toggle-pills button:hover{border-color:var(--acc);color:var(--acc)}
+.toggle-pills button.on{background:var(--acc-soft);border-color:var(--acc);color:var(--acc)}
+/* Mode icon controller: 📷 Photo / 📄 PDF / ✏️ Texte (/ 🎧 Audio) in one row.
+   Active icon opens its input panel; the others collapse. */
+.mode-ctrl{display:flex;gap:4px;border:1.5px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.mode-ctrl button{flex:1;border:0;background:transparent;padding:9px 6px;font:inherit;font-size:17px;
+  line-height:1;color:var(--muted);cursor:pointer;transition:.12s}
+.mode-ctrl button span{display:block;font-size:9.5px;font-weight:700;letter-spacing:.3px;
+  text-transform:uppercase;margin-top:3px}
+.mode-ctrl button:hover{background:var(--acc-soft);color:var(--acc)}
+.mode-ctrl button.on{background:var(--acc-soft);color:var(--acc);font-weight:700;
+  box-shadow:inset 0 -3px 0 var(--acc)}
+/* A field (label + controller + active panel) */
+.mfield{margin-top:10px}
+.mfield>.mrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mfield label{font-weight:600;font-size:13px;color:var(--ink);margin-right:auto}
+.mfield .mode-panel{margin-top:8px}
+.mfield .mode-panel.hide{display:none}
+/* photo panel: dashed drop area + thumbnails + status */
+.mfield .mphotos{border:2px dashed var(--line);border-radius:10px;padding:14px 12px;text-align:center;
+  color:var(--muted);cursor:pointer;transition:.15s;font-size:13px}
+.mfield .mphotos:hover,.mfield .mphotos.over{border-color:var(--acc);color:var(--acc);background:var(--acc-soft)}
+.mfield .mphotos b{display:block;color:var(--ink);margin-bottom:3px;font-size:13px}
+.mfield .mthumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mfield .mthumbs .mthumb{position:relative;width:70px;cursor:grab}
+.mfield .mthumbs .mthumb:active{cursor:grabbing}
+.mfield .mthumbs .mthumb.mdrag{opacity:.35}
+.mfield .mthumbs .mthumb.mover{outline:2px solid var(--acc);outline-offset:1px}
+.mfield .mthumbs .mthumb img{width:70px;height:56px;object-fit:cover;border:1px solid var(--line);border-radius:6px;display:block}
+.mfield .mthumbs .mthumb span{position:absolute;top:2px;left:2px;background:rgba(0,0,0,.72);color:#fff;
+  font-size:10px;font-weight:700;padding:0 5px;border-radius:4px}
+.mfield .mthumbs .mthumb button{position:absolute;top:2px;right:2px;width:17px;height:17px;border:0;
+  border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:11px;line-height:17px;cursor:pointer}
+/* move buttons sit BELOW the badge; × stays top-right. DOM order inside
+   .mthumb: <img>, <span>, <button ×>, <button ‹>, <button ›> — position by
+   button index, not by class (the × is the FIRST button). */
+.mfield .mthumbs .mthumb button.mv{top:auto;bottom:2px;right:auto}
+.mfield .mthumbs .mthumb button:nth-of-type(2){left:2px}
+.mfield .mthumbs .mthumb button:nth-of-type(3){right:2px}
+/* "rotated in lightbox" badge: bottom-center (free spot — number top-left,
+   × top-right, ‹ › bottom corners). */
+.mfield .mthumbs .mthumb .rot-badge{position:absolute;bottom:2px;left:50%;
+  transform:translateX(-50%);background:var(--acc);color:#fff;font-size:10px;
+  font-weight:700;padding:0 4px;border-radius:4px;pointer-events:none}
+/* "cropped in lightbox" badge: TOP-center (rot-badge takes bottom-center). */
+.mfield .mthumbs .mthumb .crop-badge{position:absolute;top:2px;left:50%;
+  transform:translateX(-50%);background:#f59e0b;color:#fff;font-size:10px;
+  font-weight:700;padding:0 4px;border-radius:4px;pointer-events:none}
+@media (hover:hover) and (pointer:fine){
+  .mfield .mthumbs .mthumb button.mv{opacity:0;transition:opacity .12s}
+  .mfield .mthumbs .mthumb:hover button.mv{opacity:1}
+}
+/* pdf / audio panels: single-file drop area */
+.mfield .msingle{border:2px dashed var(--line);border-radius:10px;padding:12px;text-align:center;
+  color:var(--muted);cursor:pointer;transition:.15s;font-size:13px}
+.mfield .msingle:hover,.msingle.over{border-color:var(--acc);color:var(--acc);background:var(--acc-soft)}
+.mfield .msingle b{display:block;color:var(--ink);margin-bottom:3px;font-size:13px}
+.mfield textarea{width:100%;box-sizing:border-box}
+/* compact status line used inside a mode panel */
+.mstat{margin-top:6px;font-size:12.5px}
+
+/* ═══ CSS · LIGHTBOX + CROP (photo pleine taille) ═══ */
+/* ---- photo lightbox: click a mode-panel thumbnail → full-size preview ----
+   z-90 = above the modals (z-80) and #eval/#annot (z-80), below the auth
+   gate (z-80 is the modal layer; the gate is also 80 but never open while
+   authenticated). */
+#lightbox{position:fixed;inset:0;background:rgba(15,23,42,.88);z-index:90;
+  display:none;align-items:center;justify-content:center;flex-direction:column}
+#lightbox.show{display:flex}
+/* #lb-stage shrink-wraps the displayed image so the crop overlay is anchored
+   to the EXACT rendered box of the <img> (object-fit:contain), not to the
+   viewport. line-height:0 kills the descender gap under the img. */
+#lightbox #lb-stage{position:relative;line-height:0}
+#lightbox img{max-width:94vw;max-height:78vh;object-fit:contain;
+  border-radius:8px;box-shadow:0 18px 60px rgba(0,0,0,.5);background:#fff}
+/* ---- crop overlay (2026-11-30) : 4 masks dim the outside of the frame ----
+   #lb-croplay is inset:0 of #lb-stage (the exact rendered img box). The frame
+   + its 9 handles are positioned in % of the stage; the masks fill the four
+   regions OUTSIDE the frame. */
+#lightbox #lb-croplay{position:absolute;inset:0;display:none;z-index:2}
+#lightbox #lb-croplay.show{display:block}
+#lightbox .lb-mask{position:absolute;background:rgba(15,23,42,.62);pointer-events:none}
+#lightbox #lb-crop-frame{position:absolute;border:2px solid #f59e0b;border-radius:2px;
+  cursor:move;box-shadow:0 0 0 9999px rgba(15,23,42,0)}
+/* "rule of thirds" guides inside the selection */
+#lightbox #lb-crop-frame::before,#lightbox #lb-crop-frame::after{content:'';position:absolute;
+  left:0;right:0;height:0;border-top:1px solid rgba(245,158,11,.5);pointer-events:none}
+#lightbox #lb-crop-frame::before{top:33.3%}
+#lightbox #lb-crop-frame::after{top:66.6%}
+#lightbox .lb-ch{position:absolute;width:14px;height:14px;background:#fff;
+  border:2px solid #f59e0b;border-radius:3px;margin:-7px 0 0 -7px;z-index:3;
+  box-shadow:0 1px 4px rgba(0,0,0,.5)}
+#lightbox .lb-ch[data-ch=nw]{left:0;top:0;cursor:nwse-resize}
+#lightbox .lb-ch[data-ch=n]{left:50%;top:0;cursor:ns-resize}
+#lightbox .lb-ch[data-ch=ne]{left:100%;top:0;cursor:nesw-resize}
+#lightbox .lb-ch[data-ch=w]{left:0;top:50%;cursor:ew-resize}
+#lightbox .lb-ch[data-ch=e]{left:100%;top:50%;cursor:ew-resize}
+#lightbox .lb-ch[data-ch=sw]{left:0;top:100%;cursor:nesw-resize}
+#lightbox .lb-ch[data-ch=s]{left:50%;top:100%;cursor:ns-resize}
+#lightbox .lb-ch[data-ch=se]{left:100%;top:100%;cursor:nwse-resize}
+/* crop-mode toolbar buttons: a bit wider so "Auto" reads as a word */
+#lightbox #lb-crop-auto,#lightbox #lb-crop-apply,#lightbox #lb-crop-cancel{width:auto;
+  min-width:38px;padding:0 10px;font-size:14px;font-weight:700}
+/* active crop tool: the ✂ stays lit while crop mode is open */
+#lightbox #lb-cropbtn.on{background:rgba(245,158,11,.35);border-color:#f59e0b}
+#lightbox .lb-crop-hint{font-size:12.5px;color:#cbd5e1;max-width:46vw;text-align:center;
+  line-height:1.35}
+#lightbox .lb-bar{display:flex;align-items:center;gap:10px;margin-top:14px;color:#e2e8f0}
+#lightbox .lb-count{font-size:14px;font-weight:700;min-width:54px;text-align:center}
+#lightbox button{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);
+  color:#fff;border-radius:8px;width:38px;height:38px;font-size:16px;cursor:pointer;line-height:1}
+#lightbox button:hover{background:rgba(255,255,255,.25)}
+#lightbox .lb-close{position:absolute;top:14px;right:16px;width:40px;height:40px;font-size:18px}
+
+/* ═══ CSS · SUJETS — badges ressources, stats par classe, gaussian ═══ */
+/* ---- resource badges (Sujets list + detail modal) ---- */
+.res{display:inline-flex;gap:5px;align-items:center;font-size:12.5px;background:var(--acc-soft);
+  color:var(--acc);border-radius:999px;padding:3px 10px;font-weight:600}
+/* P3.1: Sujets resource badges — localized label (+count), tooltip on hover */
+.res-badge{display:inline-block;font-size:12px;font-weight:600;color:var(--acc);
+  background:var(--acc-soft);border-radius:999px;padding:2px 9px;cursor:help;
+  white-space:nowrap}
+/* ---- level: inherited vs override (2026-11-25: the override row lives in
+   the "Specific level & accommodations" details, so the styles cover BOTH
+   containers) ---- */
+.lvl-block{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.lvl-block .lvl-opt,.opts-panel .lvl-opt{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600;color:var(--ink);
+  text-transform:none;letter-spacing:0;margin:4px 0}
+.lvl-block .lvl-opt input,.opts-panel .lvl-opt input{width:auto}
+.lvl-block .diff,.opts-panel .diff{color:var(--warn);font-weight:700;font-size:13px}
+
+/* ═══ CSS · HISTORIQUE — table, badges, cartes mobiles, detail ═══ */
+/* ---- history: selected row + detail header ---- */
+tr[data-sub]{cursor:pointer;outline:none}
+tr[data-sub]:hover,tr[data-sub]:focus-visible{background:#f8fafc}
+tr[data-sub].sel,tr[data-sub]:focus-visible{background:var(--acc-soft)}
+tr[data-sub].sel td:first-child,tr[data-sub]:focus-visible td:first-child{box-shadow:inset 3px 0 0 var(--acc)}
+/* point 3 (2026-10-03): detail IS the view — when a row/card is open, the list
+   collapses to the filter band above; #hist-close / #hist-back bring it back */
+#view-history.detail-open #hist-body,#view-history.detail-open .hist-hint-mobile,#view-history.detail-open .hist-hint{display:none}
+.hist-back-row{display:none}
+#view-history.detail-open .hist-back-row{display:flex}
+/* point 11 (2026-10-10): assignment filter chip — shown when the Evaluations
+   list is filtered to one assignment (via the Submissions count on the
+   Assignments tab or the assignment filter select). Clearing it reverts to all. */
+/* 2026-11-29: active-filter chips — ONE removable tag per active filter
+   ("Label: value ✕"), shown even when the filter row is closed. A click on
+   the chip clears just that filter. Replaces the old #hist-assignment-chip
+   (the assignment filter is now just one of the chips). */
+.fchips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.fchip{display:inline-flex;align-items:center;gap:6px;background:var(--acc-soft);
+  color:var(--acc);border:1px solid var(--acc);border-radius:999px;
+  padding:3px 8px 3px 11px;font:inherit;font-size:12.5px;font-weight:600;
+  line-height:1.35;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fchip:hover{filter:brightness(.97)}
+.fchip-x{font-weight:700;padding:0 3px;border-radius:999px}
+.fchip:hover .fchip-x{background:var(--acc);color:#fff}
+/* clickable Submissions count in the Assignments table */
+/* V3-D2 (2026-11-24): the 5 row actions were a ragged 2×2+1 cluster —
+   now ONE regular line. The td keeps its table-cell display (display:flex
+   on a td would break row alignment); white-space:nowrap stops the
+   inline-block .btn buttons from wrapping, so the column simply grows to
+   fit 5 × 34px. Icon-only + tooltip stays the desktop convention
+   (aria-label ×4 i18n in the template). */
+#assignments td.asg-actions{white-space:nowrap}
+#assignments td.asg-actions .btn{display:inline-block;min-width:34px;padding:4px 0;text-align:center}
+/* V3-D5 (2026-11-24): the dotted "scrolls" affordance used to CRIPPLE the
+   digits (clipped at the box edge) — the button grows on hover instead, so
+   the dotted underline sits on clear padding around the number. */
+.subslink{text-decoration:underline dotted;text-underline-offset:2px}
+.subslink:hover{background:var(--acc-soft);text-decoration:none;padding:3px 6px;border-radius:6px}
+/* V3-D4 (2026-11-24): the Whisper pill is context-dependent — for a WRITTEN
+   task it must not imply anything is being transcribed; .badge.muted dims it
+   (set by syncWhisperPill() from the Mode toggle, not by the view). */
+.badge.muted{opacity:.55}
+/* assignment stats view (2026-10-11): per-class tables + gaussian level bars */
+#asgd-stats .stat-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.stat-class{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:16px 18px;margin-bottom:16px}
+.stat-class h4{margin:0 0 4px;font-size:15.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.stat-students{font-size:12.5px;color:var(--muted);margin-bottom:10px}
+.stat-table{width:100%;border-collapse:collapse;font-size:13px}
+.stat-table th{color:var(--muted);font-weight:600;text-align:right;padding:5px 8px;
+  border-bottom:1px solid var(--line);white-space:nowrap}
+.stat-table th:first-child{text-align:left}
+.stat-table td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;vertical-align:middle}
+.stat-table td:first-child{text-align:left}
+.stat-table tr.stat-row-overall td{background:var(--acc-soft);font-weight:700}
+.stat-table .mom{font-size:11.5px;color:var(--muted);font-weight:500;margin-left:6px;white-space:nowrap}
+.gauss{position:relative;height:22px;min-width:130px;background:#f1f5f9;border-radius:6px;
+  display:flex;align-items:flex-end;gap:2px;padding:2px;overflow:visible}
+.gauss .g-band{flex:1;background:#e2e8f0;border-radius:2px}
+.gauss .g-fill{width:100%;border-radius:2px}
+.gauss .g-mu{position:absolute;top:-3px;bottom:-3px;width:2px;background:#334155;opacity:.85;
+  border-radius:1px;transform:translateX(-1px)}
+.gauss .g-mu::after{content:'μ';position:absolute;top:-11px;left:50%;transform:translateX(-50%);
+  font-size:8.5px;color:#334155;font-weight:700}
+.gauss-wrap{position:relative;padding-top:8px}
+.gauss-legend{font-size:10.5px;color:var(--muted);margin-top:2px;display:flex;gap:6px;flex-wrap:wrap}
+.gauss-empty{color:var(--muted);font-size:12px}
+.stat-rubric-warn{display:flex;gap:8px;align-items:flex-start;background:#fef9c3;
+  border:1px solid #fde68a;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:12.5px}
+.stat-rubric-warn .pill{flex:0 0 auto}
+/* AI class insight on the Stats view (2026-10-13): run button, running box, result card */
+.stat-ai-card{background:#f5f3ff;border:1px solid #ddd6fe;border-radius:12px;
+  padding:16px 18px;margin-bottom:16px}
+.stat-ai-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.stat-ai-head h3{margin:0;font-size:15px;color:#5b21b6}
+.stat-ai-btnrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.stat-ai-card .ai-runbox{margin-bottom:10px}
+.stat-ai-meta{font-size:11.5px;color:var(--muted);margin-bottom:8px}
+.stat-ai-sec{margin:10px 0}
+.stat-ai-sec .lbl{font-weight:700;font-size:13px;color:#5b21b6;display:block;margin-bottom:3px}
+.stat-ai-sec p{margin:0 0 4px;font-size:13.5px;line-height:1.5}
+.stat-ai-ul{margin:4px 0;padding-left:20px;font-size:13.5px;line-height:1.55}
+.stat-ai-ul li{margin-bottom:4px}
+.stat-ai-warn{background:#fef9c3;border:1px solid #fde68a;border-radius:8px;
+  padding:8px 10px;font-size:12px;margin-bottom:8px}
+.stat-ai-raw{background:#0f172a;color:#e2e8f0;border-radius:8px;padding:10px 12px;
+  font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word;margin:6px 0}
+/* per-student level evolution "Stats" time charts (2026-10-12) */
+.stchart-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:14px 16px;margin-bottom:14px}
+.stchart-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700;
+  font-size:14px;margin-bottom:8px}
+.stchart{display:block;width:100%;height:auto}
+.stchart-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:760px){.stchart-grid{grid-template-columns:1fr}}
+/* L/R/S/W type-code legend under a stchart card (2026-10-12) */
+.stchart-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:11.5px;color:var(--muted)}
+.stlg-item{display:inline-flex;align-items:baseline;gap:4px}
+.stlg-code{font-weight:800;color:var(--ink);font-size:12px}
+.detail-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:12px;
+  border-bottom:1px solid var(--line);margin-bottom:14px}
+.detail-head h2{margin:0}
+/* point 3: compact scan list — secondary columns (When / Classroom / Kind / Rubric)
+   drop out of the main scan; full data stays in the detail view */
+#view-history table#hist{min-width:0}
+#view-history table#hist th.col-sec,#view-history table#hist td.col-sec{display:none}
+.detail-head .x{margin-left:auto}
+/* history cards: mobile stacked layout (hidden on desktop, shown <=760px) */
+#hist-cards{display:none}
+/* assignments cards: same pattern — mobile stacked layout, table kept on desktop */
+#asg-cards{display:none}
+/* students cards: same pattern — mobile stacked layout, table kept on desktop */
+#st-cards{display:none}
+.hcard-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.hcard-acts .btn{display:inline-block;min-width:34px;padding:4px 0;text-align:center}
+.hcard{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:10px 12px;margin-bottom:10px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.hcard:active{background:var(--bg)}
+.hcard.sel{border-color:var(--acc);background:var(--acc-soft)}
+.hcard-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hcard-top b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.hcard-top .pill{flex:0 0 auto}
+/* rubric editor: highlight while a rubric is loaded into it (like history .sel) */
+#rub-editor{border-radius:10px;padding:2px;transition:background .25s,box-shadow .25s}
+#rub-editor.editing{background:var(--acc-soft);box-shadow:0 0 0 2px var(--acc)}
+#rub-editor.flash{animation:rubflash 1.1s ease}
+@keyframes rubflash{0%{box-shadow:0 0 0 5px var(--acc)}100%{box-shadow:0 0 0 2px var(--acc)}}
+.rub-row{cursor:default}
+.rub-row.sel{background:var(--acc-soft);box-shadow:inset 3px 0 0 var(--acc)}
+
+/* ═══ CSS · GRILLES — matrice officielle (critères × CEFR × points) ═══ */
+/* official rubric detail matrix (criteria × CEFR × points) */
+table.rub-det{min-width:640px;width:100%;border-collapse:collapse;font-size:13px}
+table.rub-det th,table.rub-det td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}
+table.rub-det thead th{background:var(--acc-soft);color:var(--acc);position:sticky;top:0}
+table.rub-det th.rub-det-crit{font-weight:700;background:#fafafa;min-width:150px}
+table.rub-det .rub-det-cell .rub-det-pts{display:inline-block;background:var(--acc-soft);color:var(--acc);border-radius:6px;padding:0 6px;margin-bottom:4px}
+/* official /20 conversion table (note bands) */
+table.conv-tab{min-width:560px;width:100%;border-collapse:collapse;font-size:12.5px}
+table.conv-tab th,table.conv-tab td{border:1px solid var(--line);padding:7px 8px;text-align:center;vertical-align:top}
+table.conv-tab thead th{background:#e0f2fe;color:#0369a1}
+table.conv-tab td.conv-bd{min-width:78px}
+table.conv-tab .conv-lvl{margin-top:3px;font-weight:700;color:#0f172a}
+table.conv-tab .conv-lvl::before{content:"";display:block}
+table.conv-tab thead td.conv-bd{font-weight:700}
+/* /20 reference chips in the report's attestation card (wrap, no h-scroll) */
+.n20-chips-row{display:flex;flex-wrap:wrap;gap:6px}
+.n20-chip{display:inline-flex;flex-direction:column;align-items:center;gap:2px;min-width:64px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;text-align:center}
+.n20-chip .rng{font-size:11px;color:var(--muted)}
+.n20-chip .lvl{font-size:13px}
+.n20-chip.on{background:#fef9c3;border-color:#fde047;box-shadow:0 0 0 2px #fde047}
+.hcard-meta{margin-top:4px;font-size:12.5px}
+.hcard-sub{margin-top:2px;font-size:12px}
+/* ---- mobile (<=760px): header reflow, stacked forms, scrollable tables, bigger targets ---- */
+@media (max-width:760px){
+  .wrap{padding:0 12px}
+  /* M4 (V4, 2026-11-24): overflow-x:hidden MUST live on html ONLY. On body it
+     makes body the vertical scroll container (overflow-y auto) and silently
+     KILLS position:sticky for the header + the .att-ess essentials band —
+     the band scrolled off-screen instead of pinning under the header.
+     html alone: no vertical consequence, sticky keeps the viewport. */
+  html{max-width:100vw;overflow-x:hidden}
+  /* 2026-11-30 round 3 (tibo): the mobile header is a 2-col × 2-row grid —
+     column 1 (narrow) = the round home button in ONE cell spanning BOTH rows
+     (the taller cell frees room for a bigger, thicker-ringed logo); column 2
+     = the wordmark on top + the language / user / data controls below it.
+     The wordmark no longer carries its own icon (the round button IS the
+     brand mark). nav / #nav-fab / #nav-sheet-bd are position:fixed (out of
+     the grid flow) and .badges is display:none, so they don't participate. */
+  header .wrap{display:grid;grid-template-columns:auto 1fr;
+    grid-template-areas:"home top" "home ctrl";align-items:center;gap:6px 10px;padding:8px 12px}
+  #hdr-home{grid-area:home;align-self:center;width:52px;height:52px}
+  #hdr-home img{width:34px;height:34px}
+  .logo{grid-area:top;justify-self:start}
+  .hdr-controls{grid-area:ctrl;justify-self:start;margin-left:0}
+  .run-chip-wrap{grid-area:top;justify-self:end;margin:0}   /* analysis chip stays top-right */
+  .badges{display:none}
+  /* 2026-11-30 round 4 (tibo): the header menus (language / user / Data) now
+     sit on the LEFT of the mobile header, so the global `right:0` anchor made
+     their lists expand LEFTWARD off-viewport (invisible). Open them RIGHTWARD
+     instead: anchor the list's LEFT edge to the trigger's left edge. BUT the
+     Data menu is the RIGHTMOST trigger (x≈203) so a 230px list opening
+     rightward would overflow the 390px viewport (203+230=433>390) — it keeps
+     opening LEFTWARD (right:0). lang (74→304) and user (127→357) fit either
+     way; rightward feels more natural next to their triggers. */
+  .hdr-controls .menu-list{right:auto;left:0}
+  .hdr-controls #menu-data{right:0;left:auto}
+  nav{position:fixed;left:0;right:0;bottom:0;z-index:45;background:var(--panel);
+     border-top:1px solid var(--line);box-shadow:0 -4px 14px rgba(15,23,42,.07);
+     /* 2026-12-03 (W10): the sheet is CLOSED off-screen but still LAYS OUT —
+        the base `nav{display:flex}` row ran the items (incl. .ext-docs) out to
+        x≈615 on a 390px screen, which the overflow check saw. Keep the sheet
+        items stacked in column even when closed (matches the .open state). */
+     flex-direction:column;align-items:stretch;
+     /* 2026-11-29 (tibo): the band is now a bottom SHEET. Closed = translated
+        fully off-screen; #nav.open = visible. The .nav-sheet-head (title +
+        close) is the top of the sheet. */
+     padding:0 0 calc(10px + env(safe-area-inset-bottom));overflow:hidden;
+     max-height:80vh;overflow-y:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+     border-radius:16px 16px 0 0;transform:translateY(100%);
+     transition:transform .22s ease}
+  /* 2026-11-29 (tibo): items stack VERTICALLY, one per row — the base
+     `nav{display:flex}` is row-direction (desktop in-header strip) and left
+     the sheet items in one horizontal row that ran off the right edge of a
+     390px portrait screen. */
+  nav.open{transform:translateY(0);flex-direction:column;align-items:stretch}
+  nav::-webkit-scrollbar{display:none}
+  .nav-sheet-head{display:flex;align-items:center;gap:10px;padding:14px 14px 4px}
+  .nav-sheet-head .nav-sheet-title{font-size:14px;font-weight:700}
+  .nav-sheet-head #nav-sheet-close{margin-left:auto;align-self:flex-start;flex:0 0 auto;min-width:44px;min-height:44px;
+     border:none;background:none;font-size:18px;color:var(--muted);cursor:pointer;border-radius:8px}
+  .nav-sheet-head #nav-sheet-close:active{background:var(--acc-soft)}
+  /* pt 16: compact nav so all tabs fit — here the sheet rows, ≥44px touch. */
+  nav button{flex:0 0 auto;min-height:48px;padding:11px 14px;font-size:14.5px;text-align:left}
+  nav .ext-docs{min-height:48px;display:flex;align-items:center;padding:11px 14px;font-size:14.5px;border-bottom:0}
+  #nav-sheet-bd.show{display:block}
+  /* 2026-11-29 (tibo): the floating ☰ button replaces the bottom band.
+     Bottom-right, above the CTA band / safe area, clear of the toast. */
+  #nav-fab{display:flex;align-items:center;justify-content:center;position:fixed;z-index:46;
+     right:14px;bottom:calc(16px + env(safe-area-inset-bottom));
+     width:56px;height:56px;border-radius:50%;border:1px solid var(--line);
+     background:var(--panel);color:var(--ink);font-size:22px;cursor:pointer;
+     box-shadow:0 4px 14px rgba(15,23,42,.16)}
+  #nav-fab:active{background:var(--acc-soft)}
+  /* dimmer behind the open sheet — tap to close */
+  #nav-sheet-bd{position:fixed;inset:0;background:rgba(15,23,42,.4);z-index:44}
+  #nav.hide ~ #nav-fab,#nav.hide ~ #nav-sheet-bd{display:none}
+  .lang-tgl{margin:0;background:var(--panel)}   /* 2026-11-30 round 3: flush to the grid edge */
+  /* 2026-10-14 P0 → 2026-11-29: the bottom band is gone (now a ☰ sheet),
+     so main only needs breathing room above the floating ☰ button. */
+  main.wrap{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+  .card{padding:14px;margin-bottom:14px}
+  h2{font-size:16.5px}
+  label{margin-top:10px;font-size:12px}
+  input[type=text],input[type=search],textarea,select{padding:11px 12px;font-size:16px}
+  textarea{min-height:100px}
+  .row{flex-wrap:wrap;gap:12px}
+  .row>*{flex:1 1 100%!important;max-width:none!important}
+  /* task card (pt15): let the 2 flex columns shrink below their content's
+     min-content — the long uuid filename in the "current file" label would
+     otherwise inflate the doc column past the 390px viewport (× button
+     clipped at the right edge). The editor now lives in #assignment-edit-overlay,
+     so cover that too (its flex rows must shrink like #view-assignments's did). */
+  #view-assignments .row>*{min-width:0}
+  #assignment-edit-overlay .row>*{min-width:0}
+  /* the Students toolbar wraps on phones instead of forcing one 559px line
+     (5 labelled buttons — Ajouter/Purger/Exporter/Importer/Importer classe —
+     overflow a 390px viewport when nowrap). Labels stay visible (P3.2); the
+     generic .row>* full-width rule is still overridden so the buttons keep
+     their intrinsic width and just flow to the next line. */
+  #view-students .st-toolbar{flex-wrap:wrap;gap:8px}
+  #view-students .st-toolbar>*{flex:0 0 auto!important;max-width:none!important}
+  /* P3.2 (2026-10-15): visible labels under the 4 Students toolbar buttons on
+     phones — discoverability. Desktop keeps icon-only (base rule hides .st-lbl). */
+  .st-toolbar .st-lbl{display:inline}
+  /* the "+ New task" button keeps its intrinsic width on phones so it reads
+     as a real CTA (not a stretched full-width bar the generic .row>* rule makes) */
+  #view-assignments #asg-new{flex:0 0 auto!important;width:auto;margin-left:auto}
+  button.btn{min-height:46px;padding:11px 16px}
+  button.btn.sm{min-height:40px;padding:9px 13px}
+  .seg{display:flex}
+  .seg button{flex:1;min-height:44px;padding:10px 12px}
+  .drop{padding:16px}
+  .kv .box b{font-size:17px}
+  /* 2026-11-29: the bottom band is gone → the toast no longer hides behind it.
+     Sits low, full-width; the ☰ button is small enough that they don't
+     meaningfully overlap (toast is transient, bottom-right clear zone). */
+  .toast{left:14px;right:14px;bottom:calc(84px + env(safe-area-inset-bottom));max-width:none;text-align:center}
+  .modal-overlay{padding:0;align-items:stretch}
+  .modal-box{max-width:none;width:100%;max-height:100vh;border-radius:0}
+  /* let the dark backdrop peek around the dialog so it still reads as a
+     modal on phones (full-bleed white box used to hide the veil entirely) */
+  #assignment-detail-overlay.modal-overlay,#assignment-edit-overlay.modal-overlay{padding:28px 16px}
+  #assignment-detail-overlay .modal-box,#assignment-edit-overlay .modal-box{border-radius:14px;max-height:calc(100vh - 56px)}
+  #confirm-overlay{padding:0}
+  #confirm-dialog{max-width:none;width:100%;max-height:100vh;border-radius:0}
+  /* tables: horizontal scroll + JS box-shadow edge fade when more columns are off-screen */
+  .tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;position:relative}
+  .tbl-wrap table{min-width:680px}
+  /* P2: history = stacked cards on mobile (no horizontal table scroll) */
+  .hist-hint-mobile{display:none!important}
+  #hist-cards{display:block}
+  .tbl-wrap:has(#hist){display:none}
+  /* 2026-11-29: assignments = stacked cards on mobile too (same pattern) */
+  #asg-cards{display:block}
+  .tbl-wrap:has(#assignments){display:none}
+  /* 2026-11-30: students = stacked cards on mobile too (same pattern, tibo) */
+  #st-cards{display:block}
+  .tbl-wrap:has(#students){display:none}
+  .hcard{margin-bottom:10px;padding:12px}
+  .hcard-top b{font-size:15px}
+  .hcard-top .btn{min-height:44px;min-width:44px;flex:0 0 auto;margin-left:auto}
+  .hcard-meta{font-size:13px}
+  .hcard-sub{font-size:12.5px}
+  .detail-head .x{min-height:44px;min-width:44px}
+  tr[data-sub] td:first-child{min-width:110px}
+}
+/* ============ P2 mobile inline level editing (2026-10-15) ============
+   At <=760px the att-table's level column renders a tappable pill instead of
+   a native <select>: the 680px min-width table hides the select off-screen,
+   and iOS/Safari render native selects as tiny arrows anyway. Tapping the
+   pill opens #lvl-sheet — a bottom-sheet with A1..C2 buttons (+ a "clear"
+   row when a level is set) that writes back into the row's real
+   .att-lvl select, so the boot-time 'change' delegation
+   (attPaintReport) does all the score/level/IA-column recomputation.
+   Desktop keeps the native select (display:none on the pill, display:block
+   on the select — mirrored below at the 760px media query). */
+#lvl-sheet{position:fixed;left:0;right:0;bottom:0;z-index:92;display:none;flex-direction:column;
+  background:var(--panel);border-top:1px solid var(--line);border-radius:16px 16px 0 0;
+  box-shadow:0 -6px 24px rgba(15,23,42,.18);
+  /* P3.3 (2026-10-15): 14px top padding — breathing room above the grab handle */
+  padding:14px 14px calc(12px + env(safe-area-inset-bottom));max-height:82vh}
+/* P3.3 (2026-10-15): grab handle — makes the sheet boundary readable on
+   phones (where border-radius:0); a neutral affordance on desktop too. */
+#lvl-sheet::before{content:"";display:block;width:36px;height:4px;border-radius:2px;
+  background:var(--line);margin:0 auto 8px}
+#lvl-sheet.show{display:flex}
+#lvl-sheet .ls-head{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+#lvl-sheet .ls-title{font-size:14px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lvl-sheet .ls-close{margin-left:auto;flex:0 0 auto;min-width:44px;min-height:44px;border:none;
+  background:none;font-size:18px;color:var(--muted);cursor:pointer;border-radius:8px}
+#lvl-sheet .ls-close:active{background:var(--acc-soft)}
+#lvl-sheet .ls-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+.lvl-sheet-btn{min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer;padding:6px}
+.lvl-sheet-btn .ls-lv{font-size:18px;font-weight:800}
+.lvl-sheet-btn .ls-pts{font-size:11px;color:var(--muted)}
+.lvl-sheet-btn.on{border-color:var(--acc);background:var(--acc-soft);outline:2px solid var(--acc);outline-offset:-2px}
+/* 2026-11-23 a11y (Wave 1): removed the old `.lvl-sheet-btn.on .ls-lv{color:var(--acc)}` —
+   it painted the pill text with the accent colour while the .level.<Lv> background kept
+   its own shade, so the SELECTED B2 pill rendered blue text on its blue background
+   (invisible label). The .on state is already signalled by border + outline + acc-soft
+   background; the text stays the .level white (#fff, AA on all 6 shades). */
+.lvl-sheet-btn.clear{min-height:40px;font-size:13px;font-weight:600;color:var(--muted)}
+/* the report table itself: pill + hidden select on mobile */
+.att-table .lvl-cell{min-width:56px}
+.att-lvl{width:100%;border:1px solid var(--line);border-radius:8px;padding:4px 6px;background:var(--bg);
+  font-size:13.5px;font-weight:600;color:var(--ink)}
+.att-lvl-pill{display:none}
+@media (max-width:760px){
+  .att-lvl{display:none}
+  .att-lvl-pill{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:2px 10px;
+    border:1px dashed var(--line);border-radius:999px;background:var(--bg);cursor:pointer;
+    font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap}
+  .att-lvl-pill .lv-tap{color:var(--muted);font-size:12px}
+  /* keep the table min-width honest: the pill replaces the widest column */
+  .tbl-wrap .att-table{min-width:0}
+  #lvl-sheet{border-radius:0}
+}
+/* ============ Mode Évaluation — fullscreen 3-level overlay (2026-10-02) ============ */
+
+/* ═══ CSS · EVALUATEUR — feuille plein écran #eval (3 colonnes + rapport IA) ═══ */
+/* Fullscreen sheet: one criterion at a time, 3 columns (below / entered / above).
+   The entered level's .att-lvl selects are updated live, so the existing
+   attPaintReport /120 recalc + PUT /api/analyses/{id} save are reused. */
+#eval{position:fixed;inset:0;background:var(--bg);z-index:80;display:flex;flex-direction:column}
+#eval[hidden]{display:none}
+#eval .ev-hdr{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--panel);
+  border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap;row-gap:6px}
+#eval .ev-hdr .btn-x{width:44px;height:44px;font-size:19px;color:var(--muted);border-radius:10px;flex:0 0 auto}
+#eval .ev-hdr .btn-x:active{background:var(--acc-soft)}
+#eval .ev-crit{font-size:14.5px;font-weight:700;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#eval .ev-hdr .score{font-size:13px;color:var(--muted);white-space:nowrap}
+#eval .ev-hdr .score b{color:var(--ink);font-size:14px}
+/* 2026-11-27: the AI-report + Save actions moved UP into the title bar so the
+   landscape mobile layout frees a whole bottom line. In wide viewports they sit
+   on one line with the rest of the header; in narrow portrait they wrap onto a
+   second header row (portrait has the vertical room). margin-left:auto pins the
+   cluster to the right edge. */
+#eval .ev-hdr .ev-hdr-btns{display:flex;gap:6px;margin-left:auto;flex:0 0 auto}
+#eval .ev-hdr .ev-hdr-btns button{padding:7px 11px;border-radius:9px;font-size:12.5px;font-weight:600;
+  background:var(--bg);border:1px solid var(--line);white-space:nowrap}
+#eval .ev-hdr .ev-hdr-btns button:active{background:var(--acc-soft)}
+#eval .ev-hdr .ev-hdr-btns .save{background:var(--ok);color:#fff;font-weight:700;border-color:var(--ok)}
+#eval .ev-hdr .ev-hdr-btns .ai{color:var(--warn)}
+/* 2026-11-27 (round 2): when the analysis has NO prior AI run yet, the AI-report
+   button is meaningless → grey it out (disabled, "no AI analysis yet" tooltip). */
+#eval .ev-hdr .ev-hdr-btns button[disabled]{opacity:.45;cursor:not-allowed;color:var(--muted)!important;
+  background:var(--bg)!important;border-color:var(--line)!important}
+/* in the native portrait layout the header has spare vertical room → the two
+   actions wrap onto their own second row (right-aligned) so the criterion name
+   gets the full first row instead of being squeezed. */
+#eval.ev-port .ev-hdr .ev-hdr-btns{flex:1 0 100%;justify-content:flex-end}
+/* portrait: the swipe hint is long and would clip the criterion name on the
+   first row → let it take its OWN full-width row under the name (portrait has
+   the vertical room). Landscape/desktop keep the hint inline (shorter + the
+   name gets the freed pill space). */
+#eval.ev-port .ev-hdr .ev-hint-inline{flex:1 0 100%}
+#eval .flash{animation:evalflash .9s ease}
+#eval #ev-exitbar{display:none;align-items:center;gap:8px;padding:8px 12px;background:var(--warn-soft,#fff7ed);
+  border-bottom:1px solid var(--line);font-size:13px}
+#eval #ev-exitbar.show{display:flex;flex-wrap:wrap}
+#eval #ev-exitbar .muted{flex:1;min-width:120px}
+#eval #ev-exitbar button{padding:8px 12px;border-radius:9px;font-size:12.5px;font-weight:600}
+#eval #ev-exitbar .save-like{background:var(--ok);color:#fff;border-color:var(--ok)}
+#eval #ev-exitbar .danger{color:#b91c1c}
+@keyframes evalflash{0%{background:var(--acc-soft)}100%{background:transparent}}
+#eval .ev-cols{flex:1;display:flex;min-height:0;gap:10px;padding:10px 12px;position:relative}
+#eval .ev-col{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;
+  overflow-y:auto;min-width:0;transition:opacity .18s ease}
+#eval .ev-col.side{width:34%;flex:0 0 auto}
+#eval .ev-col.side:active{background:var(--acc-soft)}
+/* 2026-11-26: the "Choose X" CTA was removed (tibo: redundant — the whole side
+   card is already a choice). The side card stays a flex column so its body
+   .desc scrolls internally when the synthesis is long. */
+#eval .ev-col.side{display:flex;flex-direction:column;overflow:hidden}
+#eval .ev-col.side .desc{flex:1 1 auto;min-height:0;overflow-y:auto}
+#eval .ev-col.center{flex:1;border:2px solid var(--acc);background:var(--panel);
+  box-shadow:0 0 0 4px var(--acc-soft)}
+/* side cards are choice buttons — hover affordance so it's clear the whole
+   card is tappable (there is no separate CTA anymore) */
+@media (hover:hover) and (pointer:fine){
+  #eval .ev-col.side{cursor:pointer;border-style:dashed;transition:background .15s,border-color .15s}
+  #eval .ev-col.side:hover{background:var(--acc-soft);border-color:var(--acc)}
+}
+#eval .ev-col .delta-chip{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;
+  white-space:nowrap;background:#eef2ff;color:#4338ca}
+#eval .ev-col .delta-chip.none{background:var(--bg);color:var(--muted)}
+/* 2026-11-26: side cards show a HUMAN-READABLE SYNTHESIS instead of the old
+   word-level <mark> patchwork — two labelled short phrases ("what this level
+   adds" / "what it lacks vs the entered level") + the full official descriptor
+   in a collapsible <details> below. */
+#eval .ev-col .ds .ds-line{margin:5px 0;line-height:1.5}
+#eval .ev-col .ds .ds-lab{display:block;font-size:10.5px;font-weight:800;letter-spacing:.2px;
+  text-transform:uppercase;margin-bottom:1px}
+#eval .ev-col .ds .ds-line.add .ds-lab{color:#15803d}
+#eval .ev-col .ds .ds-line.lack .ds-lab{color:#b91c1c}
+#eval .ev-col .ds .ds-txt{color:#475569}
+#eval .ev-col .ds .ds-line.same .ds-txt{color:var(--muted);font-style:italic}
+#eval .ev-col .ds-full{margin-top:8px}
+#eval .ev-col .ds-full summary{cursor:pointer;color:var(--muted);font-weight:600;font-size:12px}
+#eval .ev-col .ds-full p{margin:6px 0 0;color:#475569;line-height:1.5}
+#eval .ev-col .badge-set{font-size:11px;font-weight:700;color:#fff;background:var(--acc);
+  padding:3px 9px;border-radius:999px;letter-spacing:.3px}
+#eval .ev-col .badge-ai{font-size:11px;font-weight:700;color:#fff;background:var(--warn);
+  padding:2px 8px;border-radius:999px}
+#eval .ev-col .badge-ai a{color:#fff;text-decoration:none;font-weight:800;margin-left:4px}
+#eval .ev-col .ai-match{font-size:11px;font-weight:700;color:#15803d;background:#dcfce7;
+  border:1px solid #bbf7d0;padding:2px 8px;border-radius:999px}
+#eval .ev-col .top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+#eval .ev-col .lv{font-size:22px;font-weight:800;letter-spacing:.5px}
+#eval .ev-col.center .lv{font-size:26px;color:var(--acc)}
+#eval .ev-col .pts{font-size:12.5px;color:var(--muted);white-space:nowrap}
+#eval .ev-col .pts b{color:var(--ink)}
+#eval .ev-col .gap-chip{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;
+  white-space:nowrap;max-width:170px;overflow:hidden;text-overflow:ellipsis}
+#eval .ev-col .gap-chip.up{background:#dcfce7;color:#15803d}
+#eval .ev-col .gap-chip.down{background:#fee2e2;color:#b91c1c}
+#eval .ev-col .badge-set{font-size:11px;font-weight:700;color:#fff;background:var(--acc);
+  padding:3px 9px;border-radius:999px;letter-spacing:.3px}
+#eval .ev-col .badge-ai{font-size:11px;font-weight:700;color:#fff;background:var(--warn);
+  padding:2px 8px;border-radius:999px}
+#eval .ev-col .desc{font-size:13.5px;line-height:1.55}
+/* when the exit bar / header eats vertical space the card desc can clip —
+   a soft bottom fade signals the text continues, instead of a hard cut */
+#eval .ev-col .desc{overflow:hidden;
+  -webkit-mask-image:linear-gradient(180deg,#000 85%,transparent);
+  mask-image:linear-gradient(180deg,#000 85%,transparent)}
+#eval .ev-col.side .desc{color:#475569}
+#eval .ev-col.side .desc .more{color:var(--muted)}
+#eval .ev-col.empty{opacity:.4;display:flex;align-items:center;justify-content:center}
+#eval .ev-col.empty .fin{font-size:12.5px;color:var(--muted);text-align:center;padding:12px}
+/* 2026-11-27 (tibo, round 2): the swipe/keyboard hint moved UP into the header
+   (where the level pill used to sit) so the bottom hint line is gone — vertical
+   room recovered in the 3-col landscape + desktop layouts. The two bottom
+   #ev-hint-* lines are now hidden; the header carries #ev-hint-inline instead. */
+/* the header hint: a small muted line sitting where the level pill used to be */
+#eval .ev-hdr .ev-hint-inline{font-size:11.5px;color:var(--muted);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+/* bottom bar: criterion chips only — the AI-report + Save actions moved into
+   the title bar (2026-11-27) to free a bottom line on landscape mobile. */
+#eval .ev-ftr{flex:0 0 auto;background:var(--panel);border-top:1px solid var(--line);
+  padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+#eval .ev-chips{display:flex;gap:6px;overflow-x:auto}
+#eval .ev-chip{flex:1 1 0;min-width:110px;padding:7px 8px;border-radius:10px;font-size:12px;font-weight:600;
+  background:var(--bg);border:1px solid var(--line);color:var(--ink);display:flex;flex-direction:column;
+  gap:2px;text-align:left;min-height:52px;justify-content:center}
+#eval .ev-chip .c-top{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}
+#eval .ev-chip .c-lvl{margin-left:auto;font-size:12.5px;font-weight:800;color:var(--acc)}
+#eval .ev-chip .c-name{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#eval .ev-chip.on{background:var(--acc-soft);border-color:var(--acc)}
+#eval .ev-chip.on .c-name{color:var(--acc)}
+/* AI report bottom sheet (closed by default — tibo's option (a)) */
+#eval-ai{position:fixed;left:0;right:0;bottom:0;max-height:52%;background:var(--panel);
+  border-top:2px solid var(--warn);border-radius:14px 14px 0 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));
+  transform:translateY(105%);transition:transform .25s ease;z-index:85;
+  display:flex;flex-direction:column;overflow:hidden}
+#eval-ai.open{transform:translateY(0)}
+#eval-ai .ai-head{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+#eval-ai h3{font-size:14px;color:var(--warn);margin:0;flex:1;min-width:0}
+#eval-ai .close-ai{flex:0 0 auto;font-size:16px;color:var(--muted);min-width:44px;min-height:44px;
+  display:flex;align-items:center;justify-content:center;border-radius:10px}
+#eval-ai .close-ai:active{background:var(--acc-soft)}
+#eval-ai .ai-body{overflow-y:auto;padding-top:8px;max-height:40vh}
+#eval-ai .just{font-size:13.5px;line-height:1.5;margin-bottom:10px}
+#eval-ai .ev-title{font-size:12px;color:var(--muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:.5px}
+#eval-ai ul{list-style:none;padding:0;margin:0}
+#eval-ai li{font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:8px;
+  padding:6px 10px;margin-bottom:6px;font-style:italic}
+/* rotate overlay (portrait phones while eval mode is open) */
+#eval-rotate{position:fixed;inset:0;background:var(--bg);z-index:90;display:none;flex-direction:column;
+  align-items:center;justify-content:center;gap:18px;text-align:center;padding:32px}
+#eval-rotate.show{display:flex}
+#eval-rotate .ico{font-size:52px;animation:evalrot 2.2s ease-in-out infinite}
+@keyframes evalrot{0%,20%{transform:rotate(0)}50%,80%{transform:rotate(-90deg)}100%{transform:rotate(-90deg)}}
+#eval-rotate p{font-size:16px;font-weight:700;margin:0}
+#eval-rotate span{font-size:13px;color:var(--muted);max-width:300px;line-height:1.5}
+/* the hint's own ✕ (top-left, like the #eval header X) — it used to be the
+   whole hint with no way out in portrait; now it runs the same evRequestExit
+   flow (exit bar when the session has unsaved changes). */
+#eval-rotate #ev-rot-close{position:absolute;top:10px;left:12px;width:44px;height:44px;
+  font-size:19px;color:var(--muted);border-radius:10px;background:var(--panel);
+  border:1px solid var(--line)}
+#eval-rotate #ev-rot-close:active{background:var(--acc-soft)}
+/* desktop = precise pointer + hover: bigger type + keyboard hint instead of swipe */
+@media (hover:hover) and (pointer:fine){
+  #eval .ev-col .desc{font-size:15px}
+  #eval .ev-col.side .desc{font-size:13px}
+}
+/* DESKTOP SCALE LAYOUT (2026-10-10, tibo: « sur desktop, une carte par
+   niveau ») — wide viewports show the WHOLE CEFR scale A1→C2, one card per
+   level in its true position, with the entered level highlighted in place
+   (it keeps the .center class = accent ring). The 3-column layout below is
+   the mobile/phone form (3 columns don't fit the 6-wide scale there) and is
+   untouched. */
+@media (min-width:900px){
+  #eval .ev-cols{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;padding:10px 12px}
+  /* .side{width:34%} is MORE SPECIFIC than .ev-col — it must be overridden with
+     an equally specific selector or the side cards shrink to 34% of their cell */
+  #eval .ev-col,#eval .ev-col.side{width:auto}
+  #eval .ev-col.side{flex:none}
+  #eval .ev-col .lv{font-size:20px}
+  #eval .ev-col.center .lv{font-size:22px}
+  #eval .ev-col .desc{font-size:13px}
+}
+@media (max-width:760px){
+  #eval .ev-col .desc{font-size:12.5px;line-height:1.5}
+  #eval .ev-col .lv{font-size:19px}
+  #eval .ev-col.center .lv{font-size:22px}
+}
+/* ============ V4.1 (2026-11-24): NATIVE PORTRAIT LAYOUT for eval mode ============
+   tibo's decision (wave 4.1): on a portrait phone the criterion-by-criterion
+   picker used to force a rotate (full-screen hint). Now it renders natively:
+   the criterion fills the screen, the 6 levels A1..C2 are ONE 3x2 grid of big
+   tappable buttons, and the ENTERED level's descriptor sits below (compact,
+   scrollable). This is for "valider sur le vif en salle de classe" — one hand
+   holds the phone, the other taps a level. Toggled by #eval.ev-port (JS sets
+   it when coarse+portrait; see evPort()). The 3-col (narrow) and 6-wide scale
+   (>=900px) layouts are untouched — a phone in landscape is still <900px so
+   it stays 3-col. */
+#eval.ev-port .ev-cols{display:flex;flex-direction:column;overflow-y:auto;padding:10px 12px}
+#eval.ev-port .ev-port-grid{flex:0 0 auto;display:grid;grid-template-columns:repeat(3,1fr);
+  gap:8px;margin-bottom:10px}
+#eval.ev-port .ev-lvl-btn{position:relative;min-height:58px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:1px;border:1px solid var(--line);border-radius:12px;
+  background:var(--panel);cursor:pointer;padding:8px 6px}
+#eval.ev-port .ev-lvl-btn:active{background:var(--acc-soft)}
+#eval.ev-port .ev-lvl-btn .lv{font-size:21px;font-weight:800;letter-spacing:.5px}
+#eval.ev-port .ev-lvl-btn .pts{font-size:11px;color:var(--muted)}
+#eval.ev-port .ev-lvl-btn.on{border:2px solid var(--acc);background:var(--acc-soft);
+  box-shadow:0 0 0 3px var(--acc-soft)}
+#eval.ev-port .ev-lvl-btn.on .lv{color:var(--acc)}
+#eval.ev-port .ev-lvl-btn .ai-dot{position:absolute;top:5px;right:7px;font-size:9px;font-weight:800;
+  color:#fff;background:var(--warn);border-radius:999px;padding:1px 5px;line-height:1.3}
+/* 2026-11-27 (tibo, round 2): portrait has vertical room the 3-col landscape
+   can't use. The ENTERED level's descriptor card is now kept COMPACT (capped
+   height, scrollable inside) so a SECOND card below it can spend the freed room:
+   a green → row = what this level GAINS to reach the level above, and a red ←
+   row = what it DROPS to fall back a level. The gap moved OUT of the grid cell
+   (round-1 version) into this dedicated card, with full phrases. Absent at the
+   ends of the scale (A1 has no down row, C2 no up row). */
+#eval.ev-port .ev-port-desc{flex:0 0 auto;max-height:38%;min-height:0;overflow-y:auto;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:10px 14px;margin-bottom:8px}
+#eval.ev-port .ev-port-desc .pd-hdr{display:flex;align-items:center;justify-content:space-between;
+  gap:8px;margin-bottom:6px}
+#eval.ev-port .ev-port-desc .pd-lv{font-size:19px;font-weight:800;color:var(--acc)}
+#eval.ev-port .ev-port-desc .pd-pts{font-size:12px;color:var(--muted)}
+#eval.ev-port .ev-port-desc .pd-ai{font-size:11px;font-weight:700;color:#fff;background:var(--warn);
+  padding:2px 8px;border-radius:999px;white-space:nowrap}
+#eval.ev-port .ev-port-desc .pd-ai a{color:#fff;text-decoration:none;font-weight:800;margin-left:3px}
+#eval.ev-port .ev-port-desc .pd-body{font-size:13.5px;line-height:1.5;color:var(--ink)}
+#eval.ev-port .ev-port-desc .pd-empty{font-size:13px;color:var(--muted);padding:6px 0}
+/* the gain/loss card: green up row (what to gain to reach the level above) and
+   red down row (what to drop to fall back a level). */
+#eval.ev-port .ev-port-gain{flex:0 0 auto;background:var(--panel);border:1px solid var(--line);
+  border-radius:12px;padding:10px 14px}
+#eval.ev-port .ev-port-gain .pg-row{display:flex;align-items:flex-start;gap:7px;
+  font-size:12px;line-height:1.4}
+#eval.ev-port .ev-port-gain .pg-row + .pg-row{margin-top:9px}
+#eval.ev-port .ev-port-gain .pg-arr{font-weight:800;flex:0 0 auto;font-size:15px;line-height:1.2}
+#eval.ev-port .ev-port-gain .pg-row.up .pg-arr{color:var(--ok)}
+#eval.ev-port .ev-port-gain .pg-row.down .pg-arr{color:var(--err)}
+#eval.ev-port .ev-port-gain .pg-lv{font-weight:800;flex:0 0 auto}
+#eval.ev-port .ev-port-gain .pg-row.up .pg-lv{color:var(--ok)}
+#eval.ev-port .ev-port-gain .pg-row.down .pg-lv{color:var(--err)}
+#eval.ev-port .ev-port-gain .pg-txt{color:#475569;min-width:0}
+@media print{header,nav,.actions,.toast,.lang-tgl{display:none}main{padding:0}}
+/* ═══ CSS · ANNOTER — copy viewer (OCR + highlights, écrit/oral) ═══
+   ============ copy viewer with interleaved OCR + highlights (2026-10-08) ============ */
+#annot{position:fixed;inset:0;background:var(--bg);z-index:80;display:flex;flex-direction:column}
+#annot[hidden]{display:none}
+#annot .an-hdr{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--panel);
+  border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
+#annot .an-hdr .btn-x{width:44px;height:44px;font-size:19px;color:var(--muted);border-radius:10px;flex:0 0 auto}
+#annot .an-hdr .btn-x:active{background:var(--acc-soft)}
+#annot .an-title{font-size:14px;font-weight:700;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#annot .an-pagenav{display:flex;gap:4px}
+#annot .an-pagenav button{width:30px;height:30px;border-radius:8px;font-size:12px;font-weight:700;
+  background:var(--bg);border:1px solid var(--line);color:var(--ink)}
+#annot .an-pagenav button.on{background:var(--acc-soft);border-color:var(--acc);color:var(--acc)}
+#annot .an-hdr .btn{padding:7px 11px;font-size:12.5px;min-height:40px}
+/* right cluster: flex ONE row — without display:flex the clear-selection
+   button wrapped onto its own line above zoom/OCR on phones (2026-10-10 tibo) */
+#annot .an-hdr-right{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+#annot .an-body{flex:1;display:flex;min-height:0}
+/* viewer side */
+#annot .an-view{flex:1.5;min-width:0;overflow-y:auto;position:relative;padding:12px}
+/* oral player */
+.an-player{position:sticky;top:0;z-index:5;background:var(--panel);border:1px solid var(--line);
+  border-radius:12px;padding:10px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}
+.an-player audio{width:100%;min-height:40px}
+.an-tl{display:flex;align-items:center;gap:8px;font-size:12.5px;font-family:ui-monospace,Menlo,monospace}
+.an-tl b{color:var(--acc)}
+.an-player .an-mode-seg{display:flex;gap:6px;flex-wrap:wrap}
+.an-player .an-mode-seg button{padding:6px 10px;border-radius:8px;font-size:12px;font-weight:600;
+  background:var(--bg);border:1px solid var(--line)}
+.an-player .an-mode-seg button.on{background:var(--acc-soft);border-color:var(--acc);color:var(--acc)}
+/* transcript (oral): lines with timestamps, active line highlighted, clickable to seek */
+.an-trans{display:flex;flex-direction:column;gap:2px}
+.an-tseg{position:relative;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:14px;line-height:1.5}
+.an-tseg:hover{background:var(--acc-soft)}
+.an-tseg.on{background:var(--acc-soft);box-shadow:inset 3px 0 0 var(--acc)}
+.an-tseg .ts{color:var(--acc);font-weight:700;margin-right:6px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.an-tseg mark{background:rgba(250,204,21,.6);border-radius:3px}
+/* panel side */
+#annot .an-panel{flex:1;min-width:280px;max-width:420px;background:var(--panel);border-left:1px solid var(--line);
+  padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+#annot .an-panel-hdr{display:flex;flex-direction:column;gap:2px}
+#annot .an-panel-hdr #an-panel-title{font-size:14px;font-weight:700}
+#annot .an-panel .an-hint{font-size:12px;color:var(--muted)}
+#annot .an-stickers{display:flex;gap:6px;flex-wrap:wrap}
+#annot .an-stickers button{width:44px;height:44px;font-size:22px;border-radius:10px;background:var(--bg);
+  border:1px solid var(--line)}
+#annot .an-stickers button.on{background:var(--acc-soft);border-color:var(--acc);box-shadow:0 0 0 2px var(--acc-soft)}
+#annot .an-row{display:flex;align-items:center;gap:8px}
+#annot .an-row label{font-size:12.5px;font-weight:600;flex:0 0 auto;min-width:70px;color:var(--muted)}
+#annot .an-row select,#annot .an-row input{flex:1;min-width:0;padding:8px 10px;font-size:14px;
+  background:var(--bg);border:1px solid var(--line);border-radius:9px}
+#annot .an-quote{font-size:13px;line-height:1.5;background:var(--bg);border:1px solid var(--line);
+  border-radius:9px;padding:8px 10px;min-height:20px;font-style:italic;
+  /* flex:0 0 auto — the panel is a scrolling flex column; without this, a
+     multi-line selection's text overflows DOWN onto the Save button below
+     (2026-10-10 tibo: "les lignes sélectionnées dépassent sous les boutons") */
+  flex:0 0 auto;white-space:pre-wrap}
+#annot .an-quote .an-qmuted{color:var(--muted)}
+#annot .an-actions{display:flex;gap:8px;flex:0 0 auto}
+#annot .an-actions button{flex:1;min-height:42px}
+/* top-bar clear-selection icon (moved up from the bottom panel, 2026-10-10) */
+#annot .an-clear-btn{min-width:44px;padding:7px 11px;font-size:15px;font-weight:700;color:var(--muted)}
+#annot .an-clear-btn:active{background:var(--acc-soft);color:var(--ink)}
+#annot .an-list{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+#annot .an-list .an-item{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;
+  cursor:pointer;font-size:13px}
+#annot .an-list .an-item:active{background:var(--acc-soft)}
+#annot .an-list .an-item .an-loc{font-size:11px;color:var(--muted);font-family:ui-monospace,Menlo,monospace}
+#annot .an-list .an-item .an-top{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+#annot .an-list .an-item .an-quote-t{font-style:italic;display:block;margin-top:3px}
+/* edit popup */
+#annot-edit{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,92vw);
+  background:var(--panel);border:1px solid var(--line);border-radius:14px;z-index:95;
+  padding:12px;box-shadow:0 12px 40px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:10px}
+#annot-edit[hidden]{display:none}
+#annot-edit .ae-hdr{display:flex;align-items:center;gap:8px}
+#annot-edit .ae-hdr span{font-size:14px;font-weight:700;flex:1}
+#annot-edit .ae-hdr .btn-x{width:40px;height:40px;font-size:17px;color:var(--muted);border-radius:10px}
+#annot-edit .ae-quote{font-size:13px;font-style:italic;background:var(--bg);border:1px solid var(--line);
+  border-radius:9px;padding:8px 10px}
+/* mobile: panel below the viewer */
+@media (max-width:760px){
+  #annot .an-body{flex-direction:column}
+  #annot .an-view{flex:1.4}
+  #annot .an-panel{max-width:none;min-width:0;flex:1;border-left:none;border-top:1px solid var(--line)}
+}
+/* Annoter v2 legacy (kept for the oral .an-tseg.an-hl only) */
+.an-qmuted{color:var(--muted);font-style:italic}
+.an-chip{position:absolute;top:6px;left:8px;font-size:13px;background:#fff;border:1px solid var(--line);
+  border-radius:20px;padding:0 8px;box-shadow:0 2px 6px rgba(0,0,0,.18);z-index:4;white-space:nowrap;line-height:20px;cursor:pointer}
+.an-chip .an-chip-lvl{color:var(--acc);font-size:11px;font-weight:800;margin-left:4px}
+/* Annoter written v4 (2026-10-17): dual pane — page photo with per-line
+   marker boxes (left) + transcript line cards (right). Selecting a line
+   highlights its box on the photo and scrolls it into view. The photo is
+   the single source of geometry: each OCR line carries a normalized 0..1000
+   bounding box, rendered here as an absolute .ph-box. */
+.an-viewbar{font-size:11.5px;color:var(--muted);margin-bottom:8px}
+#an-written{display:flex;flex-direction:column;height:100%;min-height:0}
+#an-written[hidden],#an-oral[hidden]{display:none}
+#an-written>.an-viewbar{flex:0 0 auto}
+#an-written .an-dual{flex:1 1 auto;min-height:0}
+.an-dual{display:flex;gap:12px;height:100%;min-height:0}
+.an-photocol{flex:0 0 44%;max-width:44%;min-width:0;overflow:auto;border:1px solid var(--line);
+  border-radius:12px;background:var(--panel)}
+.an-phwrap{position:relative;margin:auto;width:fit-content;max-width:100%;padding:6px}
+#an-phimg{display:block;width:100%;border-radius:6px}
+.ph-box{position:absolute;border:1.5px solid transparent;border-radius:3px;pointer-events:none;
+  transition:border-color .1s,background .1s}
+.ph-box.peek{border-color:rgba(37,99,235,.55);background:rgba(37,99,235,.08)}
+.ph-box.on{border-color:var(--acc);background:rgba(37,99,235,.16)}
+.an-transcol{flex:1;min-width:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px}
+.line-card{position:relative;border:1px solid var(--line);border-radius:12px;background:var(--panel);
+  cursor:pointer;transition:box-shadow .12s}
+.line-card:hover{box-shadow:0 2px 10px rgba(15,23,42,.08)}
+.line-card .lc-ocr{display:flex;align-items:baseline;gap:8px;padding:7px 12px;
+  font-size:calc(13.5px * var(--anzoom,1));line-height:1.45}
+.line-card .lc-lno{flex:0 0 auto;color:var(--muted);font-size:10.5px;font-weight:700;width:18px;
+  text-align:right;font-family:ui-monospace,Menlo,monospace}
+.line-card .lc-text{flex:1;min-width:0;white-space:pre-wrap;word-break:break-word}
+.line-card.an-sel{outline:2px dashed var(--acc);outline-offset:2px}
+.line-card.an-sel .lc-ocr{background:var(--acc-soft)}
+.line-card.an-hl{outline:2px solid rgba(217,119,6,.75);outline-offset:2px}
+.line-card.an-hl .lc-ocr{background:rgba(250,204,21,.4)}
+/* OCR markers: [X:word] rature -> struck-through muted word; [TAPE] tape;
+   [FR] french word; [?] illegible */
+.mk-x{text-decoration:line-through;color:var(--muted);opacity:.85;cursor:help}
+.mk-tape{display:inline-block;padding:0 5px;border-radius:4px;background:#e2e8f0;color:#475569;
+  font-size:10px;font-weight:700;cursor:help}
+.mk-fr{display:inline-block;padding:0 4px;border-radius:4px;background:var(--acc-soft);
+  color:var(--acc);font-size:9.5px;font-weight:800;vertical-align:super;cursor:help}
+.mk-q{color:#b45309;font-weight:700;cursor:help}
+/* truncated line badge (OCR ink reached the right photo edge) */
+/* zoom control (header) */
+.an-zoomctl{display:flex;align-items:center;gap:2px}
+.an-zoombtn{width:32px;height:34px;font-size:14px;font-weight:700;background:var(--bg);
+  border:1px solid var(--line);color:var(--ink);cursor:pointer}
+.an-zoombtn:first-child{border-radius:8px 0 0 8px}
+.an-zoombtn:last-of-type{border-radius:0 8px 8px 0}
+.an-zoombtn:active{background:var(--acc-soft)}
+.an-zoomlbl{min-width:44px;text-align:center;font-size:11.5px;color:var(--muted);
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line);line-height:32px}
+/* mobile: photo on top, transcript below */
+@media (max-width:760px){
+  .an-dual{flex-direction:column}
+  .an-photocol{flex:0 0 auto;max-width:none;overflow:visible;max-height:44vh}
+  .an-transcol{flex:1;min-height:0}
+}
+/* oral: pending time selection */
+.an-tseg.an-sel{background:var(--acc-soft);outline:1.5px dashed var(--acc);outline-offset:-1px}
+.an-tseg.an-hl{background:rgba(250,204,21,.5)}
+.an-tseg .an-tsegt{outline:none}
+.an-tseg .an-tsegt[contenteditable=true]:focus{background:rgba(250,204,21,.25);border-radius:4px}
+.an-tseg .an-chip{left:auto;right:6px}
+/* point 10: the printable attestation sheet — a clean administrative document
+   (student / class / task / date / target, criterion levels, /120 score,
+   attested level, /20 mark, signature line) instead of the whole report.
+   It is DISPLAYED on screen too: it gives the teacher the exact paper they
+   will get, and the "Print / PDF" button (window.print) prints it + only the
+   rules below strip the rest of the app. */
+/* word-level selection (2026-10-18): clickable word spans in the transcript.
+   A word = one element of `line.text.split(" ")` — markers stay whole tokens.
+   MUST stay byte-identical to the server tokenization
+   (app/routes_annotate.py `_page_words`), else word indices desync. */
+.an-w{display:inline-block;padding:1px 2px;border-radius:4px;cursor:pointer;
+  user-select:none;transition:background .1s}
+.an-w:hover{background:var(--acc-soft)}
+.an-w.an-wsel{background:#bfdbfe;font-weight:600}
+.an-w.an-wsel.an-wsel-anchor{background:var(--acc);color:#fff}
+/* photo crop: while a word selection is open, 4 opaque masks hide the part
+   of the page photo OUTSIDE the covered lines' bbox (+ margin) so only the
+   selection band stays visible (tibo 2026-10-18: "show only the relevant
+   part of the original photo") */
+.an-crop{position:absolute;background:var(--panel);z-index:1;pointer-events:none}
+.an-crop-tag{position:absolute;z-index:2;background:rgba(15,23,42,.78);color:#fff;
+  font-size:10.5px;font-weight:600;padding:3px 8px;border-radius:6px;pointer-events:none}
+/* transcript-edit mode: word spans become editable text, not selection
+   targets (a click must position the caret, not start a word selection) */
+.an-tsegt[contenteditable=true] .an-w{cursor:text;user-select:text}
+
+/* ═══ CSS · IMPRESSION — attestation imprimable (@media print) ═══ */
+.print-sheet{background:#fff;border:1.5px solid #0f172a;border-radius:12px;padding:26px 30px;
+  margin:18px 0;box-shadow:none;font-size:14px;color:#0f172a;page-break-after:avoid}
+.print-sheet .ps-head{display:flex;align-items:center;gap:14px;border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:14px}
+.print-sheet .ps-head img{width:40px;height:auto}
+.print-sheet .ps-head h2{font-size:17px;margin:0;border:0;padding:0}
+.print-sheet .ps-head .ps-app{display:block;font-size:11px;letter-spacing:.3px;color:#64748b;font-weight:600;margin-top:1px}
+.print-sheet h2{font-size:17px;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px}
+.ps-meta{display:grid;grid-template-columns:repeat(3,auto);gap:6px 28px;justify-content:space-between;margin-bottom:14px}
+.ps-meta div{font-size:13.5px}
+.ps-meta b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:#64748b;margin-bottom:1px}
+.ps-score{display:flex;align-items:center;gap:16px;flex-wrap:wrap;border:1.5px solid #0f172a;border-radius:10px;padding:12px 16px;margin:14px 0}
+.ps-score .ps-big{font-size:26px;font-weight:800}
+.ps-score .ps-lvl{font-size:20px;font-weight:800;padding:4px 14px;border-radius:8px;background:#0f172a;color:#fff}
+.ps-table{width:100%;border-collapse:collapse;margin:10px 0}
+.ps-table th{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:#64748b;text-align:left;
+  border-bottom:1.5px solid #0f172a;padding:5px 8px}
+.ps-table td{border-bottom:1px solid #cbd5e1;padding:6px 8px;font-size:13.5px}
+.ps-table td.lv{font-weight:800;width:70px}
+.ps-foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:38px;gap:20px}
+.ps-sign{flex:0 0 240px;border-bottom:1.5px solid #0f172a;height:52px;font-size:12px;color:#64748b;padding-bottom:4px}
+/* @media print: point 10 — the printable attestation sheet is rendered into
+   #print-root (a body-level element, hidden on screen). On print, ONLY
+   #print-root is shown — the whole app (header, main, the full report) is
+   hidden with body>*:not(#print-root). This is the robust way to guarantee a
+   clean administrative sheet (no empty sections, no AI banner, no /20 fold,
+   no actions) without fragile sibling selectors on a nested report. */
+@media print{
+  body{background:#fff}
+  #print-root{display:block!important}
+  body>*:not(#print-root){display:none!important}
+  .print-sheet{border:none;border-radius:0;padding:0;margin:0;box-shadow:none}
+  @page{margin:14mm}
+}
+/* docs: external link in the nav (in-app markdown renderer removed 2026-11 —
+   docs live on the project's GitHub Pages site, lemeur.github.io/BabelGrade/site/). */
+nav a.ext-docs{padding:18px 14px;font-size:14.5px;font-weight:600;color:var(--muted);
+  text-decoration:none;border-bottom:3px solid transparent}
+nav a.ext-docs:hover{color:var(--acc)}
+nav a.ext-docs::after{content:" ↗";font-size:12px}
+
+/* ═══ CSS · ACCUEIL / MENU RADIAL — mode simplifié (crowns SVG) ═══ */
+/* ---- home (simplified mode, boot default — 2026-10-27, radial v3 2026-10-27) ----
+   No more rectangular buttons: the RADIAL menu opens by default, centred where
+   the 3 verbs used to sit. Each submenu level = a crown of SVG sectors
+   confined to its parent's angular sector (innermost = the 3 verbs).
+   Wheel/arrows cycle the outermost level, Enter/click executes, Esc/centre
+   closes. A small "advanced" back-door keeps the full interface one tap away. */
+#view-home .home-hero{text-align:center;margin:30px 0 10px;position:relative;z-index:71}
+#view-home .home-hero h1{font-size:26px;margin:0 0 6px}
+#view-home .home-hero p{color:var(--muted);margin:0}
+/* the space the radial menu occupies (anchor = its centre) */
+.home-center{position:relative;height:min(420px,58vh);min-height:300px}
+#home-anchor{position:absolute;left:50%;top:50%;width:0;height:0}
+/* re-open affordance shown when the menu is closed (the menu opens by
+   default; closing it leaves a ghost pill in its place) */
+.home-reopen{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  border:1px dashed var(--line);background:var(--panel);border-radius:999px;
+  padding:11px 20px;font:inherit;font-size:15px;font-weight:600;color:var(--ink);
+  cursor:pointer;box-shadow:var(--shadow);display:flex;align-items:center;gap:10px}
+.home-reopen:hover{border-color:var(--acc);border-style:solid;color:var(--acc)}
+.home-reopen img{width:26px;height:26px;object-fit:contain;display:block}
+.home-reopen.hide{display:none}
+.home-adv-wrap{text-align:center;margin-bottom:34px;position:relative;z-index:71}
+/* simplified home only: the radial menu already exposes "Évaluer" (top
+   sector), so the ⚙ Data menu is a power-user control that has no place on
+   the minimal start screen. (The header "✍️ Evaluate" button was removed
+   entirely on 2026-11-30 — radial menu + tab nav are the other ways in.)
+   The rest of the header stays ACTIVE (user chip + language flag stay
+   clickable — the header z-74 sits above the radial backdrop z-70).
+   Driven by body.home-active (navApplyView), so it only applies on home. */
+body.home-active #menu-data-wrap{display:none}
+/* 2026-11-30 round 2 (tibo): the header "home" button is a ROUND logo button
+   on the LEFT (right after the brand), slightly larger with a THICKER ring —
+   the circle evokes the radial menu = "Home". 44px white disc, 3px border
+   (30px logo → white ring on each side), hover = accent border. Hidden
+   ON home by JS (#hdr-home .hide). */
+.hdr-home-btn{width:44px;height:44px;border-radius:50%;border:3px solid var(--line);
+  background:var(--panel);padding:0;cursor:pointer;display:flex;align-items:center;
+  justify-content:center;flex:0 0 auto;box-shadow:var(--shadow)}
+.hdr-home-btn img{width:30px;height:30px;object-fit:contain;display:block}
+.hdr-home-btn:hover{border-color:var(--acc)}
+.hdr-home-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:480px){
+  #view-home .home-hero{margin:18px 0 6px}
+  #view-home .home-hero h1{font-size:21px}
+  .home-center{height:min(380px,55vh);min-height:280px}
+}
+/* radial menu — fixed overlay, SVG crowns centred on #home-anchor.
+   z-index 70: above content/header, below modals (80) and sheets (92+). */
+#pie-wrap{position:fixed;inset:0;z-index:70;display:none}
+#pie-wrap.open{display:block}
+#pie-backdrop{position:absolute;inset:0;
+  background:radial-gradient(120% 95% at 50% 42%,
+    rgba(244,247,252,.45) 0%, rgba(244,247,252,.86) 45%, rgba(244,247,252,.97) 100%);
+  opacity:0;transition:opacity .18s ease}
+#pie-wrap.open #pie-backdrop{opacity:1}
+#pie-stage{position:absolute;inset:0}
+.rsvg{position:absolute;overflow:visible;user-select:none;-webkit-user-select:none;
+  transition:opacity .18s ease}
+.rsvg.closing{opacity:0}
+.rsvg .sector path{fill:rgba(255,255,255,.94);stroke:var(--line);stroke-width:1;
+  transition:fill .12s ease;cursor:pointer}
+.rsvg .sector:hover path{fill:#dbeafe}
+.rsvg .sector.sel-inner path{fill:var(--acc-soft);stroke:var(--acc)}
+.rsvg .sector.selected path{fill:var(--acc);stroke:var(--acc)}
+/* 2026-11-23 a11y (Wave 1): visible keyboard focus ring on radial sectors
+   (was outline:none — invisible). A drop-shadow ring on the path, which works
+   for the donut sector shape (a plain outline would follow the bbox, not the
+   arc). Same on the centre close button's circle. */
+.rsvg .sector:focus-visible path{stroke:var(--acc);stroke-width:3;filter:drop-shadow(0 0 4px rgba(37,99,235,.6))}
+.rsvg .sector:focus{outline:none}
+.rsvg .sector text{pointer-events:none}
+.rsvg .sector .lbl{fill:var(--ink);font-weight:600}
+.rsvg .sector.selected .lbl{fill:#fff}
+.rsvg .center circle{fill:var(--panel);stroke:var(--line);
+  filter:drop-shadow(0 3px 10px rgba(15,23,42,.25));transition:fill .12s ease;cursor:pointer}
+.rsvg .center:hover circle{fill:var(--acc-soft)}
+/* 2026-11-23 a11y (Wave 1): visible keyboard focus ring on the radial centre
+   button (was outline:none). */
+.rsvg .center:focus-visible circle{stroke:var(--acc);stroke-width:3;filter:drop-shadow(0 0 4px rgba(37,99,235,.5))}
+.rsvg .center:focus{outline:none}
+.rsvg .center text{pointer-events:none}
+/* Fan-out (éventail / deck de cartes, 2026-10-28) : l'ouverture d'une
+   couronne se joue comme un paquet de cartes superposées. Au départ TOUS les
+   secteurs sont empilés à la position du 1er segment (--fan = 0 pour le 1er,
+   écart angulaire vers le 1er pour les autres → pile sous le 1er), puis le
+   2e, le 3e… glissent tour à tour vers leur position, révélant le segment
+   précédent (stagger --i, le 1er = carte du devant). PAS de scale : la
+   rotation seule (autour du centre de la roue) fait balayer les cartes
+   tangentiellement — pas une spirale « aspirée au centre ». Exit : même
+   balayement en sens inverse, les cartes retournent sous le 1er. */
+g.g-enter .sector{transform-box:view-box;transform-origin:center;
+  animation:secIn .5s cubic-bezier(.2,.75,.25,1) both;
+  /* Stagger par carte (--i*190ms) ; le sous-menu ne se replie QUE si L0 n'est
+     pas encore posé (cas boot) — au clic sur un verbe déjà posé, L1 démarre
+     à ~60ms. (2026-10-28 : +290ms/niveau supprimé → L1 trop lent à ouvrir.) */
+  animation-delay:calc(60ms + var(--i,0)*190ms)}
+@keyframes secIn{0%{opacity:0;transform:rotate(var(--fan,0deg))}
+  45%{opacity:1}100%{opacity:1;transform:rotate(0deg)}}
+g.g-exit .sector{transform-box:view-box;transform-origin:center;
+  animation:secOut .3s ease-in both;
+  animation-delay:calc(var(--i,0)*45ms);pointer-events:none}
+@keyframes secOut{0%{opacity:1;transform:rotate(0deg)}
+  100%{opacity:0;transform:rotate(var(--fan,0deg))}}
+g.g-exit{pointer-events:none}
+#pie-stage g{transform-box:view-box;transform-origin:50% 50%}

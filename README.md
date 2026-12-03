@@ -163,9 +163,11 @@ the models are cached.
   distributed across remote systems (additional inference machines) without
   changing the API or the UI. See
   [docs/async-jobs.md](docs/async-jobs.md).
-- **Frontend** — a single vanilla-JS page (`static/index.html`), localised
+- **Frontend** — a vanilla-JS SPA: `static/index.html` (markup) +
+  `static/app.js` (all logic) + `static/style.css` (all styling), localised
   in **EN / FR / ES / DE**, with a simplified "home" mode driven by an
-  animated radial menu.
+  animated radial menu. (Split from a single 10 k-line file in P2.8 gen 2,
+  2026-12-03 — same 3-file philosophy, no build tool, no framework.)
 
 ## Custom rubrics
 

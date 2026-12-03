@@ -160,10 +160,13 @@ with sync_playwright() as pw:
     b.close()
 
 # i18n balance
-html = open(os.path.join(OUT, '..', 'static', 'index.html')).read()
-for key in ["rep.levelLbl", "ai.noOpHint"]:
-    n = len(re.findall(re.escape(key) + "':'", html))
-    check(f"i18n key '{key}' defined 4x", n == 4, n)
+# P2.8 gen 2 (2026-12-03): i18n packs extracted to static/app.js
+js = open(os.path.join(OUT, '..', 'static', 'app.js')).read()
+# ai.noOpHint: removed 2026-11-28 as a dead key (af6b6f8) — the assertion
+# flipped from "defined 4x" to "gone" but was never updated here.
+for key, expected in [("rep.levelLbl", 4), ("ai.noOpHint", 0)]:
+    n = len(re.findall(re.escape(key) + "':", js))
+    check(f"i18n key '{key}' count == {expected}", n == expected, n)
 
 print(f"\n=== {len(PASS)} PASS / {len(FAIL)} FAIL ===")
 if FAIL: print("FAILED:", FAIL)

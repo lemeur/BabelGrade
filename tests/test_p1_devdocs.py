@@ -86,14 +86,15 @@ with sync_playwright() as pw:
     b.close()
 
 # i18n: nav.docs 4x ; the removed keys are gone
-html = open(Path(__file__).resolve().parent.parent / 'static' / 'index.html').read()
-n = len(re.findall(r"'nav\.docs':", html))
+# P2.8 gen 2 (2026-12-03): i18n packs extracted to static/app.js
+js = open(Path(__file__).resolve().parent.parent / 'static' / 'app.js').read()
+n = len(re.findall(r"'nav\.docs':", js))
 check("i18n 'nav.docs' defined 4x", n == 4, n)
 for key in ["docs.title", "docs.help", "docs.loading",
             "docs.tab.user", "docs.tab.dev", "docs.tab.userguide",
             "docs.tab.asyncjobs", "docs.tab.readme", "docs.tab.uxaudit",
             "docs.tab.architecture"]:
-    m = len(re.findall(re.escape("'" + key + "':"), html))
+    m = len(re.findall(re.escape("'" + key + "':"), js))
     check(f"i18n orphan key '{key}' removed", m == 0, m)
 
 print(f"\n=== {len(PASS)} PASS / {len(FAIL)} FAIL ===")
