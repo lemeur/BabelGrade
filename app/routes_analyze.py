@@ -2,9 +2,15 @@
 /api/evaluate, /api/analyses/{id}/run-ai.
 
 Extracted from main.py (2026-10-16 split). These are the only routes that
-enqueue background jobs; the shared job plumbing (_stage_submission_payloads,
-_enqueue_and_handle, _job_events) lives here too, because only these
-endpoints use it.
+enqueue background jobs; the shared job plumbing lives here too, because
+only these endpoints use it:
+
+- `_stage_submission_payloads` (orchestrator) + `_stage_oral_media` /
+  `_stage_written_media` (per-mode media validation & persistence);
+- `_enqueue_and_handle` + `_job_handle` (job-row creation + handle);
+- `_job_events` (thin SSE entry) + `_watch_for_claim` (prelude /
+  race-wait), `_pump_sse` (live-token pump) and `_rebuild_from_db`
+  (terminal-state fallback, no live stream).
 """
 import asyncio
 import json
@@ -19,6 +25,58 @@ import uuid
 from typing import List
 
 router = APIRouter()
+
+
+async def _stage_oral_media(audio, analyze_kind: str):
+    """Validate + persist the oral submission's audio.
+
+    Returns (image_data_urls, image_paths, copy_pdf_name, audio_name) with
+    the written-side fields all None — oral never produces page images or a
+    copy PDF, but the caller still reads them, so we return an explicit
+    None for each rather than leaving them unbound.
+    """
+    if not audio or not audio.filename:
+        raise HTTPException(422, f"oral {analyze_kind} requires an audio upload")
+    ext = _ext(audio.filename)
+    if ext not in ALLOWED_AUDIO:
+        raise HTTPException(422, f"unsupported audio type '.{ext}'")
+    data = await audio.read()
+    if len(data) > MAX_AUDIO_BYTES:
+        raise HTTPException(422, "audio file too large")
+    audio_name = f"aud-{uuid.uuid4().hex}.{ext}"
+    (config.UPLOAD_DIR / audio_name).write_bytes(data)
+    return [], [], None, audio_name
+
+
+async def _stage_written_media(written_text: str, image, images, written_pdf):
+    """Validate + persist the written submission's media.
+
+    The student's work may be pasted text, page photo(s) and/or a single
+    PDF (typed copy, scanned/printed copy exported as PDF). The PDF is
+    staged here (name only) — the worker renders it: text layer -> written
+    text, scanned pages -> page images (same pipeline as a task-context
+    PDF).
+
+    Returns (image_data_urls, image_paths, copy_pdf_name, audio_name) with
+    audio_name always None.
+    """
+    uploads = list(images or [])
+    if image and image.filename:
+        uploads.append(image)
+    image_data_urls, image_paths = await _read_image_uploads(uploads)
+    copy_pdf_name = None
+    if written_pdf and written_pdf.filename:
+        ext = _ext(written_pdf.filename)
+        if ext != "pdf":
+            raise HTTPException(422, "student work file must be a .pdf")
+        data = await written_pdf.read()
+        if len(data) > MAX_COPY_PDF_BYTES:
+            raise HTTPException(422, "student work PDF too large (max 25 MB)")
+        copy_pdf_name = f"pdf-{uuid.uuid4().hex}.pdf"
+        (config.UPLOAD_DIR / copy_pdf_name).write_bytes(data)
+    if not written_text.strip() and not image_data_urls and not copy_pdf_name:
+        raise HTTPException(422, "provide written text or page photo(s) or the PDF")
+    return image_data_urls, image_paths, copy_pdf_name, None
 
 
 async def _stage_submission_payloads(
@@ -54,43 +112,17 @@ async def _stage_submission_payloads(
         doc_text, doc_audio, doc_pdf, doc_photos, eval_notes,
         eval_notes_pdf, eval_notes_photos)
 
-    image_data_urls: list = []
-    image_paths: list = []
-    copy_pdf_name = None  # 2026-11-26: must exist on BOTH branches (oral never sets it, but is read below)
+    # Per-mode media: validate + persist the student's work. Oral keeps the
+    # audio; written collects page photos and/or the typed/scanned PDF.
+    # Only file I/O + validation happens here — heavy work (whisper /
+    # pymupdf) is deferred to the job worker.
     if kind == "oral":
-        if not audio or not audio.filename:
-            raise HTTPException(422, f"oral {analyze_kind} requires an audio upload")
-        ext = _ext(audio.filename)
-        if ext not in ALLOWED_AUDIO:
-            raise HTTPException(422, f"unsupported audio type '.{ext}'")
-        data = await audio.read()
-        if len(data) > MAX_AUDIO_BYTES:
-            raise HTTPException(422, "audio file too large")
-        audio_name = f"aud-{uuid.uuid4().hex}.{ext}"
-        (config.UPLOAD_DIR / audio_name).write_bytes(data)
+        image_data_urls, image_paths, copy_pdf_name, audio_name = \
+            await _stage_oral_media(audio, analyze_kind)
     else:
-        audio_name = None
-        copy_pdf_name = None
-        uploads = list(images or [])
-        if image and image.filename:
-            uploads.append(image)
-        image_data_urls, image_paths = await _read_image_uploads(uploads)
-        # 2026-11-25: the student's work may also be a single PDF (typed copy,
-        # scanned/printed copy exported as PDF). Staged here (name only) — the
-        # worker renders it: text layer -> written text, scanned pages ->
-        # page images (same pipeline as a task-context PDF).
-        copy_pdf_name = None
-        if written_pdf and written_pdf.filename:
-            ext = _ext(written_pdf.filename)
-            if ext != "pdf":
-                raise HTTPException(422, "student work file must be a .pdf")
-            data = await written_pdf.read()
-            if len(data) > MAX_COPY_PDF_BYTES:
-                raise HTTPException(422, "student work PDF too large (max 25 MB)")
-            copy_pdf_name = f"pdf-{uuid.uuid4().hex}.pdf"
-            (config.UPLOAD_DIR / copy_pdf_name).write_bytes(data)
-        if not written_text.strip() and not image_data_urls and not copy_pdf_name:
-            raise HTTPException(422, "provide written text or page photo(s) or the PDF")
+        image_data_urls, image_paths, copy_pdf_name, audio_name = \
+            await _stage_written_media(written_text, image, images,
+                                       written_pdf)
 
     student_name = db.get_student(student_id)["name"] if student_id else ""
     # (2026-10-14) media ownership: the uploaded files (audio / page
@@ -181,6 +213,148 @@ async def _enqueue_and_handle(kind: str, payload: dict,
     job = db.job_get(job_id)
     return _job_handle(job_id, job, analysis)
 
+def _sse_event(event: str, data_obj) -> str:
+    """Format one SSE frame."""
+    return f"event: {event}\ndata: {json.dumps(data_obj, ensure_ascii=False)}\n\n"
+
+
+def _meta_payload(job_row: dict, queue_pos) -> dict:
+    """The prelude `meta` event data: the job's real timeline + queue pos.
+
+    (1-based, oldest first) so a user watching a queued job knows it is
+    "n°X, waiting". DB is authoritative — the meta event pushed by run_job
+    at claim time only knows "running"; the UI's follow card uses these to
+    place the clock on the job's ACTUAL start instead of the click time."""
+    return {"job_id": job_row["id"], "kind": job_row["kind"],
+            "status": job_row["status"], "phase": None,
+            "created_at": job_row.get("created_at"),
+            "started_at": job_row.get("started_at"),
+            "finished_at": job_row.get("finished_at"),
+            "elapsed_s": job_row.get("elapsed_s"),
+            "submission_id": job_row.get("submission_id"),
+            "analysis_id": job_row.get("analysis_id"),
+            "queue_pos": queue_pos}
+
+
+class _JobEventCtx:
+    """Shared state for one SSE stream of a job's live progress.
+
+    Holds the job_id, the (possibly not-yet-existing) in-memory stream and
+    the last known job row, plus the queue-position lookup."""
+
+    def __init__(self, job_id: int):
+        self.job_id = job_id
+        self.stream = jobs.get_stream(job_id)
+        self.job_row = db.job_get(job_id)
+
+    @property
+    def status(self) -> str:
+        return self.job_row["status"]
+
+    def queue_pos(self):
+        """The job's live queue position, or None when not queued."""
+        return (db.job_queue_positions().get(self.job_id)
+                if self.job_row.get("status") == "queued" else None)
+
+
+async def _watch_for_claim(ctx: _JobEventCtx):
+    """Wait for the scheduler to claim a not-yet-streamed job, re-emitting
+    the prelude `meta` event as the queued position changes.
+
+    RACE: the UI opens this stream immediately after the POST returns, but
+    the scheduler claims the job (and creates the in-memory stream in
+    run_job) up to ~0.5 s later. A fresh subscriber must not get a dead-end
+    "job stream unavailable" error — wait for the claim instead. If the job
+    reaches a terminal state while waiting, fall through to the DB rebuild.
+
+    V5-C3 follow-up: a QUEUED job's stream only exists once run_job claims
+    it, so this wait can last minutes. Keep the SSE stream OPEN the whole
+    time and re-emit the prelude meta when the position changes — the
+    follow card and the run chip stay live. Claimed jobs reach
+    `stream is not None` on the first poll (unchanged behaviour); terminal
+    states exit the same way as the old loop did.
+    """
+    last_meta_sig = None
+    while True:
+        ctx.job_row = db.job_get(ctx.job_id)
+        if ctx.job_row is None:
+            raise HTTPException(404, "job not found")
+        if ctx.status in ("done", "error", "cancelled"):
+            break
+        ctx.stream = jobs.get_stream(ctx.job_id)
+        if ctx.stream is not None:
+            break
+        await asyncio.sleep(0.25)
+        ctx.job_row = db.job_get(ctx.job_id)
+        qpos_c = ctx.queue_pos()
+        sig = (ctx.status, qpos_c, ctx.job_row.get("started_at"),
+               ctx.job_row.get("finished_at"), ctx.job_row.get("elapsed_s"))
+        if sig != last_meta_sig:
+            last_meta_sig = sig
+            yield _sse_event("meta", _meta_payload(ctx.job_row, qpos_c))
+
+
+async def _pump_sse(ctx: _JobEventCtx):
+    """Watchers: the prelude `meta`, the claim wait (when the stream does
+    not exist yet), then the live stream until it closes (terminal events
+    included — they close the stream). If the claim wait ends in a terminal
+    state but no live stream was created, delegate to `_rebuild_from_db`."""
+    if ctx.stream is None and ctx.status not in ("done", "error", "cancelled"):
+        async for frame in _watch_for_claim(ctx):
+            yield frame
+    if ctx.stream is not None:
+        # The claim (started_at written) may have happened mid-wait —
+        # re-read so the prelude meta below carries real times.
+        ctx.job_row = db.job_get(ctx.job_id) or ctx.job_row
+        yield _sse_event("meta", _meta_payload(ctx.job_row, ctx.queue_pos()))
+        q = ctx.stream.subscribe()
+        try:
+            while True:
+                try:
+                    item = await asyncio.wait_for(q.get(), timeout=60)
+                except asyncio.TimeoutError:
+                    # heartbeat so the connection survives proxies
+                    yield _sse_event("ping", {})
+                    continue
+                if item is None:
+                    break
+                event, data = item
+                yield _sse_event(event, data)
+        finally:
+            ctx.stream.unsubscribe(q)
+    else:
+        # Terminal state reached during the claim wait (or the stream was
+        # never created) — no live stream to pump. Rebuild the terminal
+        # state from the DB instead.
+        async for frame in _rebuild_from_db(ctx):
+            yield frame
+
+
+async def _rebuild_from_db(ctx: _JobEventCtx):
+    """Watcher: terminal state when there is no live stream.
+
+    job_row carries the FRESH status (may have been refreshed by the claim
+    wait above). The meta event, an optional `result` for a completed
+    analysis, and the terminal event (done|error|cancelled) are replayed;
+    a missing stream on a live job yields a terminal `error` instead."""
+    yield _sse_event("meta", _meta_payload(ctx.job_row, ctx.queue_pos()))
+    if ctx.status == "done" and ctx.job_row.get("analysis_id"):
+        a = db.get_analysis(ctx.job_row["analysis_id"])
+        if a:
+            try:
+                matrix = json.loads(a["matrix_json"]) if a.get("matrix_json") else None
+            except Exception:
+                matrix = None
+            yield _sse_event("result", jobs._report_payload(ctx.job_row["analysis_id"],
+                    parsed=bool(matrix), raw=a.get("raw_markdown") or ""))
+    if ctx.status in ("done", "error", "cancelled"):
+        yield _sse_event(ctx.status, {"job_id": ctx.job_id,
+                                      "error": ctx.job_row.get("error"),
+                                      "elapsed_s": ctx.job_row.get("elapsed_s")})
+    else:  # queued / running but its stream was GC'd (shouldn't happen)
+        yield _sse_event("error", {"error": "job stream unavailable"})
+
+
 async def _job_events(job_id: int):
     """SSE stream of a job's live progress: meta → phase* → token* →
     result → done | cancelled | error.
@@ -188,133 +362,26 @@ async def _job_events(job_id: int):
     Late subscribers get the full log replayed; when the in-memory log has
     been GC'd (finished > 15 min ago), the terminal state is rebuilt from
     the DB. Terminal events close the stream."""
-    j = db.job_get(job_id)
-    if not j:
+    ctx = _JobEventCtx(job_id)
+    if ctx.job_row is None:
         raise HTTPException(404, "job not found")
 
-    def ev(event, data_obj):
-        return f"event: {event}\ndata: {json.dumps(data_obj, ensure_ascii=False)}\n\n"
-
     async def gen():
-        # NOTE: must not REASSIGN `j` inside this generator — Python would
-        # then treat `j` as a local and the first read would raise
-        # UnboundLocalError (killing the stream before the first byte).
-        job_row = j
-        stream = jobs.get_stream(job_id)
-        if stream is None and job_row["status"] not in ("done", "error", "cancelled"):
-            # RACE: the UI opens this stream immediately after the POST
-            # returns, but the scheduler claims the job (and creates the
-            # in-memory stream in run_job) up to ~0.5 s later. A fresh
-            # subscriber must not get a dead-end "job stream unavailable"
-            # error — wait for the claim instead. If the job reaches a
-            # terminal state while waiting, fall through to the DB
-            # rebuild below (the 15-minute in-memory log replay also
-            # covers it).
-            # V5-C3 follow-up: a QUEUED job's stream only exists once
-            # run_job claims it, so this wait can last minutes. Keep the
-            # SSE stream OPEN the whole time and re-emit the prelude meta
-            # (fresh status / queue_pos / times) when the position
-            # changes — the follow card and the run chip stay live.
-            # Claimed jobs reach `stream is not None` on the first poll
-            # (unchanged behaviour); terminal states exit the same way
-            # as the old loop did.
-            last_meta_sig = None
-            while True:
-                j2 = db.job_get(job_id)
-                if j2 is None:
-                    raise HTTPException(404, "job not found")
-                if j2["status"] in ("done", "error", "cancelled"):
-                    job_row = j2
-                    break
-                stream = jobs.get_stream(job_id)
-                if stream is not None:
-                    break
-                await asyncio.sleep(0.25)
-                j2 = db.job_get(job_id)
-                qpos_c = (db.job_queue_positions().get(job_id)
-                          if j2.get("status") == "queued" else None)
-                sig = (j2["status"], qpos_c, j2.get("started_at"),
-                       j2.get("finished_at"), j2.get("elapsed_s"))
-                if sig != last_meta_sig:
-                    last_meta_sig = sig
-                    yield ev("meta", {"job_id": job_id, "kind": j2["kind"],
-                                      "status": j2["status"], "phase": None,
-                                      "created_at": j2.get("created_at"),
-                                      "started_at": j2.get("started_at"),
-                                      "finished_at": j2.get("finished_at"),
-                                      "elapsed_s": j2.get("elapsed_s"),
-                                      "submission_id": j2.get("submission_id"),
-                                      "analysis_id": j2.get("analysis_id"),
-                                      "queue_pos": qpos_c})
-        if stream is not None:
-            # The claim (started_at written) may have happened mid-wait —
-            # re-read so the prelude meta below carries real times.
-            job_row = db.job_get(job_id) or job_row
-        # Real wall-clock times (DB is authoritative — the meta event
-        # pushed by run_job at claim time only knows "running"): the UI's
-        # follow card uses these to place the clock on the job's ACTUAL
-        # start instead of the click time.
-        created = job_row.get("created_at")
-        started = job_row.get("started_at")
-        finished = job_row.get("finished_at")
-        elapsed = job_row.get("elapsed_s")
-        # V5-C3: the job's position in the live queue (1-based, oldest first)
-        # so a user watching a queued job knows it is "n°X, waiting".
-        qpos = (db.job_queue_positions().get(job_id)
-                if job_row.get("status") == "queued" else None)
-        if stream is not None:
-            # DB prelude: the job's real timeline (created/started/
-            # finished/elapsed). Replayed AFTER the in-memory log, so it
-            # also covers a job that already reached a terminal state.
-            yield ev("meta", {"job_id": job_id, "kind": job_row["kind"],
-                              "status": job_row["status"], "phase": None,
-                              "created_at": created, "started_at": started,
-                              "finished_at": finished,
-                              "elapsed_s": elapsed,
-                              "submission_id": job_row.get("submission_id"),
-                              "analysis_id": job_row.get("analysis_id"),
-                              "queue_pos": qpos})
-            q = stream.subscribe()
-            try:
-                while True:
-                    try:
-                        item = await asyncio.wait_for(q.get(), timeout=60)
-                    except asyncio.TimeoutError:
-                        # heartbeat so the connection survives proxies
-                        yield ev("ping", {})
-                        continue
-                    if item is None:
-                        break
-                    event, data = item
-                    yield ev(event, data)
-            finally:
-                stream.unsubscribe(q)
+        # NOTE: do not REASSIGN a name here that is also read from the
+        # closure — Python would then treat it as a local and the first
+        # read would raise UnboundLocalError, killing the stream before
+        # the first byte. All state lives on the ctx object instead.
+        # Two regimes:
+        #   • live stream (or job still not-terminal → may claim soon):
+        #     pump SSE (includes the pre-claim wait for queued jobs)
+        #   • terminal + no live stream (stream GC'd > 15 min ago):
+        #     rebuild the terminal state from the DB
+        if ctx.stream is None and ctx.status in ("done", "error", "cancelled"):
+            async for frame in _rebuild_from_db(ctx):
+                yield frame
         else:
-            # no live stream: rebuild from the DB. job_row carries the
-            # FRESH status (may have been refreshed by the wait loop above).
-            yield ev("meta", {"job_id": job_id, "kind": job_row["kind"],
-                              "status": job_row["status"], "phase": None,
-                              "created_at": created, "started_at": started,
-                              "finished_at": finished,
-                              "elapsed_s": elapsed,
-                              "submission_id": job_row.get("submission_id"),
-                              "analysis_id": job_row.get("analysis_id"),
-                              "queue_pos": qpos})
-            if job_row["status"] == "done" and job_row.get("analysis_id"):
-                a = db.get_analysis(job_row["analysis_id"])
-                if a:
-                    try:
-                        matrix = json.loads(a["matrix_json"]) if a.get("matrix_json") else None
-                    except Exception:
-                        matrix = None
-                    yield ev("result", jobs._report_payload(job_row["analysis_id"],
-                            parsed=bool(matrix), raw=a.get("raw_markdown") or ""))
-            if job_row["status"] in ("done", "error", "cancelled"):
-                yield ev(job_row["status"], {"job_id": job_id,
-                                       "error": job_row.get("error"),
-                                       "elapsed_s": elapsed})
-            else:  # queued / running but its stream was GC'd (shouldn't happen)
-                yield ev("error", {"error": "job stream unavailable"})
+            async for frame in _pump_sse(ctx):
+                yield frame
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache",
