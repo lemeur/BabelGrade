@@ -8,3 +8,6 @@ select = ["E4", "E7", "E9", "F"]
 [lint.per-file-ignores]
 "tests/*" = ["E401", "E402", "E701", "E702"]
 "scripts/*" = ["E401", "E402", "E701", "E702"]
+# The entity re-exports in the db package __init__ MUST come after the
+# connector definitions (DB_PATH/_LOCK/_conn/...), so E402 is expected there.
+"app/db/__init__.py" = ["E402"]
