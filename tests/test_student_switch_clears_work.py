@@ -121,13 +121,13 @@ def main():
 
         # --- task-level context must be PRESERVED on student switch ---
         # (card-1 textareas are mode-field-engine hidden panels → set via JS)
-        pg.evaluate("""()=>{ document.getElementById('instruction').value='KEEP_THIS_INSTRUCTION';
-          document.getElementById('doc-text').value='KEEP_THIS_DOC'; }""")
+        pg.evaluate("""()=>{ document.getElementById('asg-instruction').value='KEEP_THIS_INSTRUCTION';
+          document.getElementById('asg-doc').value='KEEP_THIS_DOC'; }""")
         set_student(pg, A)  # switch back and forth
         check("instruction preserved on switch",
-              pg.evaluate("document.getElementById('instruction').value") == "KEEP_THIS_INSTRUCTION")
+              pg.evaluate("document.getElementById('asg-instruction').value") == "KEEP_THIS_INSTRUCTION")
         check("doc text preserved on switch",
-              pg.evaluate("document.getElementById('doc-text').value") == "KEEP_THIS_DOC")
+              pg.evaluate("document.getElementById('asg-doc').value") == "KEEP_THIS_DOC")
         check("rubric preserved on switch",
               pg.evaluate("document.getElementById('rubric').value") != "")
 
