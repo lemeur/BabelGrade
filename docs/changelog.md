@@ -8,6 +8,35 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-04 — P2.8 (Génération 2) audit front : slice 5, extraire `ui-history.js` de `app.js`
+
+**Tâche 9 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
+suite de l'extraction des vrais modules du front vanilla.
+
+- **`static/ui-history.js`** (316 L) : vue Historique des évaluations — liste
+  + filtres + détail (ouvert/fermé en lock-step avec le top de la pile de nav,
+  réconciliation back/forward via `navReconcileHistoryDetail`). Extraction
+  **byte-exacte** des lignes 3631–3946 de l'`app.js` post-slice-4. État
+  partagé (déclaré dans `app.js`, lu ici à runtime) : `HIST_SEL`,
+  `_histDebounce`, `_histPending*` — aucune lecture au chargement. Chargé
+  **entre** `ui-roster.js` et `app.js`.
+- **`static/app.js`** (6183 → 5867 L) : perd le block history. La JS MAP de
+  tête marque la section « HISTORIQUE (→ static/ui-history.js, gen 2) ».
+- **Aucun changement de comportement** : brique servie identique à l'octet
+  près.
+
+Ordre de chargement : `grid-i18n.js` → `ui-utils.js` → `ui-i18n.js` →
+`ui-radial.js` → `ui-nav.js` → `ui-roster.js` → `ui-history.js` → `app.js`.
+
+Filet : `test_p0_state_i18n_js` (i18n 570/2280 + node ×8) + 14/15 Playwright
+live vertes ; le seul FAIL est le flake P8 documenté (« Nouveau sujet »,
+~1-3×/6 runs, pré-existant depuis la baseline, non lié à cette slice — P8
+passe 62/62 au re-run) : a11y_foundations + a11y_structure,
+ux_desktop_ergonomics 25/25, ux_mobile_portrait 17/17, eval_mode_header
+18/18, smoke_assignments 30/30, p4/p5_filters 29/29, p7_eval_exit 18/18,
+p0_required_fields 16/16, p1_wizard 24/24, p1_dedup 17/17, p1_tooltips
+25/25, p1_devdocs 21/21.
+
 ## 2026-12-04 — P2.8 (Génération 2) audit front : slice 4, extraire `ui-roster.js` de `app.js`
 
 **Tâche 9 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
