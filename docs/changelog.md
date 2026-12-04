@@ -8,6 +8,42 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-04 — P2.8 (Génération 2) audit front : slice 2, extraire `ui-radial.js` de `app.js`
+
+**Tâche 9 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
+suite de l'extraction des vrais modules du front vanilla. Chaque module = une
+slice = un commit = la régression Playwright complète relancée.
+
+- **`static/ui-radial.js`** (411 L) : le moteur du menu radial home (v3,
+  2026-10-27) — concentric SVG crowns, OPEN BY DEFAULT sur `#home`,
+  curseur linéaire (wheel/flèches), Enter exécute, Esc ferme. Extraction
+  **byte-exacte** des lignes 261–671 de l'`app.js` post-slice-1 (bannière
+  « home radial menu » → fin du `$('#home-reopen').addEventListener`). État
+  local auto-contenu : `RADIAL_MENU`, `RNS`/`RDEG`/`RMAXL`/`RGAP`, `RST`,
+  `rResizeT`. Chargé **entre** `ui-i18n.js` et `app.js`.
+- **`static/app.js`** (7094 → 6683 L) : perd le block radial. La JS MAP de
+  tête marque la section « MENU RADIAL (moteur home → static/ui-radial.js,
+  gen 2) ».
+- **Aucun changement de comportement** : la brique servie reste identique à
+  l'octet près. Service sans modification.
+
+Ordre de chargement final : `grid-i18n.js` → `ui-utils.js` → `ui-i18n.js` →
+`ui-radial.js` → `app.js`. Le module radial n'appelle **jamais** l'état
+partagé top-level d'`app.js` au chargement (ses fonctions `navGo()`/
+`openMenu()`/`rRender()` sont des appels runtime, hoistés par le global
+scope partagé) ; `applyI18n()` (ui-i18n.js) appelle `radialRefreshI18n()`
+dans un callback différé, pas au chargement. Vérifié : `node --check` OK sur
+les 4 modules + le i18n test auto-détection couvre désormais **5** scripts
+frontend sans re-édition.
+
+Filet : `test_p0_state_i18n_js` (i18n 570/2280 + node ×5) + 15 Playwright live
+tout vert (P8 62/62 — le check « Nouveau sujet » est un flake documenté
+~1-3×/6 runs, pré-existant, non lié à cette slice) : p8_home 62/62,
+a11y_foundations + a11y_structure, ux_desktop_ergonomics 25/25,
+ux_mobile_portrait 17/17, eval_mode_header 18/18, smoke_assignments 30/30,
+p4/p5_filters 29/29, p7_eval_exit 18/18, p0_required_fields 16/16,
+p1_wizard 24/24, p1_dedup 17/17, p1_tooltips 25/25, p1_devdocs 21/21.
+
 ## 2026-12-04 — P2.8 (Génération 2) audit front : slice 1, extraire `ui-i18n.js` + `ui-utils.js` de `app.js`
 
 **Tâche 9 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
