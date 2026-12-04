@@ -344,7 +344,13 @@ function renderLangMenu(){
       <span class="flag">${LANG_FLAG[l]}</span>${t('lang.'+l)}${l===LANG?'<span class="tick">✓</span>':''}
     </button>`).join('');
 }
-function applyI18n(){
+/* Generic pass: the document lang attr + the 5 [data-i18n-*] attribute
+   sweeps (text / required-asterisk suffix / placeholder / aria-label /
+   title). The inherited-level line (a dynamic, non-[data-i18n] target)
+   is re-pointed in the same pass, in its original position. This is the
+   "applicateur générique" of the i18n engine — everything below it is a
+   named special case. (P2.8 monstre 3) */
+function i18nGeneric(){
   document.documentElement.lang=LANG;
   $$('[data-i18n]').forEach(el=>{el.textContent=t(el.dataset.i18n);});
   /* 2026-11-25 v2: the inherited-level line is dynamic (NOT a data-i18n
@@ -358,6 +364,12 @@ function applyI18n(){
   $$('[data-i18n-ph]').forEach(el=>{el.placeholder=t(el.dataset.i18nPh);});
   $$('[data-i18n-aria]').forEach(el=>{el.setAttribute('aria-label',t(el.dataset.i18nAria));});
   $$('[data-i18n-title]').forEach(el=>{el.setAttribute('title',t(el.dataset.i18nTitle));});
+}
+
+/* Dynamic option labels + chrome that can't be static [data-i18n]: the
+   6 empty <select> option labels, the rubric written/oral mode labels,
+   and the language flag + toggle title. (P2.8 monstre 3) */
+function i18nSelectsAndChrome(){
   // dynamic option labels that can't be static
   const asgnSel=$('#assignment');if(asgnSel&&asgnSel.options[0])asgnSel.options[0].textContent=t('an.newSubject');
   const stuSel=$('#student');if(stuSel&&stuSel.options[0])stuSel.options[0].textContent=t('an.none');
@@ -371,6 +383,13 @@ function applyI18n(){
   const rM=$('#r-mode');if(rM)[...rM.options].forEach(o=>{o.textContent=o.value==='written'?t('mode.written'):o.value==='oral'?t('mode.oral'):o.textContent;});
   $('#lang-flag').textContent=LANG_FLAG[LANG];
   $('#lang-tgl').title=t('lang.label');
+}
+
+/* In-place re-point of labels baked at fetch time (the lists are NOT
+   re-rendered on a language switch): history ✕ delete buttons, the
+   kind + rubric columns (desktop table + mobile hcard), and the
+   students/ststats row icon tooltips. (P2.8 monstre 3) */
+function i18nListRepoint(){
   /* point 13: history ✕ delete buttons carry a baked title= — re-point them
      in place (the table itself is not re-rendered on a language switch). */
   $$('button[data-delsub]').forEach(b=>b.title=t('hist.delBtn'));
@@ -409,6 +428,14 @@ function applyI18n(){
   });
   /* student-stats row button: re-point the tooltip in place */
   $$('button[data-ststats]').forEach(b=>b.title=t('st.statsTitle'));
+}
+
+/* Re-render the open dynamic views in the new language (language menus,
+   background-analysis + filter chips, the open list/detail views, the
+   open report + eval overlay, upload statuses, mode-field labels, the
+   home radial crowns, the task-editor file boxes, and the eval overlay
+   chrome). (P2.8 monstre 3) */
+function i18nReRenderDynamic(){
   renderLangMenu();
   runChipSet();   /* point 9: re-paint the background-analysis chip in the new language */
   _fchipsPaint('asg');_fchipsPaint('hist');   /* 2026-11-29: filter chips bake translated labels */
@@ -453,6 +480,14 @@ function applyI18n(){
     }catch(e){}
   }
 }
+
+function applyI18n(){
+  i18nGeneric();
+  i18nSelectsAndChrome();
+  i18nListRepoint();
+  i18nReRenderDynamic();
+}
+
 /* re-render all dynamic upload statuses in the current language */
 /* point 12: one compact green "✓ name" pill per attached file (the pill's ×
    removes it) instead of the old bold name + black Remove button line.

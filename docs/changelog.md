@@ -8,6 +8,69 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-04 — P2.8 (Génération 2) audit front : tâche 10, découper `applyI18n` en applicateur générique + cas particuliers (monstre 3/3)
+
+**Tâche 10 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
+dernier des 3 « monstres » : `applyI18n` (109 L dans `ui-i18n.js`), le passe
+qui re-traduit toute l'UI au changement de langue. Découpé en **l'applicateur
+générique + les cas particuliers nommés** + un composeur. DOM produit
+**identique à l'octet près** (vérifié par `tests/test_i18n_split_equivalence.py`
+: l'ancien `applyI18n` (pré-découpage, capturé sur disque) est branché en place
+du global et comparé au nouveau, page par page, sur le DOM complet
+(`document.documentElement.lang` + `body.innerHTML`) en **fr / en / de** —
+**6/6 checks PASS**, zéro JS err. Contrairement aux monstres 1 & 2 (rendu →
+chaîne), `applyI18n` modifie le DOM, donc la comparaison porte sur le DOM, pas
+sur une string de retour).
+
+Contrairement à `renderReport`/`evRender` (chaque carte était autonome),
+`applyI18n` est un **monolithe séquentiel** : d'abord l'attr `lang` + les 5
+passes génériques `[data-i18n-*]`, puis une longue liste de cas particuliers
+qui re-pointent in-place ou re-rendent les zones dynamiques. Le découpage
+suit exactement cette structure, en **préservant l'ordre d'exécution strict**
+(chaque groupe est contigu et autonome — aucune variable locale ne traverse
+une frontière). Les 4 appels dans le composeur reproduisent l'ordre original
+mot pour mot.
+
+- **`static/ui-i18n.js`** : 4 nouvelles fonctions + le composeur (entre
+  `renderLangMenu` et `refreshUploadStatuses`) :
+  - `i18nGeneric()` — **l'applicateur générique** : l'attr `lang` du document
+    + les 5 passes d'attributs (`[data-i18n]` texte / `-suffix` astérique
+    requis / `-ph` placeholder / `-aria` aria-label / `-title` title) **+ la
+    ligne héritée** (cible dynamique, non-`[data-i18n]`, re-pointée in-place à
+    sa position originale, entre la passe texte et la passe suffixe).
+  - `i18nSelectsAndChrome()` — les labels d'options dynamiques qui ne peuvent
+    pas être statiques (6 `<select>` vides + mode written/oral de la grille +
+    drapeau de langue + titre du toggle).
+  - `i18nListRepoint()` — le re-pointage **in-place** des labels cuits au fetch
+    (les listes ne sont PAS re-rendues au changement de langue) : boutons ✕
+    historique, colonnes kind + grille (table desktop + hcard mobile), tooltips
+    des icônes étudiants/stats.
+  - `i18nReRenderDynamic()` — le re-rendu des vues dynamiques **ouvertes** :
+    menus de langue, chip d'analyse en cours + chips de filtres, les vues
+    listes/détails ouvertes, le rapport + l'overlay éval ouverts, statuts de
+    chargement, labels mode-field, couronnes radiales home, boîtes de fichiers
+    de l'éditeur de tâche, et le chrome de l'overlay éval.
+  - `applyI18n()` — **composeur** : `i18nGeneric(); i18nSelectsAndChrome();
+    i18nListRepoint(); i18nReRenderDynamic();` (table des matières — 4 lignes).
+- **Aucun changement de comportement** : l'ordre d'exécution de chaque
+  statement est strictement conservé (les groupes sont contigus) ; le DOM final
+  est byte-identique sur les 3 langues.
+
+**Méthode** : découpage **line-by-line verbatim** (les lignes sont recopiées
+mot pour mot, seul le code est ré-emboîté) + **preuve de byte-équivalence
+old-vs-new** sur le DOM (`tests/test_i18n_split_equivalence.py`, harness local :
+l'ancien `applyI18n` est branché en place du global via `setLang()` et le DOM
+complet comparé page par page sur fr/en/de). Il ne fait pas partie du filet CI,
+qui reste : `node --check` + i18n 4×4 + les suites hermétiques + Playwright
+live.
+
+**Bilan de la tâche 10** (les 3 monstres, 3 commits) :
+| monstre | avant | après | preuve |
+|---|---|---|---|
+| 1 `renderReport` | 243 L, 1 fonc | 9 renderers + composeur | 10/10 fixtures byte-identiques |
+| 2 `evRender` | 197 L, 1 fonc | 5 renderers + composeur | 9/9 scénarios×3 modes byte-identiques |
+| 3 `applyI18n` | 109 L, 1 fonc | 4 groupes + composeur (4 L) | 6/6 langues byte-identiques (DOM) |
+
 ## 2026-12-04 — P2.8 (Génération 2) audit front : tâche 10, découper `evRender` en centre + cartes latérales (monstre 2/3)
 
 **Tâche 10 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
