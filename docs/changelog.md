@@ -8,6 +8,33 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-04 — P3.11 : le P0.1 éternel — check « clé i18n vivante » + purge de 14 clés mortes
+
+Le check 4×4 (`tests/test_p0_state_i18n_js.py`, P0.1) prouve que chaque clé
+i18n est définie **4×** (EN/FR/ES/DE), mais pas qu'elle est **encore utilisée**.
+Une clé orpheline laissée par la suppression d'un élément UI restait « équilibrée »
+indéfiniment — le check « vivante » manquait. C'est le vrai « état de l'art » anti
+rouille de la couche i18n.
+
+`test_p0_state_i18n_js.py` scanne désormais **tout** le frontend (les 10 scripts
+`static/*.js` + `index.html`, le slice `I18N{` du module pack retiré pour que les
+4 définitions elles-mêmes ne comptent pas) et **échoue** sur toute clé référencée
+**nulle part ailleurs**. Les clés atteintes uniquement par **construction au
+runtime** sont exemptées (repérées, pas mortes) :
+- `lang.<code>` — via `t('lang.'+l)` (menu de langue),
+- `st.code<X>` — via `t('st.code'+c)` (code de type d'évaluation),
+- `st.<suffix>` — via `t('st.'+data-stttl/stlbl)` (suffixes lus dans les attributs
+  HTML `data-stttl`/`data-stlbl`).
+
+Lancement a révélé **14 clés vraiment mortes** (restes du moteur de mode-field qui
+a remplacé les anciens statuts inline) : `st.export`, `st.import`,
+`st.audioPriority`, `st.filesN`, `st.noPhoto`, `st.noAudio`, `st.noDocAudio`,
+`st.noDocPdf`, `st.noInstrPdf`, `st.noEvalPdf`, `st.noLabelPhotos`,
+`st.removePhoto`, `st.removePage`, `st.removePdf`, `st.removeDocAudio`. Purge des
+4 packs : **570 → 556 clés distinctes**, toujours 4×4, 0 morte, `node --check`
+propre sur les 10 scripts. Le P0.1 est désormais éternel : toute future clé
+orpheline échouera la CI au commit, pas 6 mois plus tard dans un audit.
+
 ## 2026-12-04 — P2.8 (Génération 2) audit front : tâche 10, découper `applyI18n` en applicateur générique + cas particuliers (monstre 3/3)
 
 **Tâche 10 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
