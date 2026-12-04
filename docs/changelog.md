@@ -8,6 +8,35 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-04 — P2.8 (Génération 2) audit front : slice 6, extraire `ui-evaluator.js` de `app.js`
+
+**Tâche 9 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
+suite de l'extraction des vrais modules du front vanilla.
+
+- **`static/ui-evaluator.js`** (542 L) : Mode Évaluation (criterion-by-
+  criterion level picker, 2026-10-02) — overlay `#eval`, level cards par
+  critère, nav touch/clavier, gap display, AI opinion banner, report print
+  context. Extraction **byte-exacte** des lignes 3836–4377 de l'`app.js`
+  post-slice-5 (bannière « Mode Évaluation » → fin du listener
+  `orientationchange`). État local : `EVAL`, `_evWasMode`, `evTx`. Chargé
+  **entre** `ui-history.js` et `app.js`.
+- **`static/app.js`** (5867 → 5325 L) : perd le block evaluator. La JS MAP
+  de tête marque la section « MODE ÉVALUATION (#eval → static/ui-evaluator.js,
+  gen 2) ».
+- **Aucun changement de comportement** : brique servie identique à l'octet
+  près.
+
+Ordre de chargement : `grid-i18n.js` → `ui-utils.js` → `ui-i18n.js` →
+`ui-radial.js` → `ui-nav.js` → `ui-roster.js` → `ui-history.js` →
+`ui-evaluator.js` → `app.js`.
+
+Filet : `test_p0_state_i18n_js` (i18n 570/2280 + node ×9) + 15 Playwright live
+tout vert, P8 62/62 clean dans le même run : p8_home 62/62,
+a11y_foundations + a11y_structure, ux_desktop_ergonomics 25/25,
+ux_mobile_portrait 17/17, eval_mode_header 18/18, smoke_assignments 30/30,
+p4/p5_filters 29/29, p7_eval_exit 18/18, p0_required_fields 16/16,
+p1_wizard 24/24, p1_dedup 17/17, p1_tooltips 25/25, p1_devdocs 21/21.
+
 ## 2026-12-04 — P2.8 (Génération 2) audit front : slice 5, extraire `ui-history.js` de `app.js`
 
 **Tâche 9 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
