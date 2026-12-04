@@ -58,6 +58,42 @@ if bad:
     sys.exit(1)
 print("i18n 4x4 balanced, 0 mismatch")
 
+# --- i18n liveness (2026-12-04, P3.11): a key defined in the 4 packs but
+#     referenced NOWHERE else is dead (left behind when a UI element was
+#     removed). Fail on it — this is what keeps P0.1 "forever".
+#     "Elsewhere" = every frontend script + index.html, with the pack-module's
+#     I18N{ slice stripped so the 4 definitions themselves don't count. A key
+#     is LIVE if referenced literally (t('k') / data-i18n="k" / data-i18n-ph=
+#     / …) OR reachable through a runtime-built key:
+#       lang.<code>   via  t('lang.'+l)
+#       st.code<X>    via  t('st.code'+c)
+#       st.<suffix>   via  t('st.'+data-stttl) / t('st.'+data-stlbl)
+html_txt = (static / 'index.html').read_text(encoding='utf-8')
+outside_parts = []
+for name in scripts:
+    s = (static / name).read_text(encoding='utf-8')
+    if name == i18n_mod:
+        s = s[:i18n_start] + s[i18n_end:]
+    outside_parts.append(s)
+outside = '\n'.join(outside_parts) + '\n' + html_txt
+# suffix values the HTML data-stttl / data-stlbl attributes feed to t('st.'+)
+dyn_suffixes = set(re.findall(r'data-st(?:ttl|lbl)=["\']([^"\']+)["\']', html_txt))
+def _live(key):
+    if re.search(re.escape(key) + r'(?![A-Za-z0-9_])', outside):
+        return True
+    if key.startswith('lang.') or key.startswith('st.code'):
+        return True
+    if key.startswith('st.') and key[3:] in dyn_suffixes:
+        return True
+    return False
+dead = sorted(k for k in set(keys) if not _live(k))
+if dead:
+    print("DEAD i18n keys (defined 4× but referenced NOWHERE — remove them):")
+    for k in dead:
+        print("   ", k)
+    sys.exit(1)
+print(f"i18n liveness: {len(set(keys))} keys all referenced (0 dead)")
+
 # --- node --check on every frontend script
 for name in scripts:
     r = subprocess.run(['node', '--check', str(static / name)],
