@@ -8,6 +8,54 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-04 — P2.8 (Génération 2) audit front : slice 7, extraire `ui-annoter.js` de `app.js` (fin de la tâche 9)
+
+**Tâche 9 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
+**dernière slice** de l'extraction des vrais modules du front vanilla.
+
+- **`static/ui-annoter.js`** (1181 L) : Annoter (2026-10-08) — overlay de
+  pré-annotation enseignant. Écrit = vignettes photo + lignes OCR
+  intercalées (clic / glisser-déposer une plage → sticker + niveau estimé +
+  note). Oral = lecteur audio synchronisé + transcript éditable. Le wiring
+  de listeners est en délégation document-level enregistrée une fois, donc
+  survit à la re-sérialisation innerHTML du flux Historique (même pattern
+  que la carte attestation / l'overlay eval). État local : `ANNOT`,
+  `ANNOT_STICKERS`, `AE`, `_anPageImgs`. Chargé **entre** `ui-evaluator.js`
+  et `app.js`.
+- **Le boot IIFE reste dans `app.js`** (non extrait). Il appelle
+  `applyI18n()` / `wireAuth()` / `authBoot()` / `anInitPanel()` et doit
+  charger **en dernier** — tous les modules étant définis. C'est la raison
+  pour laquelle `app.js` existe encore après 7 slices : il porte l'état
+  partagé top-level (`KIND`, `RUBRICS`, `ASSIGNMENTS`, `TDB`, `HIST_SEL`,
+  `asgnEditId`, `current*`), les sections non ciblées par la tâche 9
+  (auth, loaders, students, sujets, stats, jobs, print, toast, report,
+  run-analysis, lightbox, wizard, mode-field, data menu, health, rubrics
+  list/editor), et le boot IIFE.
+- **`static/app.js`** (5325 → **4144 L**) : perd le block Annoter. La JS MAP
+  de tête marque la section « ANNOTER (→ static/ui-annoter.js, gen 2) · BOOT
+  (reste dans app.js) ».
+- **Aucun changement de comportement** : brique servie identique à l'octet
+  près.
+
+Ordre de chargement final (tâche 9 complète) :
+`grid-i18n.js` → `ui-utils.js` → `ui-i18n.js` → `ui-radial.js` →
+`ui-nav.js` → `ui-roster.js` → `ui-history.js` → `ui-evaluator.js` →
+`ui-annoter.js` → `app.js`.
+
+**Bilan de la tâche 9** (7 slices, 7 commits) : le scope global passe de
+**287 fonctions dans `app.js`** à **~30 par fichier** (les 7 modules `ui-*.js`
++ le core restant). Chaque module est lisible d'un coup d'œil. Le pattern
+est le même que `grid-i18n.js` : pas de build, juste des `<script>` chargés
+dans l'ordre dans `index.html`. Les 9 scripts frontend (`ui-utils`,
+`ui-i18n`, `ui-radial`, `ui-nav`, `ui-roster`, `ui-history`, `ui-evaluator`,
+`ui-annoter`, + `app.js`) sont tous couverts par le i18n test auto-
+détection (`test_p0_state_i18n_js`).
+
+Filet : `test_p0_state_i18n_js` (i18n 570/2280 + node ×10) + 14/15 Playwright
+live vertes ; le seul FAIL est le flake P8 documenté (« Nouveau sujet »,
+~1-3×/6 runs, pré-existant depuis la baseline, non lié à cette slice — P8
+passe 62/62 au re-run). Bonus annoter : `test_word_selection` 12/12.
+
 ## 2026-12-04 — P2.8 (Génération 2) audit front : slice 6, extraire `ui-evaluator.js` de `app.js`
 
 **Tâche 9 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
