@@ -9,7 +9,7 @@ evaluator form.
   toast (band forced visible to reach the guard, since it's hidden when a step
   is unfilled)
 - no JS errors; i18n keys balanced (every key 4x in the I18N slice)"""
-import os, re
+import os, re, sys
 from pathlib import Path
 import _testpw as TESTPW
 from playwright.sync_api import sync_playwright
@@ -161,4 +161,4 @@ for key in ["an.missingWorkWritten", "an.missingAudio", "wz.prev"]:
     check(f"i18n key '{key}' defined 4x (in I18N slice)", n == 4, n)
 
 print(f"\n=== {len(PASS)} PASS / {len(FAIL)} FAIL ===")
-if FAIL: print("FAILED:", FAIL)
+if FAIL: print("FAILED:", FAIL); sys.exit(1)

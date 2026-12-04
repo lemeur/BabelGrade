@@ -3,6 +3,7 @@
 Desktop: #lvl-plain-carousel overflows -> inset shadow present; scroll to end -> gone.
 Mobile 390: same on the evaluator plain carousel; new-assignment carousel too."""
 import os
+import sys
 import _testpw as TESTPW
 from playwright.sync_api import sync_playwright
 BASE = "http://127.0.0.1:8090"
@@ -88,4 +89,4 @@ with sync_playwright() as pw:
     b.close()
 
 print(f"\n=== {len(PASS)} PASS / {len(FAIL)} FAIL ===")
-if FAIL: print("FAILED:", FAIL)
+if FAIL: print("FAILED:", FAIL); sys.exit(1)

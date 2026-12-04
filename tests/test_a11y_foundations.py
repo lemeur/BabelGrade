@@ -1,4 +1,5 @@
 """Wave 1 live verification — focus trap, lang, labels, contrast, pill B2 fix, reduced-motion."""
+import sys
 import _testpw as TESTPW
 from playwright.sync_api import sync_playwright
 BASE = "http://127.0.0.1:8090"
@@ -166,3 +167,4 @@ print("\n===== WAVE1 VERIFICATION =====")
 print(f"PASS {len(PASS)}  FAIL {len(FAIL)}")
 if FAIL:
     print("FAILURES:", FAIL)
+    sys.exit(1)

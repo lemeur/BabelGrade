@@ -121,8 +121,12 @@ with sync_playwright() as pw:
       };
     }""")
     check("desktop: res subject row has badges", st and st["nRows"] >= 2 and len(st["resLabels"]) == 2, st)
+    # 2026-12-04 P3.12: res badges carry an icon+text prefix ("✏️ Consigne",
+    # "📋 Consignes d'évaluation") — the D5 check asserts that; so match by
+    # SUBSTRING, not exact list membership (stale since the icon was added).
     check("desktop: FR labels localized (Consigne + Consignes d’évaluation)",
-          st and "Consigne" in st["resLabels"] and any(lb.startswith("Consignes d’évaluation") for lb in st["resLabels"]), st["resLabels"])
+          st and any("Consigne" in lb for lb in st["resLabels"])
+          and any("Consignes d’évaluation" in lb for lb in st["resLabels"]), st["resLabels"])
     check("desktop: no raw EN abbreviations", st and len(st["rawEnTexts"]) == 0, st["rawEnTexts"])
     check("desktop: badge title == label (tooltip)", st and all(tl == lb for tl, lb in zip(st["resTitles"], st["resLabels"])), st)
     check("desktop: bare row shows td.noMedia", st and st["bareMuted"] == "texte uniquement / rien", st["bareMuted"])
@@ -147,7 +151,7 @@ with sync_playwright() as pw:
           const c = document.querySelector('#asgd-res');
           return {labels: [...c.querySelectorAll('.res-badge')].map(x => x.textContent.trim())};
         }""")
-        check("detail modal: res badges rendered (FR)", st and "Consigne" in st["labels"], st["labels"])
+        check("detail modal: res badges rendered (FR)", st and any("Consigne" in lb for lb in st["labels"]), st["labels"])
         pg.screenshot(path=os.path.join(OUT, "p31_detail_fr.png"))
         pg.keyboard.press("Escape")
         pg.wait_for_timeout(300)
@@ -169,7 +173,8 @@ with sync_playwright() as pw:
               bareMuted: bareRow ? bareRow.querySelector('td:nth-child(4)').textContent.trim() : null};
     }""")
     check("lang switch: badges re-localized to EN (Instruction + Evaluation instructions)",
-          st and "Instruction" in st["labels"] and "Evaluation instructions" in st["labels"], st["labels"])
+          st and any("Instruction" in lb for lb in st["labels"])
+          and any("Evaluation instructions" in lb for lb in st["labels"]), st["labels"])
     check("lang switch: bare row EN label", st and st["bareMuted"] == "text only / none", st["bareMuted"])
     check("desktop: no JS page errors", not errs, errs[:3])
     ctx.close()
@@ -183,24 +188,34 @@ with sync_playwright() as pw:
     pg.on("pageerror", lambda e: merrs.append(str(e)))
     login(pg, "fr")
 
-    # P3.2 mobile: visible labels
+    # P3.2 mobile: visible labels. 2026-12-04 P3.12: the toolbar was reworked
+    # 2026-11-30 — Purge/Export/Import were REMOVED from the toolbar (they now
+    # live in the ⚙ Data menu; Purge via #menu-data [data-act=purge]), leaving
+    # two labelled buttons: s-add-tgl (« Ajouter ») + s-import-photos
+    # (« Importer classe »). Verify THOSE, not the 4 old ids.
     pg.evaluate("document.querySelector('#nav button[data-view=\"students\"]').click()")
     pg.wait_for_timeout(500)
     st = pg.evaluate("""() => {
       const out = {};
-      for (const id of ['s-add-tgl','s-purge-tgl','s-export','s-import']) {
+      for (const id of ['s-add-tgl','s-import-photos']) {
         const b = document.querySelector('#' + id);
         const l = b.querySelector('.st-lbl');
         out[id] = {display: getComputedStyle(l).display, text: l.textContent.trim(), title: b.title};
       }
       return out;
     }""")
-    check("P3.2 mobile: all 4 labels visible", st and all(v["display"] == "inline" for v in st.values()), st)
+    check("P3.2 mobile: labels visible", st and all(v["display"] == "inline" for v in st.values()), st)
     check("P3.2 mobile: FR short labels",
-          st and st["s-add-tgl"]["text"] == "Ajouter" and st["s-purge-tgl"]["text"] == "Purger"
-          and st["s-export"]["text"] == "Exporter" and st["s-import"]["text"] == "Importer", st)
+          st and st["s-add-tgl"]["text"] == "Ajouter"
+          and st["s-import-photos"]["text"] == "Importer classe", st)
     check("P3.2 mobile: tooltips stay long sentences",
-          st and st["s-purge-tgl"]["title"] == "Purger par préfixe de classe", st["s-purge-tgl"]["title"])
+          st and st["s-add-tgl"]["title"] == "Ajouter un élève", st["s-add-tgl"]["title"])
+    # Purge now reachable via the ⚙ Data menu (not a toolbar button anymore)
+    st2 = pg.evaluate("""() => {
+      const p = document.querySelector('#menu-data [data-act=purge]');
+      return {inDataMenu: !!p, text: p ? p.textContent.trim() : null};
+    }""")
+    check("P3.2 mobile: purge moved to Data menu", st2 and st2["inDataMenu"], st2)
     pg.screenshot(path=os.path.join(OUT, "p32_toolbar_mobile.png"))
 
     # P3.3: open the sheet on the seeded analysis
@@ -232,18 +247,21 @@ with sync_playwright() as pw:
         pg.keyboard.press("Escape")
         pg.wait_for_timeout(300)
 
-        # P3.1 on mobile: Sujets table badges wrap, no overflow
+        # P3.1 on mobile: res badges present, no overflow. 2026-12-04 P3.12:
+        # on 390px the assignments TABLE is hidden and replaced by the card
+        # deck (#asg-cards .hcard, added 2026-11-30) — drive the check from
+        # the card, not the <tr> (the table rows are not *visible* on mobile).
         pg.evaluate("document.querySelector('#nav button[data-view=\"assignments\"]').click()")
-        pg.wait_for_selector("#assignments tbody tr", timeout=20000)
+        pg.wait_for_selector("#asg-cards .hcard", timeout=20000)
         pg.wait_for_timeout(500)
         st = pg.evaluate("""() => {
-          const row = [...document.querySelectorAll('#assignments tbody tr')].find(r => r.textContent.includes('P3 res subject'));
-          const tbl = document.querySelector('#view-assignments .tbl-wrap');
-          return {nBadges: row ? row.querySelectorAll('.res-badge').length : 0,
+          const cards = [...document.querySelectorAll('#asg-cards .hcard')];
+          const card = cards.find(c => c.textContent.includes('P3 res subject'));
+          return {nBadges: card ? card.querySelectorAll('.res-badge').length : -1,
                   bodyScrollW: document.body.scrollWidth, vw: window.innerWidth};
         }""")
-        check("mobile: res badges present in table", st and st["nBadges"] == 2, st)
-        check("mobile: Sujets table fits 390px (no body overflow)", st and st["bodyScrollW"] <= st["vw"] + 1, st)
+        check("mobile: res badges present in card", st and st["nBadges"] == 2, st)
+        check("mobile: Sujets cards fit 390px (no body overflow)", st and st["bodyScrollW"] <= st["vw"] + 1, st)
         pg.screenshot(path=os.path.join(OUT, "p31_sujets_mobile.png"))
         check("mobile: no JS page errors", not merrs, merrs[:3])
     ctx.close()

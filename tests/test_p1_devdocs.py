@@ -12,6 +12,7 @@ This test verifies:
 - no JS errors
 """
 import re
+import sys
 from pathlib import Path
 import _testpw as TESTPW
 from playwright.sync_api import sync_playwright
@@ -98,4 +99,4 @@ for key in ["docs.title", "docs.help", "docs.loading",
     check(f"i18n orphan key '{key}' removed", m == 0, m)
 
 print(f"\n=== {len(PASS)} PASS / {len(FAIL)} FAIL ===")
-if FAIL: print("FAILED:", FAIL)
+if FAIL: print("FAILED:", FAIL); sys.exit(1)

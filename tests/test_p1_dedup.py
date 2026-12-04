@@ -7,6 +7,7 @@
   the "Cible : B2" pill (no bare unlabeled level pill)
 - no JS errors; i18n keys rep.levelLbl + ai.noOpHint defined 4x"""
 import re, time
+import sys
 import _testpw as TESTPW
 from playwright.sync_api import sync_playwright
 BASE = "http://127.0.0.1:8090"
@@ -169,4 +170,4 @@ for key, expected in [("rep.levelLbl", 4), ("ai.noOpHint", 0)]:
     check(f"i18n key '{key}' count == {expected}", n == expected, n)
 
 print(f"\n=== {len(PASS)} PASS / {len(FAIL)} FAIL ===")
-if FAIL: print("FAILED:", FAIL)
+if FAIL: print("FAILED:", FAIL); sys.exit(1)

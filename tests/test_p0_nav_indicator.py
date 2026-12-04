@@ -79,4 +79,4 @@ with sync_playwright() as pw:
     b.close()
 
 print(f"\n=== {len(PASS)} PASS / {len(FAIL)} FAIL ===")
-if FAIL: print("FAILED:", FAIL)
+if FAIL: print("FAILED:", FAIL); sys.exit(1)

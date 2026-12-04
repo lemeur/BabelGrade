@@ -133,9 +133,13 @@ with sync_playwright() as pw:
     m.wait_for_timeout(800)
     m.evaluate("navGo('assignments')")   # 2026-10-27: boot default = home, nav hidden
     m.evaluate("navGo('students')")      # mobile: nav is a ☰ sheet now, use navGo
-    m.wait_for_selector("#students tbody tr:not(:has(td[colspan]))")
-    msid = m.evaluate("document.querySelector('button[data-ststats]').dataset.ststats")
-    m.click(f'button[data-ststats="{msid}"]')
+    # 2026-12-04 P3.12: on 390px the students TABLE is hidden (.tbl-wrap ->
+    # display:none) and replaced by the mobile CARDS view (#st-cards .hcard,
+    # added 2026-11-30) — the <tr> rows still exist but are not *visible*, so
+    # the old table selector timed out. Drive the mobile 📈 from the cards.
+    m.wait_for_selector("#st-cards .hcard", timeout=20000)
+    msid = m.evaluate("document.querySelector('#st-cards button[data-ststats]').dataset.ststats")
+    m.click(f'#st-cards button[data-ststats="{msid}"]')
     m.wait_for_timeout(2000)
     c = m.evaluate("""() => ({hidden:document.querySelector('#view-ststats').classList.contains('hide'),
       ov:document.documentElement.scrollWidth-document.documentElement.clientWidth,

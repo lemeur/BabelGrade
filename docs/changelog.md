@@ -8,6 +8,65 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-04 — P3.12 : la régression E2E live en une commande (`make e2e`)
+
+P3.11 a rendu le P0.1 i18n « éternel » (le check vivante). Ce P3.12 est le même
+principe appliqué à la **régression UI** : avant, l'ordre canonique des suites
+Playwright live vivait seulement dans le skill `devops/babelgrade` et dans les
+sessions — à chaque reprise il fallait re-dériver « quelles suites, dans quel
+ordre, quel venv, quel serveur ». Désormais il est **versionné dans le repo** et
+se lance en une commande.
+
+**Moteur** `scripts/run_e2e.py` (+ wrapper `scripts/run_playwright.sh`, + cible
+`Makefile` **`make e2e`** / `make e2e-list` / `make e2e-ONLY='…'`) :
+- liste **canonique des 45 suites live**, groupées (smoke → P0 → P1 → P2 → P3 →
+  P4/P5 → P6 → P7 → P8 → radial/eval → équivalence → copies/OCR → élèves →
+  ui_language/ux → v5 queue) ;
+- **préconditions** fail-fast (exit 4) : venv Playwright importable, serveur
+  up sur `BABELGRADE_E2E_BASE` (défaut `127.0.0.1:8090`), credentials
+  (`tests/.credentials` ou env) ;
+- **self-check anti-rouille** (exit 3) : la liste canonique doit coïncider
+  EXACTEMENT avec les suites live détectées sur disque (`tests/test_*.py` qui
+  importent `sync_playwright`/`chromium`). Une suite live ajoutée mais pas
+  listée → le run **s'aborte** au lieu de tourner une liste périmée en silence.
+  C'est ce garde-fou qui rend « une seule commande » honnête. (Au 1ᵉʳ run il a
+  déjà payé son électricité : `test_roster_import.py` est in-process/CI et a été
+  retiré de la liste ; `test_eval_cards_i18n.py` est live et avait manqué →
+  ajouté.)
+- run par suite (exit 0 = PASS), sortie streamée + tee `logs/e2e/<suite>.log`,
+  résumé final, exit 1 si au moins une suite échoue.
+
+**Contrat d'exit unifié (pré-requis du runner)** : le moteur se fie à l'exit
+code, donc chaque suite live doit `sys.exit(1)` quand `FAIL` n'est vide. 9
+suites ne le faisaient pas (elles affichaient « FAILED » mais sortaient 0) :
+`test_a11y_foundations`, `test_p0_bottom_nav`, `test_p0_carousel_affordance`,
+`test_p0_deep_link`, `test_p0_fr_labels`, `test_p0_nav_indicator`,
+`test_p0_required_fields`, `test_p1_dedup`, `test_p1_devdocs` → toutes corrigées
+(+ `import sys`). Les 45 suites ont désormais un fail-exit dur ; toute **nouvelle**
+suite live doit finir par `sys.exit(1 if FAIL else 0)`.
+
+**Rouille révélatée par le 1ᵉʳ run complet (40/45)** — le runner a mis au jour
+5 échecs que les runs manuels avaient manqués :
+- 3 (`test_copy_photos_reorder`, `test_copy_pdf_work`, `test_photo_lightbox_crop`)
+  = `ModuleNotFoundError: No module named 'PIL'` → le venv Playwright n'avait pas
+  Pillow (bien dans `requirements.txt`). Environnement, pas code → résolu en
+  installant Pillow dans le venv.
+- `test_p3_ergo.py` : assertions périmées par le rework toolbar 2026-11-30
+  (Purge/Export/Import sortis de la toolbar → menu ⚙ Données ; toolbar =
+  `s-add-tgl` + `s-import-photos`) et par l'icône+texte des `res-badge`
+  (`✏️ Consigne`). Corr : les 3 checks desktop en substring (plus
+  `"Consigne" in [list]` exact), le bloc P3.2 mobile re-pointé sur les 2 boutons
+  actuels + `#menu-data [data-act=purge]`, le bloc P3.1 mobile re-pointé sur le
+  card deck `#asg-cards .hcard` (le tableau Sujets est masqué sur 390px).
+- `test_p6_ststats.py` : le `wait_for_selector("#students tbody tr…")` timé-out
+  sur 390px car le **tableau Élèves est masqué** et remplacé par les cards
+  `#st-cards .hcard` (ajout 2026-11-30) — les `<tr>` existent mais ne sont pas
+  *visibles*. Le 📈 mobile est désormais piloté depuis les cards.
+
+Run final : **45/45 vertes**, self-check `45 == 45` sans drift. `docs/testing.md`
+= runbook interne (préconditions, ordre, contrat d'exit, ajout de suite, flake
+connu du radial). `TODO.md` § « Recette de vérification » pointe vers `make e2e`.
+
 ## 2026-12-04 — P3.11 : le P0.1 éternel — check « clé i18n vivante » + purge de 14 clés mortes
 
 Le check 4×4 (`tests/test_p0_state_i18n_js.py`, P0.1) prouve que chaque clé
