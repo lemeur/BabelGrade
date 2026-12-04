@@ -8,6 +8,64 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-04 — P2.8 (Génération 2) audit front : tâche 10, découper `evRender` en centre + cartes latérales (monstre 2/3)
+
+**Tâche 10 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
+monstre 2 : `evRender` (197 L dans `ui-evaluator.js`), le rendu de l'overlay du
+Mode Évaluation. Découpé en **un renderer par zone de rendu** + un composeur
+fin. HTML produit **identique à l'octet près** (vérifié par
+`tests/test_eval_split_equivalence.py` : l'ancien `evRender` (pré-découpage,
+capturé sur disque) est injecté comme `__oldEvRender` et comparé au nouveau,
+scénario par scénario, sur `#ev-cols` + en-tête + chips + panneau IA —
+**9/9 checks PASS** : wide/centre B1, wide/centre B2, wide/centre vide (fallback
+IA), cols 3-col, portrait grille 3×2, wide/tous-niveaux-vides, zéro JS err).
+
+L'ancienne closure interne `mk(Lv,pos)` rendait à la fois la carte centre et
+les cartes latérales en branchant sur `pos` à l'intérieur. Le découpage la
+remplace par 2 fonctions publiques qui **conservent `pos` comme vrai
+paramètre** et **partagent verbatim** les blocs qui branchent dessus
+(badgeSet « set », gapChip « vs L », deltaChip) — seul le calcul de `desc`
+diffère (centre = descripteur complet ; latérale = diff adds/lacks ou synth).
+La concaténation `aiBadge+badgeSet+gapChip+deltaChip` et chaque byte produit
+sont donc inchangés.
+
+- **`static/ui-evaluator.js`** : 5 nouvelles fonctions (entre `evSyncAiBtn`
+  et `evRender`) :
+  - `evCenterCard(Lv,pos,name,crit,gaps,L,centerDesc)` — la carte du niveau saisi
+    (descripteur complet traduit, badge IA ✓, badge « set », points). `pos` est
+    toujours « center ».
+  - `evSideCard(Lv,pos,name,crit,gaps,L,centerDesc)` — la carte latérale
+    (left/right du niveau saisi L) : diff « + ce niveau ajoute / − on se
+    contente de » vs le centre (ou le descripteur synthétisé si la grille n'a
+    pas de descripteur pour ce niveau), badge IA, gap chip « vs L », live
+    total-delta. `pos` = « left »|« right ».
+  - `evEmptyCol(pos)` — la colonne vide (niveaux inconnus / absents de la
+    grille, ex. la 4ᵉ ligne LVA/LVB sans descripteur C2 sur certains critères).
+  - `evPortrait(name,crit,L,centerDesc)` — le rendu natif portrait V4.1 (grille
+    3×2 des 6 niveaux = le picker, panneau compact du niveau saisi + carte
+    gain/perte). `pos` reste « left »/« right » du niveau saisi pour garder la
+    sémantique up/down des gap-chips (et les tests qui s'appuient sur
+    `data-pos`).
+  - `evPaintAiPanel(name)` — le contenu du bottom-sheet IA (titre, justification,
+    preuves horodatées), conservé ouvert entre les re-rendus.
+  - `evRender()` — **composeur** : garde l'en-tête (nom du critère, hint
+    swipe/clavier, total /120), appelle `evPortrait` ou
+    `evCenterCard`/`evSideCard` selon le mode (port / wide / cols), puis
+    chips critères + `_evWasMode` + `evSyncAiBtn` + `evPaintAiPanel`.
+- **Aucun changement de comportement** : HTML byte-identique sur les 3 modes
+  d'affichage (≥900px wide, <900px cols 3-col, portrait mobile) ; la
+  sémantique `data-pos` (left/center/right) et les delegated click handlers de
+  boot (`evPick`) sont préservés.
+
+**Méthode** : découpage **line-by-line verbatim** (les template literals sont
+recopiés mot pour mot du fichier, seul le code est ré-emboîté) + **preuve de
+byte-équivalence** old-vs-new (`tests/test_eval_split_equivalence.py`,
+harness local : l'ancien `evRender` est injecté dans la page live et comparé
+scénario par scénario avec un stub `matchMedia` déterministe par mode). Il ne
+fait pas partie du filet CI, qui reste : `node --check` + i18n 4×4 + les
+suites hermétiques + Playwright live (`test_p7_eval_exit.py`,
+`test_eval_mode_{diff,header,i18n}.py`).
+
 ## 2026-12-04 — P2.8 (Génération 2) audit front : tâche 10, découper `renderReport` en renderers par carte (monstre 1/3)
 
 **Tâche 10 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —

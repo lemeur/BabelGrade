@@ -180,33 +180,67 @@ function evSyncAiBtn(){
   b.textContent=t('eval.aiPanel');
   b.title=on?'':t('eval.aiNone');
 }
-function evRender(){
-  if(!EVAL)return;
-  const name=EVAL.rows[EVAL.cur].name,L=EVAL.chosen[EVAL.cur],i=CEFR_ORDER.indexOf(L);
-  $('#ev-crit-name').textContent=gName(name);
-  /* 2026-11-27 (round 2): the header level pill was replaced by an inline
-     swipe/keyboard hint — it moves the gesture guidance up into the title bar
-     so the old bottom hint line can be dropped (vertical room recovered).
-     Touch devices see the swipe hint; fine pointers the keyboard hint. */
-  const evFine=window.matchMedia('(hover:hover) and (pointer:fine)').matches;
-  $('#ev-hint-inline').textContent=evFine?t('eval.kbd'):t('eval.swipe');
-  $('#ev-hint-inline').title=$('#ev-hint-inline').textContent;
-  $('#ev-score-hdr').innerHTML=t('eval.total')+' <b>'+evTotal()+'</b>/120';
-  const crit=EVAL.crits[name]||{};
-  const gaps=crit.gaps||{};
-  /* 2026-11-27: the entered level's TRANSLATED descriptor, shared by the
-     3-col/wide side-card diff (mk) and the portrait gain/loss card — the diff
-     must compare translated text with translated text (like-with-like), which
-     also keeps the "adds"/"lacks" lines in the UI language on both signs. */
-  const centerDesc=evLevelDesc(crit,L);
-  const mk=(Lv,pos)=>{
-    if(!Lv||PTS[Lv]==null)
-      return '<div class="ev-col empty" data-pos="'+pos+'"><div class="fin">'+esc(t('eval.fin'))+'</div></div>';
+/* Centre card (the entered level): full translated descriptor, AI match
+   badge + "set" badge + points. Extracted from evRender (P2.8 monstre 2).
+   pos is always "center" — kept as a param so the shared badge/gap/delta
+   blocks (which branch on pos) stay verbatim. */
+function evCenterCard(Lv,pos,name,crit,gaps,L,centerDesc){
+  if(!Lv||PTS[Lv]==null)return evEmptyCol(pos);
     const pts=PTS[Lv];
     const ai=(EVAL.ai[name]||{}).ai;
-    /* point 6: descriptor diff vs the entered (centre) level. The side column
-       shows what it ADDS (green) and what it LACKS vs the centre (red struck),
-       so the B1/B2 boundary is legible at a glance. */
+    const desc=esc(evLevelDesc(crit,Lv));
+    /* point 6: AI opinion sits on the COLUMN it concerns, not the centre.
+       - AI level is this side column  → amber "AI: Lv" badge + "voir la preuve"
+       - AI level == centre level     → green "AI ✓ Lv" match badge on the centre */
+    let aiBadge='';
+    if(ai&&ai===Lv){
+      aiBadge=(pos==='center')
+        ?'<span class="ai-match">'+esc(t('eval.ai'))+' ✓ '+Lv+'</span>'
+        :'<span class="badge-ai">'+esc(t('eval.ai'))+' : '+Lv
+          +'<a href="#" id="ev-ai-open" title="'+esc(t('eval.evidence'))+'">↗</a></span>';
+    }
+    const badgeSet=pos==='center'?'<span class="badge-set">'+esc(t('eval.set'))+'</span>':'';
+    let gapChip='';
+    if(pos!=='center'){
+      /* keyed on the CENTRE level L: right = what Lv adds above L;
+         left = what L adds above Lv (= what's missing below).
+         point 6: label the chip "vs L" so it's clear which level it's relative to */
+      const g=(gaps[L]||{});
+      const word=gGap(pos==='right'?g.up:g.down);
+      if(word)gapChip='<span class="gap-chip '+(pos==='right'?'up':'down')+'" title="'+esc(word)+'">'
+        +esc(t('eval.vs').replace('{lv}',L))+(pos==='right'?'+ ':'− ')+esc(word)+'</span>';
+    }
+    /* point 6: live total-delta — how the /120 moves if this level were picked */
+    let deltaChip='';
+    if(pos!=='center'&&L&&PTS[L]!=null){
+      const d=(PTS[Lv]||0)-(PTS[L]||0);
+      if(d===0)deltaChip='<span class="delta-chip none">= '+evTotal()+'</span>';
+      else{
+        const newTot=evTotal()-(PTS[L]||0)+(PTS[Lv]||0);
+        deltaChip='<span class="delta-chip" title="'+esc(t('eval.total'))+'">'
+          +(d>=0?'+':'−')+Math.abs(d)+' → '+newTot+'</span>';
+      }
+    }
+    /* 2026-11-26 (tibo): the old "Choose X" CTA at the bottom of each side card
+       was removed — the WHOLE side card is already a choice (the delegated
+       click handler below picks on any .ev-col[data-pos!=center]), so the
+       button only wasted space. */
+    return '<div class="ev-col center" data-pos="center" data-lv="'+Lv+'">'
+      +'<div class="top"><span class="lv">'+Lv+'</span>'
+      +'<span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">'
+      +aiBadge+badgeSet+gapChip+deltaChip
+      +'<span class="pts"><b>'+pts+'</b> '+t('eval.pts')+'</span></span></div>'
+      +'<div class="desc">'+desc+'</div></div>';
+}
+
+/* Side card (left/right of the entered level L): adds/lacks diff vs the
+   centre (or the synthesized descriptor), AI badge, gap chip "vs L", live
+   total-delta. Extracted from evRender (P2.8 monstre 2). pos is
+   "left"|"right"; kept as a param so the shared blocks stay verbatim. */
+function evSideCard(Lv,pos,name,crit,gaps,L,centerDesc){
+  if(!Lv||PTS[Lv]==null)return evEmptyCol(pos);
+    const pts=PTS[Lv];
+    const ai=(EVAL.ai[name]||{}).ai;
     let desc;
     if(pos==='center')desc=esc(evLevelDesc(crit,Lv));
     else{
@@ -271,28 +305,28 @@ function evRender(){
        was removed — the WHOLE side card is already a choice (the delegated
        click handler below picks on any .ev-col[data-pos!=center]), so the
        button only wasted space. */
-    return '<div class="ev-col '+(pos==='center'?'center':'side')+'" data-pos="'+pos+'" data-lv="'+Lv+'">'
+    return '<div class="ev-col side" data-pos="'+pos+'" data-lv="'+Lv+'">'
       +'<div class="top"><span class="lv">'+Lv+'</span>'
       +'<span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">'
       +aiBadge+badgeSet+gapChip+deltaChip
       +'<span class="pts"><b>'+pts+'</b> '+t('eval.pts')+'</span></span></div>'
       +'<div class="desc">'+desc+'</div></div>';
-  };
-  /* mobile/3-col: [below | entered | above]. Wide desktop: the whole scale,
-     one card per level, entered level in place (pos 'center' → accent ring).
-     Native portrait (V4.1): one criterion + the 6 levels in a 3x2 grid +
-     the entered level's descriptor below. pos stays 'left'/'right' of the
-     entered level so the gap-chip up/down semantics (and any test relying on
-     data-pos) keep working. */
-  const mode=evMode();
-  $('#eval').classList.toggle('ev-port',mode==='port');
-  if(mode==='port'){
-    /* V4.1 native portrait: the grid is the level picker (each button is a
-       data-pick choice handled by the boot-time delegated click), the compact
-       panel below shows the ENTERED level's descriptor, and (2026-11-27 round 2)
-       a SECOND card spends the freed vertical room: a green → row = what this
-       level GAINS to reach the level above, a red ← row = what it DROPS to fall
-       back a level (the rubric's short up/down gap phrases, translated). */
+}
+
+/* Empty column: the level slot has no usable level (P2.8 monstre 2). */
+function evEmptyCol(pos){
+  return '<div class="ev-col empty" data-pos="'+pos+'"><div class="fin">'+esc(t('eval.fin'))+'</div></div>';
+}
+
+/* Native portrait (V4.1): the grid IS the level picker (each button a
+   data-pick choice handled by the boot-time delegated click), the compact
+   panel below shows the entered level's descriptor, and a SECOND card
+   spends the freed vertical room: green → row = what this level GAINS to
+   reach the level above, red ← row = what it DROPS to fall back a level.
+   pos stays "left"/"right" of the entered level so the gap-chip up/down
+   semantics (and any test relying on data-pos) keep working.
+   Extracted from evRender (P2.8 monstre 2). */
+function evPortrait(name,crit,L,centerDesc){
     const ai=(EVAL.ai[name]||{}).ai;
     const grid=CEFR_ORDER.map(Lv=>{
       const dot=(ai&&ai===Lv)?'<span class="ai-dot">'+Lv+'</span>':'';
@@ -349,24 +383,13 @@ function evRender(){
       }
       if(rows)gain='<div class="ev-port-gain">'+rows+'</div>';
     }
-    $('#ev-cols').innerHTML='<div class="ev-port-grid">'+grid+'</div>'
-      +'<div class="ev-port-desc">'+desc+'</div>'+(gain||'');
-  } else {
-    $('#ev-cols').innerHTML = evWide()
-      ?CEFR_ORDER.map(Lv=>{
-          const p=i<0?'right':(CEFR_ORDER.indexOf(Lv)>i?'right':'left');
-          return mk(Lv, Lv===L?'center':p);
-        }).join('')
-      :mk(i>0?CEFR_ORDER[i-1]:null,'left')+mk(L||'','center')+mk(i<5?CEFR_ORDER[i+1]:null,'right');
-  }
-  $('#ev-chips').innerHTML=EVAL.rows.map((r,j)=>
-    '<button class="ev-chip'+(j===EVAL.cur?' on':'')+'" data-evcrit="'+j+'" title="'+esc(gName(r.name))+'">'
-    +'<span class="c-top"><span>'+(j+1)+'/'+EVAL.rows.length+'</span><span class="c-lvl">'
-    +(EVAL.chosen[j]||'—')+'</span></span>'
-    +'<span class="c-name">'+esc(gName(r.name))+'</span></button>').join('');
-  _evWasMode=evMode();   /* the DOM now reflects this mode */
-  evSyncAiBtn();          /* 2026-11-27 (round 2): grey the AI-report button when there's no prior AI analysis */
-  /* AI bottom-sheet content (kept open state) */
+  return '<div class="ev-port-grid">'+grid+'</div>'
+    +'<div class="ev-port-desc">'+desc+'</div>'+(gain||'');
+}
+
+/* AI bottom-sheet content (kept open state across re-renders).
+   Extracted from evRender (P2.8 monstre 2). */
+function evPaintAiPanel(name){
   const a=EVAL.ai[name]||{};
   $('#ev-ai-title').textContent=t('eval.ai')+' — '+name+(a.ai?' : '+a.ai:'');
   $('#ev-ai-just').textContent=a.justification||'—';
@@ -377,6 +400,54 @@ function evRender(){
   }).join('');
   evSetAiPanel(EVAL.aiOpen);
 }
+
+function evRender(){
+  if(!EVAL)return;
+  const name=EVAL.rows[EVAL.cur].name,L=EVAL.chosen[EVAL.cur],i=CEFR_ORDER.indexOf(L);
+  $('#ev-crit-name').textContent=gName(name);
+  /* 2026-11-27 (round 2): the header level pill was replaced by an inline
+     swipe/keyboard hint — it moves the gesture guidance up into the title bar
+     so the old bottom hint line can be dropped (vertical room recovered).
+     Touch devices see the swipe hint; fine pointers the keyboard hint. */
+  const evFine=window.matchMedia('(hover:hover) and (pointer:fine)').matches;
+  $('#ev-hint-inline').textContent=evFine?t('eval.kbd'):t('eval.swipe');
+  $('#ev-hint-inline').title=$('#ev-hint-inline').textContent;
+  $('#ev-score-hdr').innerHTML=t('eval.total')+' <b>'+evTotal()+'</b>/120';
+  const crit=EVAL.crits[name]||{};
+  const gaps=crit.gaps||{};
+  /* 2026-11-27: the entered level's TRANSLATED descriptor, shared by the
+     3-col/wide side-card diff (mk) and the portrait gain/loss card — the diff
+     must compare translated text with translated text (like-with-like), which
+     also keeps the "adds"/"lacks" lines in the UI language on both signs. */
+  const centerDesc=evLevelDesc(crit,L);
+  /* mobile/3-col: [below | entered | above]. Wide desktop: the whole scale,
+     one card per level, entered level in place (pos 'center' → accent ring).
+     Native portrait (V4.1): one criterion + the 6 levels in a 3x2 grid +
+     the entered level's descriptor below. pos stays 'left'/'right' of the
+     entered level so the gap-chip up/down semantics (and any test relying on
+     data-pos) keep working. */
+  const mode=evMode();
+  $('#eval').classList.toggle('ev-port',mode==='port');
+  if(mode==='port'){
+    $('#ev-cols').innerHTML=evPortrait(name,crit,L,centerDesc);
+  } else {
+    $('#ev-cols').innerHTML = evWide()
+      ?CEFR_ORDER.map(Lv=>{
+          return Lv===L?evCenterCard(Lv,'center',name,crit,gaps,L,centerDesc):evSideCard(Lv,(i<0?'right':(CEFR_ORDER.indexOf(Lv)>i?'right':'left')),name,crit,gaps,L,centerDesc);
+        }).join('')
+      :evSideCard(i>0?CEFR_ORDER[i-1]:null,'left',name,crit,gaps,L,centerDesc)+evCenterCard(L||'','center',name,crit,gaps,L,centerDesc)+evSideCard(i<5?CEFR_ORDER[i+1]:null,'right',name,crit,gaps,L,centerDesc);
+  }
+  $('#ev-chips').innerHTML=EVAL.rows.map((r,j)=>
+    '<button class="ev-chip'+(j===EVAL.cur?' on':'')+'" data-evcrit="'+j+'" title="'+esc(gName(r.name))+'">'
+    +'<span class="c-top"><span>'+(j+1)+'/'+EVAL.rows.length+'</span><span class="c-lvl">'
+    +(EVAL.chosen[j]||'—')+'</span></span>'
+    +'<span class="c-name">'+esc(gName(r.name))+'</span></button>').join('');
+  _evWasMode=evMode();   /* the DOM now reflects this mode */
+  evSyncAiBtn();          /* 2026-11-27 (round 2): grey the AI-report button when there's no prior AI analysis */
+  /* AI bottom-sheet content (kept open state) */
+  evPaintAiPanel(name);
+}
+
 function evPick(Lv){
   if(!EVAL||!Lv||PTS[Lv]==null)return;
   if(EVAL.chosen[EVAL.cur]===Lv)return;
