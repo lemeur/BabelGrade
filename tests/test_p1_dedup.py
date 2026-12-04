@@ -160,8 +160,8 @@ with sync_playwright() as pw:
     b.close()
 
 # i18n balance
-# P2.8 gen 2 (2026-12-03): i18n packs extracted to static/app.js
-js = open(os.path.join(OUT, '..', 'static', 'app.js')).read()
+# P2.8 gen 2 (2026-12-03): i18n packs extracted to static/ui-i18n.js
+js = open(os.path.join(OUT, '..', 'static', 'ui-i18n.js')).read()
 # ai.noOpHint: removed 2026-11-28 as a dead key (af6b6f8) — the assertion
 # flipped from "defined 4x" to "gone" but was never updated here.
 for key, expected in [("rep.levelLbl", 4), ("ai.noOpHint", 0)]:

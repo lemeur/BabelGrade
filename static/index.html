@@ -949,6 +949,13 @@
      (404) the helpers fall back to the canonical French strings, so the
      app still works. -->
 <script src="/static/grid-i18n.js"></script>
+<!-- UI utils: shared DOM helpers $()/$$()/esc(). CHARGÉ EN PREMIER — tous les
+     modules (ui-i18n, ui-*, app.js) les utilisent dès leur chargement. -->
+<script src="/static/ui-utils.js"></script>
+<!-- UI i18n (4-language packs + t()/applyI18n()/setLang() + language menu
+     wiring). Loaded BEFORE app.js — the app's other modules read its
+     I18N/LANG/t()/setLang() symbols. -->
+<script src="/static/ui-i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

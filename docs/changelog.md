@@ -8,6 +8,82 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-04 — P2.8 (Génération 2) audit front : slice 1, extraire `ui-i18n.js` + `ui-utils.js` de `app.js`
+
+**Tâche 9 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
+extraction des **vrais modules** du front vanilla (pas de build, juste des
+`<script>` chargés dans l'ordre, le pattern existant de `grid-i18n.js`).
+Chaque module = une slice = un commit = la régression Playwright complète
+relancée. Cette entrée = **slice 1** (`ui-i18n.js` + `ui-utils.js`).
+
+Objectif global : le scope global passe de **287 fonctions** à ~30 par
+fichier, chaque fichier lisible d'un seul coup d'œil. Les 7 modules cibles :
+`ui-nav.js`, `ui-radial.js`, `ui-evaluator.js`, `ui-history.js`,
+`ui-annoter.js`, `ui-roster.js`, `ui-i18n.js`. **Cette slice livre
+`ui-i18n.js`** (le premier), plus `ui-utils.js` qui s'impose en prérequis.
+
+- **`static/ui-utils.js`** (helpers DOM partagés `$`/`$$`/`esc`, ~7 L) —
+  **chargé EN PREMIER** (après `grid-i18n.js`, avant tout le reste).
+  **Pourquoi un module séparé et pas dans `app.js` ?** le pitfall découvert à
+  cette slice : un module chargé **avant** `app.js` peut lire les `const`
+  d'un module **plus tard chargé** (portée globale partagée des scripts
+  vanilla, prouvé en Chromium), MAIS **pas l'inverse** : `ui-i18n.js`
+  exécute `$('#menu-lang')` **au chargement** (wiring du menu langue), or
+  `$` vivait dans `app.js` (chargé après) → `ReferenceError: $ is not
+  defined` → 12/15 suites Playwright rouges au premier run. La solution =
+  remonter les 3 helpers DOM dans `ui-utils.js` chargé 1ᵉʳ. Byte-exact :
+  les 3 lignes sont extraites d'`app.js` telles quelles (dédup), `node
+  --check` OK sur les 3.
+- **`static/ui-i18n.js`** (497 L) : les packs i18n 4 langues (EN/FR/ES/DE,
+  570 clés ×4 = 2280) + `t()`/`applyI18n()`/`setLang()` + le pont
+  grid-i18n (`gName`/`gGrid`/`gDesc`/`gLevelDesc`/`gGap`/`critKey`) + le
+  wiring du menu langue (`#lang-tgl`/`#menu-lang`). Extraction **byte-exacte**
+  des lignes 181–677 de l'`app.js` pré-slice (bannière I18N → fin du
+  `menuLang.addEventListener`). Le `let LANG` (localStorage) et l'if de
+  fallback restent dans le module (ils font partie du block i18n).
+- **`static/app.js`** (7593 → 7094 L) : perd les helpers DOM (dédup →
+  `ui-utils.js`) et le block i18n (→ `ui-i18n.js`). Le JS MAP de tête est
+  mis à jour (i18n + `$/$$/esc` signalés comme vivants dans `ui-*.js`).
+  **L'ordre de chargement final dans `index.html` :**
+  `grid-i18n.js` → `ui-utils.js` → `ui-i18n.js` → `app.js` (`app.js` reste
+  chargé en DERNIER, il porte l'état partagé top-level `KIND`/`RUBRICS`/
+  `ASSIGNMENTS`/`TDB`/`HIST_SEL`/`asgnEditId`/`current*` et le boot IIFE
+  qui appelle `applyI18n()`/`t()` à chaud).
+- **Aucun changement de comportement** : la brique servie reste identique à
+  l'octet près (extraction entre lignes, helpers extraits tels quels).
+  Service sans modification (`StaticFiles` + middleware no-cache `/static/`).
+
+**Tests mis à jour** (le contrat de test i18n 4×4 est inchangé — seulement le
+fichier source a migré d'`app.js` → `ui-i18n.js`) :
+- `test_p0_state_i18n_js.py` **réécrit auto-détection** : scanne `static/*.js`,
+  trouve le module qui définit `I18N=` (via `\bI18N=` pour ne pas matcher
+  `BG_GRID_I18N={` de `grid-i18n.js`), vérifie le 4×4, et `node --check`
+  **tous** les scripts frontend. Futur-proof : les 6 modules restants à venir
+  seront couverts **sans** re-éditer ce test.
+- `test_p0_required_fields` / `test_p1_wizard` / `test_p1_tooltips` /
+  `test_ux_desktop_ergonomics` / `test_p1_dedup` : le lecteur statique de
+  packs i18n repointé `app.js` → `ui-i18n.js` (le count 4× se fait dans le
+  module qui **définit** les packs ; les **rèfs** `t('tip.x')` — dans
+  `test_p1_tooltips` — restent lues dans `app.js` qui les **consomme**).
+
+Filet complet : `test_p0_state_i18n_js` (i18n 570/2280 + node ×4), et les 15
+Playwright live sur le serveur tournant :
+`p8_home` 62/62 · `a11y_foundations` + `a11y_structure` (2 suites a11y) ·
+`ux_desktop_ergonomics` 25/25 · `ux_mobile_portrait` 17/17 ·
+`eval_mode_header` 18/18 · `smoke_assignments` 30/30 · `p4/p5_filters` 29/29 ·
+`p7_eval_exit` 18/18 · `p0_required_fields` 16/16 · `p1_wizard` 24/24 ·
+`p1_dedup` 17/17 · `p1_tooltips` 25/25 · `p1_devdocs` 21/21.
+
+**Pitfall documenté pour les 6 slices restantes** : chaque module extrait
+doit soit (a) ne **jamais** lire l'état partagé top-level d'`app.js` **au
+chargement** (seulement à runtime, dans des callbacks différés) **ou** (b)
+déplacer l'état partagé concerné dans un module chargé **avant** lui.
+Tous les modules cibles respectent (a) par construction — leur code
+load-time est du `addEventListener`/`.onclick` avec callback différé — donc
+`app.js` reste chargé en dernier et porte tout l'état partagé. Vérifier à
+chaque slice : `node --check` du nouveau module + `test_p0_state_i18n_js`
+(auto-couvre le 4×4 + node) + la régression Playwright complète.
+
 ## 2026-12-03 — P2.8 (gen 2) audit front : extraire `style.css` + `app.js` de `index.html`
 
 **Tâche 9** (génération 2) du plan front de l'audit réflexif 2026-12-02 —

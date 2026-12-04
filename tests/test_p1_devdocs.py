@@ -86,8 +86,8 @@ with sync_playwright() as pw:
     b.close()
 
 # i18n: nav.docs 4x ; the removed keys are gone
-# P2.8 gen 2 (2026-12-03): i18n packs extracted to static/app.js
-js = open(Path(__file__).resolve().parent.parent / 'static' / 'app.js').read()
+# P2.8 gen 2 (2026-12-03): i18n packs extracted to static/ui-i18n.js
+js = open(Path(__file__).resolve().parent.parent / 'static' / 'ui-i18n.js').read()
 n = len(re.findall(r"'nav\.docs':", js))
 check("i18n 'nav.docs' defined 4x", n == 4, n)
 for key in ["docs.title", "docs.help", "docs.loading",

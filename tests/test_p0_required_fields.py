@@ -154,7 +154,7 @@ with sync_playwright() as pw:
 # Count only definitions inside the I18N object (I18N={ ... let LANG), the way
 # test_p0_state_i18n_js.py does — a whole-file count over-counts CONSUMER
 # usages (e.g. the wizard ternary 'an.missingAudio').
-html = open(Path(__file__).resolve().parent.parent / 'static' / 'app.js').read()  # P2.8 gen 2 (2026-12-03): i18n slice vit dans app.js
+html = open(Path(__file__).resolve().parent.parent / 'static' / 'ui-i18n.js').read()  # P2.8 gen 2 (2026-12-03): i18n slice vit dans ui-i18n.js
 i18n_slice = html[html.index('I18N={'): html.index('let LANG')]
 for key in ["an.missingWorkWritten", "an.missingAudio", "wz.prev"]:
     n = len(re.findall(re.escape(key) + "':'", i18n_slice))

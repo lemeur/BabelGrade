@@ -152,8 +152,8 @@ with sync_playwright() as pw:
     pg.close(); ctx.close()
 
     # ---------- static: i18n balance ----------
-    # P2.8 gen 2 (2026-12-03): i18n packs extracted to static/app.js
-    js = open(os.path.join(OUT, "..", "static", "app.js"), encoding="utf-8").read()
+    # P2.8 gen 2 (2026-12-03): i18n packs extracted to static/ui-i18n.js
+    js = open(os.path.join(OUT, "..", "static", "ui-i18n.js"), encoding="utf-8").read()
     keys = ["wiz.s1","wiz.s2","wiz.s3","wiz.s4","wiz.specificOpts","wiz.evalNotes","wz.next","wz.of"]
     counts = {k: len(re.findall(r"'\s*" + re.escape(k) + r"\s*':", js)) for k in keys}
     check("i18n: 8 accordion/wizard keys defined 4x each", all(v == 4 for v in counts.values()), counts)

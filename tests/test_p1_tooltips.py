@@ -109,13 +109,15 @@ with sync_playwright() as pw:
         pg.close(); ctx.close()
 
     # ---- static: i18n balance 4x + references resolve ----
-    # P2.8 gen 2 (2026-12-03): i18n packs + app JS extracted to static/app.js
-    js = open(os.path.join(OUT, "..", "static", "app.js"), encoding="utf-8").read()
+    # P2.8 gen 2 (2026-12-03): i18n packs vivent dans static/ui-i18n.js
+    # (defs 4x par clé) ; les appels t('tip.x') restent dans app.js.
+    i18n = open(os.path.join(OUT, "..", "static", "ui-i18n.js"), encoding="utf-8").read()
+    appjs = open(os.path.join(OUT, "..", "static", "app.js"), encoding="utf-8").read()
     keys = ["tip.att","tip.modalite","tip.note20","tip.vsTarget","tip.aiCol","tip.just","tip.points","tip.result","tip.critGrid"]
-    counts = {k: len(re.findall(r"'\s*" + re.escape(k) + r"\s*'\s*:", js)) for k in keys}
+    counts = {k: len(re.findall(r"'\s*" + re.escape(k) + r"\s*':", i18n)) for k in keys}
     check("i18n: 9 tip.* keys defined 4x", all(v == 4 for v in counts.values()), counts)
-    refs = set(re.findall(r"\bt\('tip\.([A-Za-z]+)'\)", js))
-    defined = set(re.findall(r"'tip\.([A-Za-z]+)'\s*:", js))
+    refs = set(re.findall(r"\bt\('tip\.([A-Za-z]+)'\)", appjs))
+    defined = set(re.findall(r"'tip\.([A-Za-z]+)'\s*:", i18n))
     check("i18n: every tip.* reference is defined", not (refs - defined), sorted(refs - defined))
     check("no page errors (main page)", not errs, errs)
 

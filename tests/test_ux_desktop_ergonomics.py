@@ -193,8 +193,8 @@ with sync_playwright() as pw:
 
 # ---- static: i18n keys exist 4× each (scoped to the I18N block — a key may
 #      ALSO appear in JS maps like RES_ICON, so don't count the whole file) ----
-# P2.8 gen 2 (2026-12-03): i18n packs extracted to static/app.js
-js = open("/home/tibo/babelgrade/static/app.js", encoding="utf-8").read()
+# P2.8 gen 2 (2026-12-03): i18n packs extracted to static/ui-i18n.js
+js = open("/home/tibo/babelgrade/static/ui-i18n.js", encoding="utf-8").read()
 m = re.search(r"const I18N=\{(.*?)\nlet LANG", js, re.S)
 i18n_block = m.group(1) if m else ""
 for k in ["an.runTip", "an.runEvalTip", "home.advBackTip", "nav.dataTip", "td.ph"]:
