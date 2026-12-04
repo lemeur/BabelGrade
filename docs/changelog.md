@@ -8,6 +8,67 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-04 — P2.8 (Génération 2) audit front : tâche 10, découper `renderReport` en renderers par carte (monstre 1/3)
+
+**Tâche 10 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
+découper les **3 « monstres »** (les 3 plus gros blocs de rendu du front).
+Cette entrée = **monstre 1 : `renderReport`** (243 L, le plus gros gain).
+
+`renderReport` était un monolithe qui rendait *tout* le rapport : le fallback
+« non structuré » + chaque carte (exec / attestation / fluency / transcript /
+points forts+axes / Proof Matrix / feedback / actions) + le wiring DOM post
+rendu. Désormais **un renderer nommé par carte** + un composeur fin qui garde
+le wiring. Le HTML produit est **identique à l'octet près** (vérifié par
+`tests/test_report_split_equivalence.py`, old-vs-new innerHTML diff sur 7
+fixtures : att-full / att validée / att sans IA / fluency+transcript / matrix
+sans attestation / non-structuré / minimal — 10/10 checks PASS, zéro JS err).
+
+- **`static/app.js`** : 9 nouvelles fonctions (la section REPORT RENDERERS
+  de tête, juste avant `renderReport`) :
+  - `repQuote(e)` — l'ancien `fmtQuote` interne (citations preuve, préfixe
+    `[mm:ss]` surligné). Partagé par la matrix + la carte attestation + les
+    axes d'amélioration.
+  - `renderReportUnstructured(d,P,R)` — le `!d.parsed||!P` (texte brut +
+    warnings + carte OCR de la copie + bouton Annoter).
+  - `renderExecCard(d,P)` — le bandeau résumé (level pill / vs target /
+    confidence / timing + résumé + warnings). Masqué s'il n'a rien à dire.
+  - `renderAttCard(d,P)` — la carte attestation LVA/LVB (le plus gros bloc :
+    `attRecompute`, colonne IA, détail justification/citation par critère
+    inline, tableau /20 repliable).
+  - `renderFluencyCard(d)` — les boîtes WPM/pauses/hésitations (oral).
+  - `renderTranscriptCard(d)` — le transcript horodaté repliable (oral).
+  - `renderStrengthsAreasRow(P)` — la rangée points forts / axes
+    d'amélioration (cachée si les deux vides).
+  - `renderMatrixCard(P)` — le tableau Proof Matrix (affiché **seulement**
+    sans attestation ; le `!att` reste côté composeur, la carte renvoie son
+    template inconditionnel).
+  - `renderFeedbackCard(fb)` + `renderActionsCard(d)` — le feedback enseignant
+    + la carte actions (Annoter / copier / imprimer / télécharger).
+  - `renderReport(d, targetSel)` — **composeur** : garde le préambule
+    (P/R/d.id, `report-open`, `HIST_D`/`LIVE_D`), appelle
+    `renderReportUnstructured` si non-structuré, sinon assemble les 8 cartes
+    via `R.innerHTML` et exécute le wiring post-rendu inchangé
+    (`window.__last`, `copyTextPoll`, `#copy-fb`, `attPaintReport`,
+    `paintAiBanner`, `paintAiCell`, `printSheet`).
+- **Aucun changement de comportement** : le HTML est byte-identique ; la
+  logique de conditionnement (cartes masquées) est conservée *soit* dans le
+  renderer (`return cond?`…`:`''`) *soit* côté composeur (`${!att?…:…}`),
+  exactement comme avant.
+
+**Méthode** : découpage **line-by-line verbatim** (les template literals sont
+recopiés mot pour mot du fichier, seul le code est ré-emboîté) + **preuve de
+byte-équivalence** : le `renderReport` de l'HEAD (`git show`) est injecté dans
+la page live comme `oldRenderReport` et comparé, fixture par fixture, au
+nouveau composeur sur `#rrcmp` + `#print-root` (le print sheet est re-peint
+par `attPaintReport`/`printSheet` — les deux racines sont comparées).
+`tests/test_report_split_equivalence.py` est un harness **local** (nécessite
+`git show HEAD:static/app.js > /tmp/old_app.js` + serveur up) — il ne fait pas
+partie du filet CI, qui reste : `node --check` + i18n 4×4 + les suites
+hermétiques + Playwright live.
+
+Ordre de chargement inchangé : `renderReport` vit toujours dans `app.js`
+(les 9 renderers sont des fonctions top-level du même fichier).
+
 ## 2026-12-04 — P2.8 (Génération 2) audit front : slice 7, extraire `ui-annoter.js` de `app.js` (fin de la tâche 9)
 
 **Tâche 9 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —

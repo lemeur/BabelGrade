@@ -2921,18 +2921,25 @@ document.addEventListener('click',async function copyTextRunOcr(e){
 });
 
 
-function renderReport(d, targetSel='#report'){
-  const P=d.data,R=$(targetSel);
-  d.id=d.id||d.analysis_id;   // SSE done payload carries analysis_id
-  /* 2026-11-28 round 4: a LIVE report in the form view un-sticks the
-     accordion plan + mobile CTA band (see #view-analyze.report-open CSS).
-     History/job-follow reports don't touch the form view. */
-  if(targetSel==='#report')$('#view-analyze').classList.add('report-open');
-  /* per-root data; the job-follow card's render is throwaway (it must NOT
-     clobber LIVE_D, which the real Analyze view re-renders from) */
-  if(targetSel==='#hist-report')HIST_D=d;
-  else if(targetSel!=='#job-follow-report')LIVE_D=d;
-  if(!d.parsed||!P){
+/* ── REPORT RENDERERS (P2.8 audit task 10 — "monstres" split) ─────────────
+   renderReport was a 243-line monolith: unstructured fallback + every
+   report card (exec / attestation / fluency / transcript /
+   strengths+areas / matrix / feedback / actions). Now one named renderer
+   per card + a thin composer that keeps the post-render DOM wiring.
+   Rendered HTML is byte-identical to the pre-split function (verified
+   with the old-vs-new innerHTML diff harness). */
+
+  /* point 5: shared evidence-quote renderer (timestamp prefix highlighted).
+     The matrix table and the attestation inline expansion both use it. */
+function repQuote(e){
+    const m=String(e||'').match(/^\[(\d+:?\d*)\]/);
+    return m?`<li><span class="ts">[${m[1]}</span> ${esc(String(e).slice(6))}</li>`
+            :`<li>"${esc(e)}"</li>`;
+}
+
+/* Unstructured report: no parsed matrix — raw LLM text + warnings
+   + the OCR copy card (submission-level data, independent of the LLM grid). */
+function renderReportUnstructured(d,P,R){
     /* The written-copy transcription (OCR / pasted text) is still worth
        showing even when the analysis produced no structured matrix — it is
        submission-level data, independent of the LLM grid. The Annoter
@@ -2948,30 +2955,30 @@ function renderReport(d, targetSel='#report'){
       if(c)copyTextPoll(c);
     }
     window.__last={d,P};   /* keep history re-serialisation's poller restart working */
-    return;
-  }
-  const sp=(P.strong_points||[]).map(s=>`
-    <li><b>${esc(s.type||'')}</b> ${levelPill(s.level)} ${esc(s.note||'')}
-    <div class="quotes"><ul><li>"${esc(s.quote||'')}"</li></ul></div></li>`).join('');
-  /* point 5: shared evidence-quote renderer (timestamp prefix highlighted).
-     The matrix table and the attestation inline expansion both use it. */
-  const fmtQuote=e=>{
-    const m=String(e||'').match(/^\[(\d+:?\d*)\]/);
-    return m?`<li><span class="ts">[${m[1]}</span> ${esc(String(e).slice(6))}</li>`
-            :`<li>"${esc(e)}"</li>`;
-  };
-  const ai=(P.areas_for_improvement||[]).map(a=>`
-    <li><b>${esc(a.domain||'')}</b> — ${esc(a.pattern||'')}
-    <div class="quotes"><ul>${(a.evidence||[]).map(fmtQuote).join('')}</ul></div></li>`).join('');
-  const rm=(P.rubric_mapping||[]).map(m=>`
-    <tr><td><b>${esc(gName(m.criterion||''))}</b></td>
-      <td>${levelPill(m.suggested_level)}</td>
-      <td>${esc(m.justification||'')}
-      <div class="quotes"><ul>${(m.evidence||[]).map(fmtQuote).join('')}</ul></div></td></tr>`).join('');
-  const fb=P.student_feedback||{};
-  const fl=d.fluency;
+}
+
+  /* point 4: the exec summary card is hidden when it has nothing to say —
+     empty summary + no warnings + no overall level + no timing. */
+function renderExecCard(d,P){
+  const execContent=!!(P.executive_summary||'')||(d.warnings||[]).length>0||!!P.overall_level||d.elapsed_s!=null;
+  return execContent?`
+  <div class="card" id="report-top">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <h2 style="margin:0">${t('rep.exec')}</h2>
+      ${levelPill(P.overall_level)}
+      ${(P.versus_target&&P.versus_target!=='n/a')
+        ? `<span class="vt ${P.versus_target}" title="${esc(t('tip.vsTarget'))}">${t('rep.vsTarget')}: ${esc(P.versus_target)}</span>`:''}
+      ${(P.confidence&&P.confidence!=='n/a')
+        ? `<span class="pill">${t('rep.conf')}: ${esc(P.confidence)}</span>`:''}
+      ${d.elapsed_s!=null?`<span class="pill">${t('rep.modelTime')} ${d.elapsed_s}s</span>`:''}
+    </div>
+    ${(P.executive_summary||'')?`<p style="margin-top:10px">${esc(P.executive_summary)}</p>`:''}
+    ${(d.warnings||[]).map(w=>`<div class="warn">${esc(w)}</div>`).join('')}
+  </div>` : '';
+}
+
+function renderAttCard(d,P){
   const att=d.attestation;
-  const attHTML = (att)=>{
     const init=attRecompute(att.breakdown,att.modalite);
     /* P1.2: the IA column only exists when an AI opinion actually ran
        (ai_data present). No opinion → 3-column table, no column of "–". */
@@ -2999,10 +3006,10 @@ function renderReport(d, targetSel='#report'){
       return {expandable:true,html:`<tr class="att-detail-row"><td colspan="${COLSPAN}">
         <span class="muted" style="font-size:11.5px;display:block;margin-bottom:4px" title="${esc(t('tip.just'))}">${t('rep.just')}${eAi.justification?' · '+esc(t('ai.last')):''}</span>
         ${j?`<div style="font-size:13px;margin-bottom:${ev.length?'8px':'0'}">${esc(j)}</div>`:''}
-        ${ev.length?`<div class="quotes"><ul>${ev.map(fmtQuote).join('')}</ul></div>`:''}
+        ${ev.length?`<div class="quotes"><ul>${ev.map(repQuote).join('')}</ul></div>`:''}
       </td></tr>`};
     };
-    return `
+  return `
   <div class="card att-card" style="border-left:4px solid var(--acc)" data-att-modal="${esc(att.modalite||'expression')}">
     <div class="att-ess">
       <h2 style="margin:0;font-size:15px" title="${esc(t('tip.att'))}">${t('rep.attTitle')}</h2>
@@ -3057,36 +3064,12 @@ function renderReport(d, targetSel='#report'){
         : '')}
     ${(d.id && d.rubric_id)?`<button class="btn" id="att-eval" style="margin-top:10px;margin-left:10px">${d.validated?t('eval.btnAgain'):t('eval.btn')}</button>`:''}
   </div>`;
-  };
-  /* point 4: the exec summary card is hidden when it has nothing to say —
-     empty summary + no warnings + no overall level + no timing. */
-  /* point 11: the strong-points / areas row only renders when at least one
-     side has content — an empty card with "None recorded." reads like a bug.
-     The feedback card is hidden when the model produced nothing; the
-     actions (copy/print/download) live in their own card so the print
-     button (point 10) stays reachable even without feedback.
-     (NOTE: kept OUTSIDE the big R.innerHTML template literal below — a
-     block comment INSIDE a backtick string is rendered as visible text, not
-     a comment, which is what leaked "None recorded." into every report.) */
-  const execContent=!!(P.executive_summary||'')||(d.warnings||[]).length>0||!!P.overall_level||d.elapsed_s!=null;
-  R.innerHTML=`
-  ${execContent?`
-  <div class="card" id="report-top">
-    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-      <h2 style="margin:0">${t('rep.exec')}</h2>
-      ${levelPill(P.overall_level)}
-      ${(P.versus_target&&P.versus_target!=='n/a')
-        ? `<span class="vt ${P.versus_target}" title="${esc(t('tip.vsTarget'))}">${t('rep.vsTarget')}: ${esc(P.versus_target)}</span>`:''}
-      ${(P.confidence&&P.confidence!=='n/a')
-        ? `<span class="pill">${t('rep.conf')}: ${esc(P.confidence)}</span>`:''}
-      ${d.elapsed_s!=null?`<span class="pill">${t('rep.modelTime')} ${d.elapsed_s}s</span>`:''}
-    </div>
-    ${(P.executive_summary||'')?`<p style="margin-top:10px">${esc(P.executive_summary)}</p>`:''}
-    ${(d.warnings||[]).map(w=>`<div class="warn">${esc(w)}</div>`).join('')}
-  </div>`:''}
-  ${att?attHTML(att):''}
-  ${(d.id && d.rubric_id)?`<div class="ai-banner-card" data-aid="${d.id}"></div>`:''}
-  ${fl?`<div class="card"><h2>${t('rep.fluency')} <span class="pill">${t('rep.fluencyPill')}</span></h2>
+
+}
+
+function renderFluencyCard(d){
+  const fl=d.fluency;
+  return fl?`<div class="card"><h2>${t('rep.fluency')} <span class="pill">${t('rep.fluencyPill')}</span></h2>
     <div class="kv">
       <div class="box"><b>${fl.wpm}</b><span>${t('rep.wpm')}</span></div>
       <div class="box"><b>${fl.word_count}</b><span>${t('rep.words')}</span></div>
@@ -3096,35 +3079,95 @@ function renderReport(d, targetSel='#report'){
     </div>
     ${fl.hesitation_examples?.length?`<p class="muted">${t('rep.examples')} ${fl.hesitation_examples.map(esc).join(' · ')}</p>`:''}
     <p class="muted">${esc(fl.note)}</p>
-  </div>`:''}
-  ${d.transcript?`<div class="card"><details open>
+  </div>` : '';
+}
+
+function renderTranscriptCard(d){
+  return d.transcript?`<div class="card"><details open>
   <summary>${t('rep.transcript')} <span class="pill">${esc(d.transcript.language||'')}</span> <span class="pill">${fmtTs(d.transcript.duration_s||0)}</span></summary>
   <div class="transcript" style="margin-top:8px">${(d.transcript.segments||[]).map(s=>
     `<div class="line"><span class="ts">[${fmtTs(s.start)} → ${fmtTs(s.end)}]</span>${esc(s.text)}</div>`).join('')}</div>
-  </details></div>`:''}
-  ${copyTextCardHtml(d.copy_text,d.submission_id)}
-  ${sp||ai?`<div class="row">
+  </details></div>` : '';
+}
+
+  /* point 11: the strong-points / areas row only renders when at least one
+     side has content — an empty card with "None recorded." reads like a bug.
+     The feedback card is hidden when the model produced nothing; the
+     actions (copy/print/download) live in their own card so the print
+     button (point 10) stays reachable even without feedback.
+     (NOTE: kept OUTSIDE the big R.innerHTML template literal below — a
+     block comment INSIDE a backtick string is rendered as visible text, not
+     a comment, which is what leaked "None recorded." into every report.) */
+function renderStrengthsAreasRow(P){
+  const sp=(P.strong_points||[]).map(s=>`
+    <li><b>${esc(s.type||'')}</b> ${levelPill(s.level)} ${esc(s.note||'')}
+    <div class="quotes"><ul><li>"${esc(s.quote||'')}"</li></ul></div></li>`).join('');
+  const ai=(P.areas_for_improvement||[]).map(a=>`
+    <li><b>${esc(a.domain||'')}</b> — ${esc(a.pattern||'')}
+    <div class="quotes"><ul>${(a.evidence||[]).map(repQuote).join('')}</ul></div></li>`).join('');
+  return sp||ai?`<div class="row">
     ${sp?`<div class="card" style="flex:1"><h3 style="margin-top:0">${t('rep.strong')}</h3><ul class="quotes">${sp}</ul></div>`:''}
     ${ai?`<div class="card" style="flex:1"><h3 style="margin-top:0">${t('rep.areas')}</h3><ul class="quotes">${ai}</ul></div>`:''}
-  </div>`:''}
-  ${!att?`  <div class="card"><h2>${t('rep.matrix')}</h2>
+  </div>` : '';
+}
+
+function renderMatrixCard(P){
+  const rm=(P.rubric_mapping||[]).map(m=>`
+    <tr><td><b>${esc(gName(m.criterion||''))}</b></td>
+      <td>${levelPill(m.suggested_level)}</td>
+      <td>${esc(m.justification||'')}
+      <div class="quotes"><ul>${(m.evidence||[]).map(repQuote).join('')}</ul></div></td></tr>`).join('');
+  return `  <div class="card"><h2>${t('rep.matrix')}</h2>
     <table><thead><tr><th style="width:22%" scope="col">${t('rep.criterion')}</th><th style="width:12%" scope="col">${t('rep.suggested')}</th><th scope="col">${t('rep.just')}</th></tr></thead>
     <tbody>${rm}</tbody></table>
     <p class="muted" style="margin-top:8px">${t('rep.recNote')}</p>
-  </div>`:''}
-  ${(fb.key_success||fb.target_area||fb.comment)?`<div class="card"><div class="feedback">
+  </div>`;
+}
+
+function renderFeedbackCard(fb){
+  return (fb.key_success||fb.target_area||fb.comment)?`<div class="card"><div class="feedback">
     <h4>${t('rep.feedback')}</h4>
     ${fb.key_success?`<p><b>${t('rep.keySuccess')}</b> ${esc(fb.key_success)}</p>`:''}
     ${fb.target_area?`<p><b>${t('rep.targetArea')}</b> ${esc(fb.target_area)}</p>`:''}
     ${fb.comment?`<p style="margin:${(fb.key_success||fb.target_area)?'12px 0 0':'0'}"><b>${t('rep.comment')}</b> ${esc(fb.comment)}</p>`:''}
-  </div></div>`:''}
-  <div class="card actions-card">
+  </div></div>` : '';
+}
+
+function renderActionsCard(d){
+  return `<div class="card actions-card">
   <div class="actions">
     ${d.id?`<button class="btn" data-annot-open="1">✏️ ${t('annot.btn')}</button>`:''}
     <button class="btn" id="copy-fb">${t('rep.copy')}</button>
     <button class="btn ghost" onclick="window.print()">${t('rep.print')}</button>
     <button class="btn ghost" onclick="downloadReport()">${t('rep.download')}</button>
   </div></div>`;
+}
+
+function renderReport(d, targetSel='#report'){
+  const P=d.data,R=$(targetSel);
+  d.id=d.id||d.analysis_id;   // SSE done payload carries analysis_id
+  /* 2026-11-28 round 4: a LIVE report in the form view un-sticks the
+     accordion plan + mobile CTA band (see #view-analyze.report-open CSS).
+     History/job-follow reports don't touch the form view. */
+  if(targetSel==='#report')$('#view-analyze').classList.add('report-open');
+  /* per-root data; the job-follow card's render is throwaway (it must NOT
+     clobber LIVE_D, which the real Analyze view re-renders from) */
+  if(targetSel==='#hist-report')HIST_D=d;
+  else if(targetSel!=='#job-follow-report')LIVE_D=d;
+  if(!d.parsed||!P){renderReportUnstructured(d,P,R);return;}
+  const fb=P.student_feedback||{};
+  const att=d.attestation;
+  R.innerHTML=`
+  ${renderExecCard(d,P)}
+  ${att?renderAttCard(d,P):''}
+  ${(d.id && d.rubric_id)?`<div class="ai-banner-card" data-aid="${d.id}"></div>`:''}
+  ${renderFluencyCard(d)}
+  ${renderTranscriptCard(d)}
+  ${copyTextCardHtml(d.copy_text,d.submission_id)}
+  ${renderStrengthsAreasRow(P)}
+  ${!att?renderMatrixCard(P):''}
+  ${renderFeedbackCard(fb)}
+  ${renderActionsCard(d)}`;
   window.__last={d,P};
   /* copy-text card: start the auto-refresh poller when the auto-OCR job is
      still in flight (the card renders in the "running" state). */
