@@ -8,6 +8,42 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-04 — P2.8 (Génération 2) audit front : slice 3, extraire `ui-nav.js` de `app.js`
+
+**Tâche 9 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
+suite de l'extraction des vrais modules du front vanilla. Chaque module = une
+slice = un commit = la régression Playwright complète relancée.
+
+- **`static/ui-nav.js`** (308 L) : navigation back-button-aware (2026-10-12)
+  — `navGo`/`navApplyView`/`_navUserTo`/`NAV_HISTORY` + détail reconciler,
+  plus le confirm dialog (delete/purge, cascade) et son wiring. Extraction
+  **byte-exacte** des lignes 558–865 de l'`app.js` post-slice-2 (bannière
+  « nav (back-button aware) » → fin du listener `keydown` du confirm dialog,
+  qui tient sur 2 lignes). État local : `NAV_HISTORY`, `_navFromPop`,
+  `_navReconcilePending` — déclarés ici, lus plus tard par `app.js` au boot
+  (portée globale partagée, `app.js` chargé en dernier). Chargé **entre**
+  `ui-radial.js` et `app.js`.
+- **`static/app.js`** (6683 → 6375 L) : perd le block nav. La JS MAP de tête
+  marque la section « NAV (back-button aware → static/ui-nav.js, gen 2) ».
+- **Aucun changement de comportement** : la brique servie reste identique à
+  l'octet près. Service sans modification.
+
+Ordre de chargement final : `grid-i18n.js` → `ui-utils.js` → `ui-i18n.js` →
+`ui-radial.js` → `ui-nav.js` → `app.js`. Le code load-time du module nav
+(`popstate`/`hashchange`, clic `#nav`, IIFE `initNavSheet`, listeners confirm)
+ne touche que le DOM avec des callbacks différés — il ne lit jamais l'état
+partagé top-level d'`app.js` au chargement. Vérifié : `node --check` OK sur
+les 5 modules + le i18n test auto-détection couvre désormais **6** scripts
+frontend sans re-édition.
+
+Filet : `test_p0_state_i18n_js` (i18n 570/2280 + node ×6) + 15 Playwright live
+tout vert (P8 62/62 — le check « Nouveau sujet » est un flake documenté
+~1-3×/6 runs, pré-existant, non lié à cette slice) : p8_home 62/62,
+a11y_foundations + a11y_structure, ux_desktop_ergonomics 25/25,
+ux_mobile_portrait 17/17, eval_mode_header 18/18, smoke_assignments 30/30,
+p4/p5_filters 29/29, p7_eval_exit 18/18, p0_required_fields 16/16,
+p1_wizard 24/24, p1_dedup 17/17, p1_tooltips 25/25, p1_devdocs 21/21.
+
 ## 2026-12-04 — P2.8 (Génération 2) audit front : slice 2, extraire `ui-radial.js` de `app.js`
 
 **Tâche 9 (génération 2)** du plan front de l'audit réflexif 2026-12-02 —
