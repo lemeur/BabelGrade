@@ -20,6 +20,10 @@ différence ouvert/fermé ne se voit pas facilement.
 `--acc` (bleu) + flèche blanche vers le haut** (rotation 180° conservée).
 Le basculement de couleur est l'indice visuel ouvert/fermé demandé. Le disque est
 `flex:0 0 auto` pour ne jamais être écrasé sur les lignes mobiles étroites.
+**Round 2 (tibo)** : le glyphe de police `▾` paraissait trop fin/petit dans le
+disque → remplacé par une **flèche inline SVG 17px** (stroke `currentColor`,
+`stroke-width` 2.75, extrémités rondes) centrée dans le disque ; la couleur suit
+via `currentColor` (gris fermé → blanc ouvert). Commit `990b3d9`.
 Vérifié live : 1280px (ouverture de l'étape 3) + 390px mobile (pas de squash,
 pas de chevauchement) ; `test_evaluator_accordion_no_autoclose` 9/9 +
 `test_wiz_reentry_roundtrip` 10/10. Commit `abf8c51`.
