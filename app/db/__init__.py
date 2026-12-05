@@ -8,6 +8,11 @@ The connector (DB_PATH, _LOCK, _conn, now_iso, owner scoping, init_db
 
 Every name is re-exported below so each existing `db.*` call site keeps
 working unchanged — the entity modules are the single source of truth.
+
+Versioned migrations (2026-12-05, docs/plan-migrations.md lot 1):
+  migrations.py    registry table + forward-only runner (SCHEMA_VERSION)
+  schema_spec.py   declarative spec of the v1 schema (verify source)
+  verify.py        read-only 6-check integrity report (plan D3)
 """
 import os
 import re
@@ -15,6 +20,8 @@ import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
+
+from . import migrations as _mig  # versioned migration registry (lot 1)
 
 # BABELGRADE_DB_PATH (test env override): point the app at a throwaway DB without
 # touching the real data/ (used by isolated test servers + in-process tests).
@@ -125,6 +132,16 @@ def init_db() -> None:
     _init_schema()          # pre-multi-user schema + forward migrations
     _ensure_owner_columns() # owner_id on every owned table (after they exist)
     _migrate_multiuser()    # attach legacy rows to the first account
+    # Versioned migrations (2026-12-05, plan-migrations.md lot 1): the
+    # one-shots above are *detection predicates* — by the time we reach
+    # here the schema has converged to the current state, and the registry
+    # stamps/records it. Each pending M runs atomically with its registry
+    # row (same transaction); a failure raises → the app refuses to boot
+    # on a half-migrated DB (fail-safe).
+    with _LOCK:
+        c = _conn()
+        _mig.ensure_registry(c)
+        _mig.apply_migrations(c)
 
 
 def _ensure_owner_columns() -> None:
@@ -213,6 +230,11 @@ def _init_schema() -> None:
         sub_sql = sub_sql[0] if sub_sql else None
         if sub_sql and "REFERENCES tasks(" in sub_sql:
             live_cols = [r[1] for r in c.execute("PRAGMA table_info(submissions)")]
+            new_cols = ("id", "student_id", "kind", "title", "source_type",
+                        "payload_path", "language", "duration_s",
+                        "target_level", "created_at", "payload_meta_json",
+                        "context_json", "eval_notes_json", "assignment_id",
+                        "accommodations")
             c.execute("CREATE TABLE submissions_new ("
                       "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                       "student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,"
@@ -229,7 +251,15 @@ def _init_schema() -> None:
                       "eval_notes_json TEXT,"
                       "assignment_id INTEGER REFERENCES assignments(id) ON DELETE SET NULL,"
                       "accommodations TEXT)")
-            c.execute(f"INSERT INTO submissions_new SELECT {', '.join(live_cols)} FROM submissions")
+            # 2026-12-05 (plan-migrations lot 1): the live table may have
+            # MORE columns than this DDL (later ALTER backfills) or FEWER
+            # (ancient table, e.g. no `accommodations` yet) — a positional
+            # INSERT only works when both sides have the same width. Copy
+            # by explicit column intersection instead (the pattern the
+            # tasks/assignments broken-state path already uses).
+            common = [col for col in new_cols if col in live_cols]
+            c.execute(f"INSERT INTO submissions_new ({', '.join(common)}) "
+                      f"SELECT {', '.join(common)} FROM submissions")
             c.execute("DROP TABLE submissions")
             c.execute("ALTER TABLE submissions_new RENAME TO submissions")
             # keep AUTOINCREMENT continuity: a DROP TABLE keeps the old
@@ -315,6 +345,59 @@ def _init_schema() -> None:
             BEGIN UPDATE analyses SET raw_markdown = '' WHERE id = NEW.id; END;
             """
         )
+        # schema migration: relax raw_markdown NOT NULL on pre-existing DBs.
+        # 2026-12-05 (plan-migrations lot 1): moved BEFORE the analyses
+        # backfill loop so an ancient DB converges in ONE boot: the rebuild
+        # creates the fresh 12-column shape (+ owner_id), then the backfill
+        # loop adds note20_json & co. Positional INSERTs would break on a
+        # live table whose width differs from this DDL, so copy by column
+        # intersection (same pattern as the submissions rebuild). The
+        # rebuild must NOT rename the original table: a RENAME re-points
+        # other tables' FKs (SQLite >= 3.25) at the temporary name and the
+        # later DROP leaves them dangling — instead build analyses_new,
+        # drop the old table, rename the new one: the FKs keep the name
+        # "analyses" throughout.
+        info = {r[1]: r for r in c.execute("PRAGMA table_info(analyses)")}
+        if "raw_markdown" in info and info["raw_markdown"]["notnull"]:
+            live = [r[1] for r in c.execute("PRAGMA table_info(analyses)")]
+            new = ("id", "submission_id", "rubric_id", "overall_level",
+                   "raw_markdown", "matrix_json", "feedback", "fluency_json",
+                   "transcript_json", "status", "error", "created_at",
+                   "owner_id")
+            c.executescript(
+                "CREATE TABLE analyses_new ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                "submission_id INTEGER NOT NULL,"
+                "rubric_id TEXT,"
+                "overall_level TEXT,"
+                "raw_markdown TEXT DEFAULT '',"
+                "matrix_json TEXT,"
+                "feedback TEXT,"
+                "fluency_json TEXT,"
+                "transcript_json TEXT,"
+                "status TEXT NOT NULL DEFAULT 'done',"
+                "error TEXT,"
+                "created_at TEXT NOT NULL,"
+                "owner_id INTEGER"
+                ");")
+            common = [col for col in new if col in live]
+            c.execute(f"INSERT INTO analyses_new ({', '.join(common)}) "
+                      f"SELECT {', '.join(common)} FROM analyses")
+            c.execute("DROP TABLE analyses")
+            c.execute("ALTER TABLE analyses_new RENAME TO analyses")
+            # the old table's trigger was dropped with it (the fresh
+            # CREATE TRIGGER IF NOT EXISTS in the DDL block above ran
+            # BEFORE this rebuild, so it cannot cover this case): re-assert
+            c.execute("CREATE TRIGGER IF NOT EXISTS trg_analyses_raw_default "
+                      "AFTER INSERT ON analyses "
+                      "WHEN NEW.raw_markdown IS NULL "
+                      "BEGIN UPDATE analyses SET raw_markdown = '' "
+                      "WHERE id = NEW.id; END")
+            # keep AUTOINCREMENT continuity: a DROP TABLE keeps the old
+            # sqlite_sequence row, so dedup it (same pattern as submissions)
+            c.execute("DELETE FROM sqlite_sequence WHERE name='analyses'")
+            c.execute("INSERT INTO sqlite_sequence(name, seq) VALUES "
+                      "('analyses', (SELECT MAX(id) FROM analyses))")
         # schema migration: add new columns to pre-existing DBs
         for col in ("fluency_json TEXT", "transcript_json TEXT",
                     "note20_json TEXT", "validated_at TEXT",
@@ -371,29 +454,6 @@ def _init_schema() -> None:
         rub_cols = {r[1] for r in c.execute("PRAGMA table_info(rubrics)")}
         if "meta_json" not in rub_cols:
             c.execute("ALTER TABLE rubrics ADD COLUMN meta_json TEXT")
-        # schema migration: relax raw_markdown NOT NULL on pre-existing DBs
-        info = {r[1]: r for r in c.execute("PRAGMA table_info(analyses)")}
-        if "raw_markdown" in info and info["raw_markdown"]["notnull"]:
-            cols = [r[1] for r in c.execute("PRAGMA table_info(analyses)")]
-            c.executescript(
-                "ALTER TABLE analyses RENAME TO analyses_old;"
-                "CREATE TABLE analyses ("
-                "id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                "submission_id INTEGER NOT NULL,"
-                "rubric_id TEXT,"
-                "overall_level TEXT,"
-                "raw_markdown TEXT DEFAULT '',"
-                "matrix_json TEXT,"
-                "feedback TEXT,"
-                "fluency_json TEXT,"
-                "transcript_json TEXT,"
-                "status TEXT NOT NULL DEFAULT 'done',"
-                "error TEXT,"
-                "created_at TEXT NOT NULL"
-                ");"
-                f"INSERT INTO analyses SELECT {', '.join(cols)} FROM analyses_old;"
-                "DROP TABLE analyses_old;"
-            )
         # 2026-10-06: async job queue — long processing (Whisper transcription,
         # PDF extraction, LLM analysis, run-ai) runs in worker tasks off the
         # request thread; jobs are persisted so the queue survives a restart.
@@ -498,12 +558,16 @@ from .jobs import (
     job_counts, job_get, job_list, job_queue_positions, job_update,
     set_setting,
 )
+from .migrations import SCHEMA_VERSION, registry_state
+from .verify import verify
 
 __all__ = [
     # connector
     "DB_PATH", "_LOCK", "_local", "_conn", "now_iso", "_OWNED_TABLES",
     "_owner", "_scoped", "_rubric_scoped", "init_db", "_init_schema",
     "_ensure_owner_columns", "_migrate_multiuser",
+    # versioned migrations (lot 1)
+    "SCHEMA_VERSION", "registry_state", "verify",
     # rubrics
     "upsert_rubric", "get_rubric", "rubric_matches_mode", "list_rubrics",
     "delete_rubric",

@@ -22,6 +22,8 @@ Travail restant sur BabelGrade, par priorité. L'historique des livraisons
 
 ### Features produit (pas encore démarrées)
 
+0. **Migrations versionnées — lots 2-3** (`docs/plan-migrations.md`, branche `migrations`) : lot 2 = snapshots `VACUUM INTO` + fail-safe `/api/health` + panneau admin « Base » + endpoint restore ; lot 3 = docs/durcissement/CI. Lot 1 livré 2026-12-05 (registre + `verify()` + fixtures v0.1.0/v0.2.0).
+
 2. **Partager corrections & feedback aux élèves via lien sécurisé.** Une URL
    en lecture seule, limitée dans le temps, authentifiée par token, pour une
    analyse donnée, afin qu'un enseignant puisse envoyer son rapport (niveau,

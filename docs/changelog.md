@@ -8,6 +8,72 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-05 — Migrations versionnées, lot 1 : registre + verify() + fixtures (branche `migrations`)
+
+Option A validée par tibo (pas d'ORM/Alembic maintenant ; détail + plan
+complet : `docs/plan-migrations.md`). Le lot 1 donne la traçabilité des
+migrations de schéma, le test de non-régression sur de vieilles bases, et un
+premier filet de sécurité (verify).
+
+**Nouveaux modules** (`app/db/`) :
+- `migrations.py` — table `migrations(version, name, applied_at)`,
+  `SCHEMA_VERSION = 1` (baseline = l'état actuel du schéma), runner
+  forward-only : chaque M applique son travail + insère sa ligne de registre
+  dans la **même transaction** (BEGIN IMMEDIATE → COMMIT, ROLLBACK sur
+  échec → l'app refuse de booter sur une base à moitié migrée). Garde-fou
+  D4.2 : registre PLUS RÉCENT que l'image → `RuntimeError` au boot.
+- `schema_spec.py` — spec déclarative du schéma v1 (tables/colonnes/types,
+  PK, FK, trigger DDL), générée depuis la base vivante (`PRAGMA
+  table_info`/`foreign_key_list`) puis revue. Source de vérité de `verify()`;
+  une migration M00n qui change le schéma doit mettre la spec à jour dans le
+  même commit.
+- `verify.py` — les 6 contrôles du plan D3 (lecture seule, sans effet de
+  bord) : registry (consécutif sans trous, bloquant), schéma vs spec
+  (colonne manquante/type erroné/FK absente = bloquant ; colonne/table
+  inattendue = warning), index nommés (warning), trigger
+  `trg_analyses_raw_default` DDL inchangé (bloquant),
+  `integrity_check` + `foreign_key_check` + `journal_mode=wal` (bloquant
+  sauf wal), cohérence métier (owner_id NULL / orphelins = warning).
+  Rapport `{ok, blocking[], warnings[], details}`.
+- `__init__.py` (connecteur) — `init_db()` appelle `ensure_registry()` +
+  `apply_migrations()` **après** les one-shots historiques (ils sont des
+  *prédicats de détection* : bascules no-ops sur une base à jour, appliqués
+  sur une base ancienne, puis le registre stamp v1). Re-exports
+  `SCHEMA_VERSION`/`registry_state`/`verify`.
+
+**Bugs latents des one-shots historiques corrigés** (la fixture v0.1.0 a
+révélé que les rebuilds positionnels n'étaient convergents QUE pour l'état
+du DB au moment où ils avaient été écrits — exactement le scénario d'une
+base distante plus ancienne) :
+- `submissions` FK rebuild (`REFERENCES tasks(`) : `INSERT SELECT`
+  positionnel (largeur figée) → **copie par intersection de colonnes
+  nommées** (le pattern du chemin broken-state tasks/assignments).
+- `analyses` relax NOT NULL : (a) **rebuild par rename-then-drop** qui
+  laissait les FK d'autres tables pointer vers `analyses_old` (orphan FKs +
+  trigger orphelin) → **rebuild new-table** (CREATE analyses_new → INSERT →
+  DROP analyses → RENAME), re-création explicite du trigger + dedup de
+  `sqlite_sequence` (continuité AUTOINCREMENT) ; (b) INSERT positionnel
+  idem → intersection nommée ; (c) **déplacé AVANT la boucle de backfills**
+  pour convergence en 1 boot.
+
+**Tests** (`tests/test_db_migrations.py`, in-process CI, 23 checks) :
+fixtures SYNTHÉTIQUES versionnées (`scripts/make_fixture_db.py`) :
+`tests/fixtures/db-v010-era.db` (schéma d'époque pré-renommage `tasks`,
+colonnes intermédiaires, données d'époque → chaîne one-shot complète :
+rename, FK rebuild, NOT NULL relax, ALTER backfills, backfill owner + kind,
+stamp v1, données intactes, idempotence au 2ᵉ boot) et
+`tests/fixtures/db-v020-era.db` (schéma courants, sans registre → stamp
+propre = le cas réel de toute install existante). + DB vierge, + bases
+endommagées à la main (colonne DROPpée, orphelin, vraie violation FK) que
+`verify()` détecte, + base « futur » (registre v99) que le boot refuse.
+**Garde-fou prod** (non versionné, à re-jouer après chaque lot) : copie
+online-backup de `data/babelgrade.db` vivante → `init_db` + `verify` →
+compteurs d'objets identiques avant/après, verify ok, WAL intact.
+Résultat lot 1 : PASS (296 submissions / 270 analyses préservées).
+
+État de la branche : `migrations` (plan § « Règle de branche ») ; merge vers
+`main` à la validation de l'ensemble des lots.
+
 ## 2026-12-05 — Chevrons de l'accordéon évaluateur : agrandis + couleur ouverte/fermée
 
 Rapport tibo : sur la page de nouvelle évaluation, les boutons chevrons qui
