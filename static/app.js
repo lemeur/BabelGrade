@@ -1958,10 +1958,22 @@ function wizSaveStep(n){try{localStorage.setItem('babelgrade-wiz-step',String(n)
 function wizFilled(){
   /* Filled = an input that actually feeds the analysis:
      1 a subject selected ("Nouveau sujet" = empty = NOT filled) ·
-     2 student or target · 3 work (text/photo or audio) · 4 grid. */
+     2 a student OR a target level the teacher EXPLICITLY set. The level
+       auto-INHERITED from a subject does NOT count on its own — 2026-12-05
+       (tibo): picking a subject that carries a target level marked this step
+       green with no student selected, which looked stuck/wrong (it only became
+       visible on refresh because mobile Safari/Chrome restore the subject
+       select on reload, re-applying the inherited level). The inherited level
+       is still shown in the "Niveau cible … (hérité du sujet)" pill; it just
+       no longer flips the .done badge / CTA gate by itself. ·
+     3 work (text/photo or audio) · 4 grid. */
+  const student=$('#student').value!=='';
+  const explicitLevel=
+    ($('#assignment').value===''&&$('#target-level').value!=='')    /* no subject: the plain "target level" carousel was set */
+    ||($('#lvl-override').checked&&$('#target-override').value!==''); /* subject: a specific (override) level was chosen */
   return[
     $('#assignment').value!=='',
-    $('#student').value!==''||effectiveTarget()!=='',
+    student||explicitLevel,
     KIND==='oral'?!!currentAudio:($('#written-text').value.trim()!==''||currenasgnFiles.length>0||!!currentCopyPdf),
     !!$('#rubric').value,
   ];

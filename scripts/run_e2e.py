@@ -95,6 +95,7 @@ CANONICAL = [
     "test_evaluator_accordion_mobile.py",
     "test_evaluator_accordion_no_autoclose.py",
     "test_wiz_reentry_roundtrip.py",
+    "test_wiz_student_green.py",
     "test_evaluator_report_open.py",
     # grid / report / i18n split equivalence (byte-identical DOM checks)
     "test_grid_i18n.py",

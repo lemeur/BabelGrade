@@ -8,6 +8,34 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-05 — Fix accordéon évaluateur (suite) : l'étape 2 « Élève & niveau » ne s'illumine plus via le niveau hérité du sujet
+
+2e rapport tibo (mobile) : au **refresh** de la vue nouvelle évaluation, l'étape 2
+restait verte (✓) alors qu'**aucun élève n'était sélectionné**.
+
+**Cause** : le vert `.done` de l'étape 2 venait de `wizFilled()[1]` =
+`student !== '' || effectiveTarget() !== ''`. Choisir un **sujet qui porte un
+niveau cible hérité** (ex. « P3 bare subject · A2 ») remplissait
+`effectiveTarget()` **sans aucun élève** → l'étape 2 passait en vert. Le
+« refresh » est le déclencheur visible car mobile Safari/Chrome **restaureront la
+sélection du sujet** au rechargement (persistance de formulaire), ce qui
+ré-applique le niveau hérité et révèle le badge. (Le vert était déjà présent dès
+que le sujet était sélectionné, même sans refresh.)
+
+**Fix** (`wizFilled()`, `static/app.js`) : l'étape 2 compte désormais comme
+remplie avec (a) un **élève sélectionné**, OU (b) un **niveau cible
+explicitement choisi** par l'enseignant — le carrousel « niveau cible » en mode
+sans sujet, ou le **niveau spécifique/override** quand un sujet est sélectionné.
+Le niveau **hérité** du sujet ne déclenche plus ni le badge `.done` ni le gate de
+la bande CTA. Le niveau hérité reste affiché dans la pastille « Niveau cible A2
+(hérité du sujet) » — seul son pouvoir de marquer l'étape verte a été retiré.
+
+**Tests** : `tests/test_wiz_student_green.py` (mobile 390×844, 7 checks — sujet à
+niveau hérité sans élève ⇒ **pas** de vert ; + élève ⇒ vert ; override explicite
+sans élève ⇒ vert ; cible explicite sans sujet ⇒ vert ; rien ⇒ pas de vert ;
+bande CTA toujours visible quand les 4 étapes sont remplies par le chemin
+élève ; 0 erreurs JS). Ajoutée à `CANONICAL` (`scripts/run_e2e.py`, 47 suites).
+
 ## 2026-12-05 — Fix accordéon évaluateur : les étapes ne s'ouvraient plus après un aller-retour du menu radial
 
 Bug signalé par tibo (mobile) : dans la vue **nouvelle évaluation**, sélectionner
