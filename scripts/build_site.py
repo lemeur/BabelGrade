@@ -28,6 +28,7 @@ OUT = ROOT / "site"
 DEV_DOCS = {
     "architecture": ROOT / "docs" / "architecture.md",
     "async-jobs": ROOT / "docs" / "async-jobs.md",
+    "migrations": ROOT / "docs" / "migrations.md",
     "readme": ROOT / "README.md",
 }
 USER_DOC = ROOT / "docs" / "userguide.md"
@@ -145,6 +146,7 @@ HEAD = """<!doctype html>
       <a href="onepager/onepager.html" {on_one}>One-pager</a>
       <a href="architecture.html" {on_arch}>Architecture</a>
       <a href="async-jobs.html" {on_async}>Async jobs</a>
+      <a href="migrations.html" {on_mig}>Migrations</a>
       <a href="readme.html" {on_readme}>README</a>
       <a class="ext" href="https://github.com/lemeur/BabelGrade">GitHub</a>
     </nav>
@@ -261,9 +263,13 @@ def on(flag: bool) -> str:
 
 
 def page(title: str, body: str, has_mermaid: bool, lang: str = "fr", active: str = "") -> str:
+    # active must EQUAL the DEV_DOCS slug (architecture/async-jobs/migrations)
+    # for the nav highlight to light up — a pre-existing mismatch kept
+    # arch/async dark (only readme, slug==flag, ever worked).
     flags = {"home": active == "home", "guide": active == "guide",
-             "one": active == "one", "arch": active == "arch",
-             "async": active == "async", "readme": active == "readme"}
+             "one": active == "one", "arch": active == "architecture",
+             "async": active == "async-jobs", "mig": active == "migrations",
+             "readme": active == "readme"}
     return HEAD.format(
         lang=lang,
         title=title,
@@ -272,7 +278,7 @@ def page(title: str, body: str, has_mermaid: bool, lang: str = "fr", active: str
         mermaid_run=MERMAID_RUN if has_mermaid else "",
         on_home=on(flags["home"]), on_guide=on(flags["guide"]),
         on_one=on(flags["one"]), on_arch=on(flags["arch"]),
-        on_async=on(flags["async"]),
+        on_async=on(flags["async"]), on_mig=on(flags["mig"]),
         on_readme=on(flags["readme"]),
     )
 

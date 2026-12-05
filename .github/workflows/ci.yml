@@ -11,6 +11,8 @@
 #       tests/test_roster_import.py
 #       tests/test_ui_language_prompt.py
 #       tests/test_p0_state_i18n_js.py   (needs node for `node --check`)
+#       tests/test_db_migrations.py      (versioned migrations, lot 1)
+#       tests/test_db_restore.py         (snapshots + restore, lot 2)
 #   * pytest on the pure unit tests: tests/test_ocr_resnap.py
 #
 # What is NOT in CI:
@@ -55,7 +57,8 @@ jobs:
           set -e
           for t in test_multiuser_smoke test_media_ownership \
                    test_p2_mock_llm_e2e test_roster_import \
-                   test_ui_language_prompt test_p0_state_i18n_js; do
+                   test_ui_language_prompt test_p0_state_i18n_js \
+                   test_db_migrations test_db_restore; do
             echo "=== $t ==="
             python tests/$t.py
           done

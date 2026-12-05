@@ -8,6 +8,163 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-05 — Migrations versionnées, lot 3 : docs + durcissement release (branche `migrations`)
+
+Dernier lot du plan `docs/plan-migrations.md` : le lot 3 livre la
+documentation et les garde-fous autour des lots 1–2, de sorte que le
+dispositif soit exploitable par un humain (docs) et qu'une release qui
+change le schéma passe par une checklist explicite (durcissement).
+
+**Livrés :**
+- `docs/migrations.md` (NOUVEAU) — guide développeur « ajouter une
+  migration M00n » : map des modules (`migrations.py` / `schema_spec.py` /
+  `verify.py` / `snapshots.py` / `db_status.py` / `routes_db.py` /
+  `make_fixture_db.py`), le flux au boot, les règles (spec dans le même
+  commit, destructive → snapshot obligatoire), et la checklist de test.
+  Publiée sur le site GitHub Pages (nouvel onglet « Migrations » de la
+  nav dev).
+- `docs/releasing.md` — nouvelle section « 2b. If the release changes the
+  DB schema » : regénérer les era fixtures, convergence `test_db_migrations`
+  (idempotence au 2ᵉ boot), snapshot+restore `test_db_restore`, garde-fou
+  destructif **sur copie** de la base réelle (jamais sur la base live),
+  smoke du panneau admin.
+- `docs/userguide.md` — nouvelle section §14 « Mises à jour & intégrité de
+  la base » : ce que l'app fait au démarrage (snapshot + migration,
+  refus de boot en cas d'échec), le panneau ⚙ Données → « Intégrité de
+  la base », et quoi faire si le démarrage refuse.
+- `scripts/build_site.py` — migration.md ajouté à `DEV_DOCS` + lien nav
+  « Migrations » + flag `on_mig`. **Pitfall corrigé au passage :** le
+  surlignage de nav ne fonctionnait que pour `readme` (slug == flag par
+  hasard) — `arch` recevait `"arch"` au lieu de `"architecture"` et
+  `async` au lieu de `"async-jobs"`, donc Architecture/Async jobs
+  restaient gris ; les flags égalisent maintenant le slug de `DEV_DOCS`.
+- `TODO.md` — item 0 « Migrations versionnées — terminé ✓ » (lots 1–3 ;
+  reste le merge vers `main` quand tibo valide).
+
+**Vérifié :** build site OK (12 entrées, `site/migrations.html` généré),
+`/api/health` rapporte `db.schema_version=1, migrations.complete=true` sur
+le serveur live.
+
+## 2026-12-05 — Migrations versionnées, lot 2 : snapshots + fail-safe + `/api/health` + panneau admin « Base » (branche `migrations`)
+
+Suite du lot 1 (même branche). Ce lot installe le filet de sécurité complet
+autour des migrations : un snapshot `VACUUM INTO` cohérent avant chaque
+migration réellement exécutée, un fail-safe sur le boot, un état de la base
+dans `/api/health`, et un panneau admin pour vérifier/restaurer.
+
+**Nouveaux modules** (`app/db/`) :
+- `snapshots.py` — `snapshot_before(db, pre_version, hard=False) -> path|None`
+  (contrôle d'espace D2 : `VACUUM INTO` depuis une connexion en lecture
+  seule, hors transaction, mode `delete` donc pas de `-wal`/`-shm` à
+  copier ; split soft/hard : les migrations additives peuvent s'exécuter
+  sans snapshot si le disque est court — flag `LAST_SNAPSHOT` exposé au
+  `health` ; une migration **destructive** exige le snapshot, sinon le boot
+  est refusé). Nommage `babelgrade.db.snap-<utc>-v<N>.db` (N = version
+  **pré**-migration, contenu réel du fichier) + sidecar `.json`.
+  `prune()` : rétention K = `BABELGRADE_SNAPSHOT_KEEP` (défaut 5, les
+  fichiers `.pre-restore-*` comptent dans K) + budget global
+  `BABELGRADE_SNAPSHOT_MAX_MB` (défaut 1024 Mo). `list_snapshots()`
+  (taille + version lue en `ro` dans chaque fichier), `restore()`
+  (integrity_check en `ro` → refus D4.2 si le snapshot est PLUS RÉCENT
+  que l'image → le DB dépossédé est gardé `<db>.pre-restore-<ts>` puis
+  `os.replace(snapshot, db)` → re-migration forward via le runner +
+  verify, tout dans le rapport renvoyé).
+- `db_status.py` — l'état compact et bon marché du D3 : `registry_state`
+  (check 1 uniquement, ~ms) + inventaire des snapshots. Le `verify()`
+  complet reste on-demand (le tick `/api/health` ne joue PAS la suite
+  6-checks toutes les 4 s).
+
+**Hook dans le runner** (`migrations.py`) : avant chaque M réellement
+exécutée, snapshot de la base **via le chemin de la connexion elle-même**
+(`PRAGMA database_list` — le runner ne sait pas de quel fichier il parle,
+les tests le repointent). Flag `Migration.destructive` (défaut `False` ;
+le baseline v1 est un pure stamp → additive) ; `apply_migrations` capture
+`sqlite3.Error` autour du snapshot (échec transitoire sur une migration
+soft → on procède, flag levé ; sur une destructive → re-raised, rien n'a
+été modifié).
+
+**`/api/health`** (`routes_health.py`) : nouveau champ `db` (D3) =
+`db_status(DB_PATH)` + `ok`. Une base cassée ne doit PAS masquer l'état
+LLM/Whisper : tout exception → `db = {ok: False, error: "unavailable"}`,
+le `ok` global reste `true`.
+
+**Panneau admin « Base »** (`app/routes_db.py` + UI) :
+- `GET /api/admin/db/status` — schema version, registre, liste des
+  snapshots (+ le flag skip du dernier).
+- `GET /api/admin/db/verify` — rapport complet 6-checks (bloquant /
+  warnings), lecture seule.
+- `POST /api/admin/db/restore` — `{"name": "<db>.snap-…-vN.db", "confirm":
+  "RESTORE"}` (confirmation littérale obligatoire, le même pattern que
+  `/api/admin/reset-database`). Le nom doit commencer par `<dbname>.snap-`
+  ou `<dbname>.pre-restore-` (on ne restaure JAMAIS un fichier étranger),
+  et le fichier doit exister. 409 si le snapshot est plus récent que
+  l'image (D4.2), 500 avec message sinon. Le DB dépossédé reste sur disque
+  comme repli (compte dans la rétention K).
+- UI : entrée « Database integrity / Intégrité de la base / … » dans le
+  menu ⚙ Data (après Purge, avant le `hr` de la zone danger) + panneau
+  modal (`#db-overlay`) : schéma v + migrations appliquées/attendues +
+  dernier snapshot + bouton **Vérifier** (rapport lisible) + liste des
+  snapshots avec taille/version/horodatage + bouton **Restaurer** par
+  snapshot (confirmation `confirm()` avec le texte du D4.2). i18n 4×4
+  (17 clés `db.*` nouvelles ; 4 clés mortes retirées en post-audit :
+  `db.applied`/`db.verifyBlocking`/`db.verifyWarnings`/`db.verifyNever`).
+
+**Robustesse du connecteur** (`db/__init__.py::_conn`) : après un
+`os.replace` (restore), les connexions en cache pointent vers le VIEUX
+inode. Comparaison d'inode à chaque `_conn()` : si le fichier a changé
+depuis l'ouverture → on referme et on rouvre. Pas de reconnexion explicite
+à orchestrer, le re-pointage est automatique (noté dans la docstring du
+route handler de restore).
+
+**Fix latent découvert par le test de restore** : `check_coherence`
+(`verify.py`) faisait `SELECT COUNT(*) FROM <tbl>` sur les tables owned
+**sans vérifier qu'elles existent** → un `DROP TABLE students` (le cas
+exact d'une base corrompue qu'on veut vérifier) levait une `OperationalError`
+→ 500 au lieu d'un rapport de vérification correct. Corrigé : la liste
+des tables live est d'abord lue depuis `sqlite_master`, et la check
+cohérence ne touche que les tables présentes (une table manquante est
+déjà flaggée bloquante par `check_schema`).
+
+**Tests** :
+- `tests/test_db_restore.py` (in-process, CI) — 24 checks : boot sur la
+  fixture v0.2.0 (registre stampé à v1 + snapshot pré-migration + données
+  intactes), `/api/admin/db/status` + `/verify` sains, corromption
+  (`DROP TABLE students` + orphelin FK-off), verify rapporte bloquant,
+  restore via API → données == snapshot, `.pre-restore-*` gardé, registre
+  v1, verify ok ; **session pré-migration correctement invalidée**
+  (401 avec l'ancien cookie, re-login requis), snapshot v99 > image →
+  409 et DB intacte. ⚠️ PITFALL D'ORDRE DE BOOT (le test en a fait les
+  frais 3 fois) : le fixture doit être copé **AVANT** `import app.main` —
+  `main.py` exécute `init_db()` à l'import sur le `dbfile`, qui crée le
+  schéma + un `-wal`/`-shm` ; un `shutil.copy` fait APRÈS laisse le WAL
+  stales qui se rejoue sur la fixture au connect suivant et la crible.
+  En corollaire, la fixture v0.2.0 a déjà un user → `/api/auth/register`
+  403 (« le premier compte existe »), le test doit authentifier l'utilisateur
+  pré-existant.
+- `tests/test_db_admin_panel.py` (live Playwright, ajouté à `CANONICAL`
+  de `scripts/run_e2e.py` → le self-check de découverte du runner est
+  satisfait) — 16 checks : le menu Data n'est visible QUE hors Home
+  (`body.home-active #menu-data-wrap{display:none}` — la suite navigue
+  vers Assignments d'abord), le panneau s'ouvre avec les bons compteurs
+  (== l'API `/api/admin/db/status`), le bouton Vérifier renvoie le rapport
+  « Base saine » sur la base réelle de la VM, Esc ferme, et le
+  titre/libellé du menu rendent correctement en FR/EN/ES/DE (switch
+  live `[data-lang]`, la convention du repo).
+- Chiffres vert lot 2 : `ruff check .` ✓, i18n 4×4 0 mismatch ✓,
+  `node --check` (10 scripts front) ✓, in-process CI ✓ (multiuser_smoke,
+  media_ownership, mock_llm_e2e, roster_import, ui_language_prompt,
+  p0_state_i18n_js, db_migrations, db_restore, wal_concurrency,
+  v5_queue_position), Playwright live `test_db_admin_panel` 16/16 ✓.
+
+État de la branche : `migrations` (plan § « Règle de branche ») ; le
+merge vers `main` attend la fin du lot 3 (docs/durcissement/CI).
+**Note de reprise** : le lot 2 a été livré en 2 temps — cette session a
+pris le relais d'une session qui s'était coupée au milieu de
+l'implémentation ; l'implémentation existante (modules + UI + routes)
+était dans le working tree non commité, et seule la suite de test restait
+rouge (3 checks, cause : le pitfall d'ordre de boot ci-dessus, et le
+mauvais modèle d'auth après restore).
+
 ## 2026-12-05 — Migrations versionnées, lot 1 : registre + verify() + fixtures (branche `migrations`)
 
 Option A validée par tibo (pas d'ORM/Alembic maintenant ; détail + plan

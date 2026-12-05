@@ -23,6 +23,7 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 
 # Migration apply: schema work on a connection (registry row is written
 # by the runner, in the same transaction).
@@ -38,6 +39,11 @@ class Migration:
     version: int
     name: str
     apply: Apply
+    destructive: bool = False
+    """D2: a destructive migration (table rebuild, data rewrite) REQUIRES a
+    snapshot to proceed (hard fail-safe); an additive one (ADD COLUMN,
+    CREATE TABLE/INDEX) may proceed without it, flagged via LAST_SNAPSHOT.
+    The baseline v1 is a pure stamp → additive."""
 
 
 def _apply_v1(conn: sqlite3.Connection) -> None:
@@ -50,6 +56,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline-2026-12-05", _apply_v1),
     # M002+ : chaque future migration = une entrée ici (apply idempotent
     # et convergent, même transaction que la ligne de registre).
+    # Marquer `destructive=True` tout rebuild/rewrite de données.
 )
 
 SCHEMA_VERSION = max(m.version for m in MIGRATIONS)
@@ -89,6 +96,15 @@ def registry_state(c: sqlite3.Connection) -> dict:
     }
 
 
+def _db_path_from(c: sqlite3.Connection) -> Path:
+    """The live database FILE of connection `c` (PRAGMA database_list,
+    'main'). Deriving it from the connection keeps the runner decoupled
+    from the connector's DB_PATH module attribute (tests repoint it)."""
+    row = c.execute("PRAGMA database_list").fetchone()
+    # row = (seq, name, file)
+    return Path(row[2])
+
+
 def apply_migrations(c: sqlite3.Connection) -> list[int]:
     """Run all pending migrations (version > applied), each atomic with
     its registry row. Returns the list of versions applied this call
@@ -105,6 +121,23 @@ def apply_migrations(c: sqlite3.Connection) -> list[int]:
     for m in MIGRATIONS:
         if m.version in done:
             continue
+        # D2/D4: safety snapshot BEFORE each migration actually run.
+        # pre_version = last applied version (0 = no registry yet). Soft for
+        # additive migrations (may skip on short space, flagged), hard for
+        # destructive ones (raises → app refuses to boot, nothing modified).
+        pre_version = max(done) if done else 0
+        from . import snapshots as _snap  # lazy: snapshots imports migrations
+        try:
+            _snap.snapshot_before(_db_path_from(c), pre_version,
+                                  hard=m.destructive)
+        except sqlite3.Error:
+            # VACUUM INTO needs the DB file; if it transiently fails on a
+            # soft migration we proceed flagged, on a hard one we surface it.
+            _snap.LAST_SNAPSHOT.update(
+                {"status": "insufficient_space",
+                 "skipped_reason": "snapshot read failed"})
+            if m.destructive:
+                raise
         # schema work + registry row in ONE transaction. (Any open
         # transaction from the boot path is flushed first; the runner
         # never starts one itself — the boot DDL above commits its own.)

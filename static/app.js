@@ -364,7 +364,9 @@ async function api(path,opt={}){
        are excluded: login legitimately 401s with "invalid credentials" and
        that error must surface inline in the gate, not trigger a re-gate loop. */
     if(r.status===401&&path.indexOf('/api/auth/')!==0)authBoot();
-    throw new Error(msg||('HTTP '+r.status));}
+    const err=new Error(msg||('HTTP '+r.status));
+    err.status=r.status;  // 2026-12-05: status for the DB restore 409 path
+    throw err;}
   return r.json();
 }
 
@@ -572,6 +574,7 @@ menuData.addEventListener('click',async e=>{
   if(act==='export'){window.open('/api/students/csv','_blank');return;}
   if(act==='import'){$('#menu-import-file').click();return;}
   if(act==='purge'){openStudentPurge();return;}
+  if(act==='db'){openDbPanel();return;}
   if(act==='reset'||act==='wipe'){
     const wipe=act==='wipe';
     const msg=wipe?t('menu.confirmWipe'):t('menu.confirmReset');
@@ -779,6 +782,87 @@ $('#spurge-cancel').onclick=closeStudentPurge;
 $('#student-purge-overlay').addEventListener('click',e=>{if(e.target===e.currentTarget)closeStudentPurge();});
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!$('#student-purge-overlay').classList.contains('hide'))closeStudentPurge();});
+
+/* ---------------- Database integrity panel (plan-migrations lot 2) ----
+   Opened from the Data menu. Read-only view of schema version, migration
+   registry, snapshots; a "Verify" button runs the full 6-check report;
+   a per-snapshot "Restore" button (type-RESTORE-confirmed). */
+function closeDbPanel(){$('#db-overlay').classList.add('hide');}
+function dbSnapKindLabel(k){return k==='pre-restore'?t('db.kindPre'):t('db.kindSnapshot');}
+function dbFmtTs(iso){
+  try{const d=new Date(iso);return d.toLocaleString();}catch(_){return iso||'';}
+}
+async function dbLoadStatus(){
+  const box=$('#db-overlay');
+  try{
+    const s=await api('/api/admin/db/status');
+    $('#db-schema-ver').textContent=s.schema_version;
+    const ap=(s.migrations&&s.migrations.applied)||[];
+    $('#db-mig-applied').textContent=ap.length;
+    $('#db-mig-expected').textContent=s.schema_version;
+    $('#db-mig-state').textContent=s.migrations&&s.migrations.complete?'· '+t('db.complete'):('· '+t('db.pending'));
+    const snaps=s.snapshots.list||[];
+    $('#db-snap-count').textContent=snaps.length;
+    $('#db-snap-skipped').classList.toggle('hide',!s.snapshot_skipped);
+    const list=$('#db-snap-list');list.innerHTML='';
+    if(!snaps.length){list.innerHTML='<div class="muted" style="font-size:13px">'+t('db.noSnapshots')+'</div>';}
+    else for(const sn of snaps){
+      const row=document.createElement('div');
+      row.style.cssText='display:flex;align-items:center;gap:10px;font-size:13px;padding:6px 0;border-bottom:1px solid var(--line)';
+      row.innerHTML='<div style="flex:1;min-width:0"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(sn.name)+'</div>'
+        +'<div class="muted">'+dbSnapKindLabel(sn.kind)+(sn.version!=null?' · '+t('db.version')+' v'+sn.version:'')
+        +' · '+t('db.size')+' '+sn.size_mb+' Mo · '+t('db.when')+' '+dbFmtTs(sn.ts)+'</div></div>'
+        +(sn.kind==='snapshot'?'<button class="btn sm" data-snap="'+esc(sn.name)+'" data-i18n="db.restore">Restore</button>':'');
+      list.appendChild(row);
+    }
+    list.querySelectorAll('[data-snap]').forEach(b=>b.addEventListener('click',()=>dbRestore(b.dataset.snap)));
+  }catch(err){
+    $('#db-snap-list').innerHTML='<div style="font-size:13px;color:#b91c1c">status: '+esc(err.message)+'</div>';
+  }
+}
+async function dbRunVerify(){
+  const res=$('#db-verify-result'),st=$('#db-verify-state');
+  res.classList.add('hide');st.textContent='…';
+  try{
+    const r=await api('/api/admin/db/verify');
+    st.textContent=r.ok?t('db.verifyOk'):('✕');
+    let html='';
+    (r.blocking||[]).forEach(m=>{html+='<div style="font-size:13px;color:#b91c1c">✕ '+esc(m)+'</div>';});
+    (r.warnings||[]).forEach(m=>{html+='<div style="font-size:13px;color:#b45309">⚠ '+esc(m)+'</div>';});
+    if(r.ok&&!(r.blocking||[]).length&&!(r.warnings||[]).length)
+      html='<div style="font-size:13px;color:#15803d">✓ '+t('db.verifyOk')+'</div>';
+    res.innerHTML=html;res.classList.remove('hide');
+  }catch(err){st.textContent='err';res.innerHTML='<div style="font-size:13px;color:#b91c1c">'+esc(err.message)+'</div>';res.classList.remove('hide');}
+}
+async function dbRestore(name){
+  if(!confirm(t('db.restoreConfirm')))return;
+  try{
+    const r=await api('/api/admin/db/restore',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:name,confirm:'RESTORE'})});
+    let msg=t('db.restoreDone');
+    if(r.migrations_reapplied&&r.migrations_reapplied.length)
+      msg+=' · '+r.migrations_reapplied.length+' '+t('db.migrations').toLowerCase();
+    toast('✓ '+msg,5000);
+    await dbLoadStatus();
+  }catch(err){
+    // 409 = the D4.2 no-downgrade refusal (a snapshot newer than this image)
+    if(err.status===409)toast(t('db.restoreFuture'),6000);
+    else toast('✕ '+esc(err.message),6000);
+  }
+}
+function openDbPanel(){
+  $('#db-overlay').classList.remove('hide');
+  $('#db-verify-result').classList.add('hide');
+  $('#db-verify-state').textContent='';
+  dbLoadStatus();
+}
+$('#db-cancel').onclick=closeDbPanel;
+$('#db-verify-btn').onclick=dbRunVerify;
+$('#db-overlay').addEventListener('click',e=>{if(e.target===$('#db-overlay'))closeDbPanel();});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('#db-overlay').classList.contains('hide'))closeDbPanel();});
+
 
 /* ---- per-student level evolution ("Stats" time chart, 2026-10-12) ----
    Opened from the 📈 button on a Students row. Fetches

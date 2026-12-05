@@ -119,6 +119,8 @@ CANONICAL = [
     "test_ux_mobile_portrait.py",
     # v5 queue-position UI
     "test_v5_queue_position_ui.py",
+    # plan-migrations lot 2 — DB integrity admin panel
+    "test_db_admin_panel.py",
 ]
 
 

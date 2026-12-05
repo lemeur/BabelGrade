@@ -159,25 +159,39 @@ def check_integrity(c: sqlite3.Connection) -> dict:
 
 
 def check_coherence(c: sqlite3.Connection) -> dict:
-    """Check 6 — business coherence (owner backfill, orphan analyses)."""
+    """Check 6 — business coherence (owner backfill, orphan analyses).
+
+    Resilient to a dropped table: check_schema already flags a missing
+    table as blocking; coherence must not itself raise a 500 on top of it.
+    """
     warnings = []
     details = {}
-    users = c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-    if users:
-        for tbl in _OWNED_NO_OWNER_EXCEPT_PRESET:
-            n = c.execute(f"SELECT COUNT(*) FROM {tbl} WHERE owner_id IS NULL").fetchone()[0]
-            if n:
-                warnings.append(f"coherence: {n} row(s) in `{tbl}` without owner_id")
-                details[tbl] = n
-        n = c.execute("SELECT COUNT(*) FROM rubrics WHERE owner_id IS NULL "
-                      "AND is_preset=0").fetchone()[0]
-        if n:
-            warnings.append(f"coherence: {n} custom rubric(s) without owner_id")
-    n_orph = c.execute(
-        "SELECT COUNT(*) FROM analyses a LEFT JOIN submissions s "
-        "ON a.submission_id=s.id WHERE s.id IS NULL").fetchone()[0]
-    if n_orph:
-        warnings.append(f"coherence: {n_orph} orphan analysis row(s)")
+    live = {r[0] for r in c.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    if "users" in live:
+        users = c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        if users:
+            for tbl in _OWNED_NO_OWNER_EXCEPT_PRESET:
+                if tbl not in live:
+                    continue  # check_schema flags the missing table
+                n = c.execute(
+                    f"SELECT COUNT(*) FROM {tbl} WHERE owner_id IS NULL").fetchone()[0]
+                if n:
+                    warnings.append(f"coherence: {n} row(s) in `{tbl}` "
+                                    "without owner_id")
+                    details[tbl] = n
+            if "rubrics" in live:
+                n = c.execute("SELECT COUNT(*) FROM rubrics WHERE owner_id IS "
+                              "NULL AND is_preset=0").fetchone()[0]
+                if n:
+                    warnings.append(f"coherence: {n} custom rubric(s) without "
+                                    "owner_id")
+    if {"analyses", "submissions"} <= live:
+        n_orph = c.execute(
+            "SELECT COUNT(*) FROM analyses a LEFT JOIN submissions s "
+            "ON a.submission_id=s.id WHERE s.id IS NULL").fetchone()[0]
+        if n_orph:
+            warnings.append(f"coherence: {n_orph} orphan analysis row(s)")
     return {"ok": True, "blocking": [], "warnings": warnings, "details": details}
 
 

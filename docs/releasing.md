@@ -19,6 +19,35 @@ ruff check .                    # same check as CI
 
 Also make sure CI is green on `main` (*Actions* tab).
 
+### 2b. If the release changes the DB schema
+
+Any release that adds or modifies a migration in `app/db/migrations.py`
+(schema change, data backfill, table rebuild) must pass this checklist
+**before** the tag — the safety net is exactly what protects remote
+installations we cannot reach:
+
+1. **Regenerate the era fixtures** (synthetic data only — rule of content):
+   `python3 scripts/make_fixture_db.py`.
+2. **Convergence on old-era bases**: `python tests/test_db_migrations.py` —
+   the v0.1.0-era fixture must converge to the new `SCHEMA_VERSION` with its
+   data intact, and a second boot must be a strict no-op (idempotence).
+3. **Snapshot + restore**: `python tests/test_db_restore.py` — a pre-migration
+   snapshot is taken on boot, a corrupted DB restores to exactly the snapshot
+   state (`.pre-restore-*` kept, verify ok), and a future-dated snapshot is
+   refused with 409.
+4. **Destructive migrations** (`Migration(..., destructive=True)`): additionally
+   run the prod guardrail on a **copy** of a real database — copy
+   `data/babelgrade.db` to a scratch volume, point `BABELGRADE_DB_PATH` at the
+   copy, boot the new image, then `verify()` and compare the object counts
+   before/after. **Never against the live database.**
+5. **Smoke the admin panel**: boot the new image on a fixture-era copy, open
+   *Data → Database integrity* — schema version must show the new version and
+   the pre-migration snapshot must be listed.
+
+If the migration is purely additive and the three in-process suites above are
+green, that is enough for the release (the snapshot hook runs automatically on
+every real boot of an old base — lot 2).
+
 ## 3. Build the archive
 
 ```bash
