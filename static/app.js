@@ -1994,10 +1994,23 @@ function wizSync(){
   const bar=$('#view-analyze .card.an-actions');
   if(bar)bar.classList.toggle('cta-waiting',!filled.every(Boolean));
 }
+/* 2026-12-05 (tibo): wizInit is called on EVERY evaluator re-entry
+   (_evaluatorEnter → ui-nav.js), but it MUST attach its listeners only ONCE.
+   The old code re-added a new delegated click handler + 2 input listeners +
+   a MutationObserver on #view-analyze on each re-entry; anonymous arrows are
+   never deduped by addEventListener, so after one round-trip through the
+   radial menu (home → Évaluer > Sur sujet) TWO identical click handlers fired
+   per tap: the chevron toggle ran open→close and no accordion step would open
+   again (the persisted wiz-step state looked "stuck"). The handlers are
+   delegated on #view-analyze and survive every view swap / mode-field
+   re-render, so attach them once (guarded by the module-level _WIZ_WIRED flag);
+   re-entries just re-run wizSync() to repaint the .done/.cur/.open states. */
+let _WIZ_WIRED=false;
 function wizInit(){
   /* accordion headers: click is a TOGGLE (2026-11-28 round 2) — clicking the
      open step closes it (n=0); clicking a closed step opens it. The header
      listeners are delegated, so they survive mode-field re-renders. */
+  if(!_WIZ_WIRED){_WIZ_WIRED=true;
   $('#view-analyze').addEventListener('click',e=>{
     const hd=e.target.closest('.acc-hd');
     if(!hd||!hd.dataset.wzHd)return;
@@ -2042,6 +2055,7 @@ function wizInit(){
   $('#view-analyze').addEventListener('change',_wizDeb);
   $('#view-analyze').addEventListener('input',_wizDeb);
   new MutationObserver(_wizDeb).observe($('#view-analyze'),{subtree:true,childList:true,characterData:true});
+  }   /* end if(!_WIZ_WIRED) */
   wizSync();
 }
 /* ---------------- mode toggle & file drops ---------------- */

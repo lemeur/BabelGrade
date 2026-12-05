@@ -8,6 +8,40 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-05 — Fix accordéon évaluateur : les étapes ne s'ouvraient plus après un aller-retour du menu radial
+
+Bug signalé par tibo (mobile) : dans la vue **nouvelle évaluation**, sélectionner
+un sujet (étape 1) puis un élève (étape 2), partir sur un autre onglet via le
+menu radial (ex. *Analyser > Grilles*), puis revenir via *Évaluer > Sur sujet*
+→ **plus aucune section d'accordéon ne s'ouvrait** — alors même que le `localStorage`
+(`babelgrade-wiz-step`) portait bien l'étape ouverte, la page paraissait « bloquée ».
+
+**Cause racine** (`static/app.js`, `wizInit()` + `static/ui-nav.js:140`) :
+`_evaluatorEnter()` (appelé à **chaque** ré-entrée de l'évaluateur, donc à
+chaque retour via le menu radial) relançait `wizInit()`, qui **rajoutait** à
+chaque fois un nouveau handler `click` délégué + 2 listeners `input`/`change`
++ un `MutationObserver` sur `#view-analyze`. Les handlers anonymes ne sont
+jamais dédupliqués par `addEventListener` : après un seul aller-retour, **deux**
+handlers identiques se déclenchaient par tap → le toggle chevron tournait
+`ouvrir→fermer` et chaque clic finissait sur l'état fermé. (Vérifié live :
+le handler se déclenchait 2× par tap après un round-trip, 3× après deux.)
+
+**Fix** : les handlers sont délégués sur `#view-analyze` et survivent à tout
+swap de vue / re-render du mode-field, donc ils ne sont attachés **qu'une seule
+fois** (flag module-level `_WIZ_WIRED`). Les ré-entrées se contentent de
+re-lancer `wizSync()` pour peindre les états `.done`/`.cur`/`.open`. La
+persistance `babelgrade-wiz-step` (localStorage) n'a pas changé — seul le
+contrôle de l'ouverture des sections était en cause.
+
+**Tests** : `tests/test_wiz_reentry_roundtrip.py` (nouvelle suite live, mobile
+390×844, 10 checks — enregistre le handler via un wrapper `wizOpen` pour
+prouver qu'il ne se déclenche **qu'une fois** par tap après 2 round-trips, que
+le chevron ré-ouvre/ferme toujours, et que les badges `.done`/CTA se repeignent).
+Ajoutée à la liste `CANONICAL` de `scripts/run_e2e.py` (46 suites, self-check ✓).
+Suites existantes vertes : `test_evaluator_accordion_mobile.py`,
+`test_evaluator_accordion_no_autoclose.py`, `test_p1_wizard.py`,
+`test_radial_linear_cursor.py`, `test_p8_home.py`.
+
 ## 2026-12-04 — P3.12 : la régression E2E live en une commande (`make e2e`)
 
 P3.11 a rendu le P0.1 i18n « éternel » (le check vivante). Ce P3.12 est le même
