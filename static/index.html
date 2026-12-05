@@ -167,6 +167,7 @@
           <button data-act="export" data-i18n="menu.export">Export students CSV</button>
           <button data-act="import" data-i18n="menu.import">Import students CSV</button>
           <button data-act="purge" data-i18n="menu.purge">Purge by classroom prefix</button>
+          <button data-act="db" data-i18n="db.menu">Database integrity</button>
           <hr>
           <button data-act="reset" class="danger-act" data-i18n="menu.reset">Reset database</button>
           <button data-act="wipe" class="danger-act" data-i18n="menu.wipe">Reset + wipe files</button>
@@ -573,6 +574,43 @@
         <button class="btn danger" id="s-purge-go" data-i18n="st.purgeBtn">Purge</button>
       </div>
       <div id="s-purge-preview-result" class="hide" style="margin-top:10px"></div>
+    </div>
+  </div>
+
+  <!-- Database integrity panel (plan-migrations lot 2): schema version,
+       migrations, snapshots + verify report + restore. Data menu item. -->
+  <div id="db-overlay" class="modal-overlay hide">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
+        <h3 style="margin:0" data-i18n="db.panel">Database integrity</h3>
+        <button class="btn sm ghost" id="db-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
+
+      <div style="margin-top:12px;display:flex;gap:18px;flex-wrap:wrap;font-size:14px">
+        <div>
+          <div class="muted" data-i18n="db.schema">Schema</div>
+          <div style="font-weight:600">v<span id="db-schema-ver">…</span></div>
+        </div>
+        <div>
+          <div class="muted" data-i18n="db.migrations">Migrations</div>
+          <div style="font-weight:600"><span id="db-mig-applied">…</span> / <span id="db-mig-expected">…</span> <span id="db-mig-state" class="muted"></span></div>
+        </div>
+        <div>
+          <div class="muted" data-i18n="db.snapshots">Snapshots</div>
+          <div style="font-weight:600"><span id="db-snap-count">…</span></div>
+        </div>
+      </div>
+      <div id="db-snap-skipped" class="hide" style="margin-top:6px;font-size:13px;color:#b45309" data-i18n="db.snapSkipped">last snapshot skipped (insufficient space)</div>
+
+      <div style="margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn" id="db-verify-btn" data-i18n="db.verifyNow">Verify</button>
+        <span class="muted" data-i18n="db.lastVerify">Last verify</span>
+        <span id="db-verify-state" class="muted">…</span>
+      </div>
+      <div id="db-verify-result" class="hide" style="margin-top:10px"></div>
+
+      <div class="muted" style="margin-top:18px;font-size:13px" data-i18n="db.snapshots">Snapshots</div>
+      <div id="db-snap-list" style="margin-top:6px"></div>
     </div>
   </div>
 

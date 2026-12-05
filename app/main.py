@@ -16,9 +16,9 @@ from fastapi.staticfiles import StaticFiles
 
 from . import auth, db, jobs
 from . import (routes_admin, routes_analyses, routes_analyze,
-               routes_annotate, routes_assignments, routes_auth, routes_docs,
-               routes_files, routes_health, routes_jobs, routes_rubrics,
-               routes_roster, routes_students)
+               routes_annotate, routes_assignments, routes_auth, routes_db,
+               routes_docs, routes_files, routes_health, routes_jobs,
+               routes_rubrics, routes_roster, routes_students)
 from .config import STATIC_DIR
 from .media import _migrate_default_titles, seed_rubrics
 
@@ -68,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_students.router)
     app.include_router(routes_assignments.router)
     app.include_router(routes_admin.router)
+    app.include_router(routes_db.router)
     app.include_router(routes_analyze.router)
     # NOTE (2026-10-17): routes_annotate MUST be mounted before
     # routes_analyses — FastAPI matches in registration order, so
