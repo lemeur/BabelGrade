@@ -187,8 +187,12 @@ main{padding:26px 0 60px}
    mobile rows where .wz-lab gets truncated. */
 .wz-chev{flex:0 0 auto;width:30px;height:30px;border-radius:50%;display:inline-flex;
   align-items:center;justify-content:center;background:#fff;border:1.5px solid var(--line);
-  color:var(--muted);font-size:15px;line-height:1;
+  color:var(--muted);
   transition:transform .18s,background .18s,border-color .18s,color .18s}
+/* 2026-12-05 (tibo round 2): the glyph is now an inline SVG (17px) — the bare
+   ▾ font char looked too thin/small inside the 30px disc. stroke:currentColor
+   so it follows the muted/open-colour flip below. */
+.wz-chev svg{width:17px;height:17px;flex:0 0 auto}
 .acc-item.open .wz-chev{transform:rotate(180deg);background:var(--acc);
   border-color:var(--acc);color:#fff}
 /* collapse/expand without display:none. .acc-item.open .acc-body (0,3,0)
