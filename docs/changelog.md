@@ -8,6 +8,43 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-05 — Migrations versionnées, lot 3 : docs + durcissement release (branche `migrations`)
+
+Dernier lot du plan `docs/plan-migrations.md` : le lot 3 livre la
+documentation et les garde-fous autour des lots 1–2, de sorte que le
+dispositif soit exploitable par un humain (docs) et qu'une release qui
+change le schéma passe par une checklist explicite (durcissement).
+
+**Livrés :**
+- `docs/migrations.md` (NOUVEAU) — guide développeur « ajouter une
+  migration M00n » : map des modules (`migrations.py` / `schema_spec.py` /
+  `verify.py` / `snapshots.py` / `db_status.py` / `routes_db.py` /
+  `make_fixture_db.py`), le flux au boot, les règles (spec dans le même
+  commit, destructive → snapshot obligatoire), et la checklist de test.
+  Publiée sur le site GitHub Pages (nouvel onglet « Migrations » de la
+  nav dev).
+- `docs/releasing.md` — nouvelle section « 2b. If the release changes the
+  DB schema » : regénérer les era fixtures, convergence `test_db_migrations`
+  (idempotence au 2ᵉ boot), snapshot+restore `test_db_restore`, garde-fou
+  destructif **sur copie** de la base réelle (jamais sur la base live),
+  smoke du panneau admin.
+- `docs/userguide.md` — nouvelle section §14 « Mises à jour & intégrité de
+  la base » : ce que l'app fait au démarrage (snapshot + migration,
+  refus de boot en cas d'échec), le panneau ⚙ Données → « Intégrité de
+  la base », et quoi faire si le démarrage refuse.
+- `scripts/build_site.py` — migration.md ajouté à `DEV_DOCS` + lien nav
+  « Migrations » + flag `on_mig`. **Pitfall corrigé au passage :** le
+  surlignage de nav ne fonctionnait que pour `readme` (slug == flag par
+  hasard) — `arch` recevait `"arch"` au lieu de `"architecture"` et
+  `async` au lieu de `"async-jobs"`, donc Architecture/Async jobs
+  restaient gris ; les flags égalisent maintenant le slug de `DEV_DOCS`.
+- `TODO.md` — item 0 « Migrations versionnées — terminé ✓ » (lots 1–3 ;
+  reste le merge vers `main` quand tibo valide).
+
+**Vérifié :** build site OK (12 entrées, `site/migrations.html` généré),
+`/api/health` rapporte `db.schema_version=1, migrations.complete=true` sur
+le serveur live.
+
 ## 2026-12-05 — Migrations versionnées, lot 2 : snapshots + fail-safe + `/api/health` + panneau admin « Base » (branche `migrations`)
 
 Suite du lot 1 (même branche). Ce lot installe le filet de sécurité complet

@@ -350,5 +350,47 @@ direct · 3. Phase et durée de chaque tâche · 4. *Suivre* une tâche en direc
 - Une tâche en erreur : le message s'affiche ici même ; c'est souvent l'IA qui
   est indisponible, ou un audio illisible.
 
-*Documentation technique (architecture, file de tâches, README) : dans la
-navigation du site, onglets « Architecture », « Async jobs », « README ».*
+*Documentation technique (architecture, file de tâches, migrations, README) :
+dans la navigation du site, onglets « Architecture », « Async jobs »,
+« Migrations », « README ».*
+
+---
+
+## 14. Mises à jour & intégrité de la base
+
+Lorsque vous passez à une version plus récente de BabelGrade, l'application
+**vérifie et adapte sa base de données au démarrage** — sans rien perdre de
+votre travail. C'est automatique ; voici ce qu'il faut savoir.
+
+**Ce que l'application fait au démarrage**
+
+- Elle contrôle la version du schéma de la base et, si une mise à jour de
+  structure est prévue (nouvelle colonne, nouvelle table), elle **prend
+  d'abord une copie de sécurité de la base entière** (un *snapshot*) avant de
+  s'en servir.
+- Elle applique ensuite la migration. Si elle échoue, la base n'a pas été
+  modifiée et l'application **refuse de démarrer** plutôt que de tourner sur
+  une base à moitié mise à jour.
+
+**Comment vérifier que tout va bien**
+
+Dans le menu **⚙ Données** de l'en-tête, l'entrée **Intégrité de la base**
+(« Database integrity ») ouvre un panneau :
+
+- la version du schéma et les migrations appliquées ;
+- la liste des copies de sécurité (snapshots) prises automatiquement ;
+- le bouton **Vérifier** qui relit toute la base et affiche « Base saine »
+  ou détaille les points à examiner ;
+- le bouton **Restaurer** sur chaque copie de sécurité : si un jour la base
+  se corrompait (coupure électrique pendant une écriture, disque défaillant),
+  vous pouvez revenir à l'état exact d'une copie, en un clic confirmé. La base
+  actuelle n'est jamais détruite : elle est gardée à côté comme dernier repli.
+
+**Si le démarrage refuse**
+
+L'application qui refuse de démarrer est le bon comportement : c'est le filet
+de sécurité qui a détecté un problème plutôt que de le masquer. Vérifiez
+d'abord que le volume de la base a assez d'espace libre (les copies de
+sécurité y sont stockées), puis relancez. Si le message indique que la base
+est *plus récente* que l'application, c'est qu'une base issue d'une version
+plus récente a été remontée — installez d'abord la dernière version.
