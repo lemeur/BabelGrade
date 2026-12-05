@@ -8,6 +8,22 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-05 — Chevrons de l'accordéon évaluateur : agrandis + couleur ouverte/fermée
+
+Rapport tibo : sur la page de nouvelle évaluation, les boutons chevrons qui
+ouvrent/replient les 4 étapes (agapes 1 à 4) ne sont pas très visibles et la
+différence ouvert/fermé ne se voit pas facilement.
+
+**Fix** (`static/style.css`, `.wz-chev`) : le glyphe nu 14px grisé (rotation 180°
+à peine perceptible) devient un **disque de 30px** — fermé = fond blanc + liseré
+`--line` + flèche vers le bas grise (`--muted`) ; **ouvert = disque SOLIDE
+`--acc` (bleu) + flèche blanche vers le haut** (rotation 180° conservée).
+Le basculement de couleur est l'indice visuel ouvert/fermé demandé. Le disque est
+`flex:0 0 auto` pour ne jamais être écrasé sur les lignes mobiles étroites.
+Vérifié live : 1280px (ouverture de l'étape 3) + 390px mobile (pas de squash,
+pas de chevauchement) ; `test_evaluator_accordion_no_autoclose` 9/9 +
+`test_wiz_reentry_roundtrip` 10/10. Commit `abf8c51`.
+
 ## 2026-12-05 — Fix accordéon évaluateur (suite) : l'étape 2 « Élève & niveau » ne s'illumine plus via le niveau hérité du sujet
 
 2e rapport tibo (mobile) : au **refresh** de la vue nouvelle évaluation, l'étape 2
