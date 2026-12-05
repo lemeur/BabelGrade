@@ -17,12 +17,13 @@ router = APIRouter()
 @router.get("/api/analyses")
 def list_analyses(student_id: int = 0, limit: int = 200,
                  classroom_prefix: str = "", title: str = "",
-                 assignment_id: int = 0):
+                 assignment_id: int = 0, unmatched: int = 0):
     return [db.enrich_analysis(a) for a in
             db.list_submissions(student_id=student_id or None, limit=limit,
                                  classroom_prefix=classroom_prefix,
                                  title=title,
-                                 assignment_id=assignment_id or None)]
+                                 assignment_id=assignment_id or None,
+                                 unmatched=bool(unmatched))]
 
 @router.get("/api/analyses/{analysis_id}")
 def get_analysis(analysis_id: int):

@@ -342,6 +342,8 @@ def _init_schema() -> None:
                 context_json TEXT,         -- assignment context: instruction + source document
                 eval_notes_json TEXT,      -- teacher evaluation notes {text, pdf_name, page_count}
                 accommodations TEXT,       -- per-student evaluation accommodations
+                classroom TEXT,            -- batch-eval: filed class (kept when student_id IS NULL)
+                student_match_json TEXT,   -- batch-eval: AI/teacher student-matching audit
                 created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS analyses (
@@ -560,8 +562,8 @@ from .assignments import (
     update_assignment,
 )
 from .submissions import (
-    create_submission, delete_submission, get_submission, list_submissions,
-    media_owner_map, set_submission_ocr, update_submission,
+    apply_student_match, create_submission, delete_submission, get_submission,
+    list_submissions, media_owner_map, set_submission_ocr, update_submission,
 )
 from .analyses import (
     _CLEAR, create_analysis, enrich_analysis, get_analysis,
@@ -600,9 +602,9 @@ __all__ = [
     "list_assignments", "update_assignment", "delete_assignment",
     "assignments_referencing_file",
     # submissions (+ media ownership)
-    "create_submission", "get_submission", "list_submissions",
-    "delete_submission", "set_submission_ocr", "update_submission",
-    "media_owner_map",
+    "apply_student_match", "create_submission", "get_submission",
+    "list_submissions", "delete_submission", "set_submission_ocr",
+    "update_submission", "media_owner_map",
     # analyses
     "_CLEAR", "create_analysis", "update_analysis", "get_analysis",
     "enrich_analysis", "latest_analysis_for_submission",

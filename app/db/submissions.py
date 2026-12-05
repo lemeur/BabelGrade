@@ -12,20 +12,24 @@ def create_submission(*, kind: str, source_type: str, payload_path: str,
                       payload_meta: dict | None = None,
                       context: dict | None = None,
                       eval_notes: dict | None = None,
-                      accommodations: str | None = None) -> int:
+                      accommodations: str | None = None,
+                      classroom: str | None = None,
+                      student_match: dict | None = None) -> int:
     with _LOCK:
         c = _conn()
         cur = c.execute(
             "INSERT INTO submissions (student_id, assignment_id, kind, source_type, payload_path, title, "
             "language, duration_s, target_level, payload_meta_json, context_json, "
-            "eval_notes_json, accommodations, created_at, owner_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "eval_notes_json, accommodations, classroom, student_match_json, created_at, owner_id) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (student_id, assignment_id, kind, source_type, payload_path, title, language,
              duration_s, target_level,
              json.dumps(payload_meta, ensure_ascii=False) if payload_meta else None,
              json.dumps(context, ensure_ascii=False) if context else None,
              json.dumps(eval_notes, ensure_ascii=False) if eval_notes else None,
              accommodations or None,
+             classroom or None,
+             json.dumps(student_match, ensure_ascii=False) if student_match else None,
              now_iso(), _owner()),
         )
         c.commit()
@@ -72,15 +76,24 @@ def get_submission(sub_id: int) -> dict | None:
         except Exception:
             d["ocr"] = None
     d.pop("ocr_json", None)
+    if d.get("student_match_json"):
+        try:
+            d["student_match"] = json.loads(d["student_match_json"])
+        except Exception:
+            d["student_match"] = None
+    d.pop("student_match_json", None)
     return d
 
 
 def list_submissions(student_id: int | None = None, limit: int = 200,
                      classroom_prefix: str = "", title: str = "",
-                     assignment_id: int | None = None) -> list[dict]:
+                     assignment_id: int | None = None,
+                     unmatched: bool = False) -> list[dict]:
     q = ("SELECT sub.id, sub.kind, sub.source_type, sub.title, sub.language, sub.duration_s, "
-         "sub.created_at, sub.target_level, st.name AS student_name, st.classroom, "
+         "sub.created_at, sub.target_level, st.name AS student_name, "
+         "COALESCE(sub.classroom, st.classroom) AS classroom, "
          "t.name AS assignment_name, "
+         "sub.student_id, sub.student_match_json, "
          "a.id AS analysis_id, a.overall_level, a.status, r.name AS rubric_name, "
          "a.validated_at, a.note20_json, a.ai_mode, "
          "a.ai_matrix_json IS NOT NULL AS ai_has "
@@ -103,19 +116,33 @@ def list_submissions(student_id: int | None = None, limit: int = 200,
         args.append(assignment_id)
     pfx = (classroom_prefix or "").strip()
     if pfx:
-        where.append("st.classroom LIKE ? ESCAPE '\\'")
+        where.append("COALESCE(sub.classroom, st.classroom) LIKE ? ESCAPE '\\'")
         args.append(pfx.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
     tl = (title or "").strip()
     if tl:
         where.append("sub.title LIKE ? ESCAPE '\\'")
         args.append("%" + tl.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+    if unmatched:
+        where.append("sub.student_id IS NULL")
     if where:
         q += "WHERE " + " AND ".join(where) + " "
     q += "ORDER BY sub.id DESC LIMIT ?"
     args.append(limit)
     with _LOCK:
         rows = _conn().execute(q, args).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        d = dict(r)
+        # expose the parsed match audit + an "unmatched" flag on every list row
+        smj = d.get("student_match_json")
+        try:
+            d["student_match"] = json.loads(smj) if smj else None
+        except Exception:
+            d["student_match"] = None
+        d.pop("student_match_json", None)
+        d["unmatched"] = d.get("student_id") is None
+        out.append(d)
+    return out
 
 
 def delete_submission(sub_id: int) -> None:
@@ -292,7 +319,9 @@ def update_submission(sub_id: int, *, payload_path: str | None = None,
                       payload_meta: dict | None = None,
                       context: dict | None = None,
                       eval_notes: dict | None = None,
-                      accommodations: str | None = None) -> None:
+                      accommodations: str | None = None,
+                      classroom: str | None = None,
+                      student_match: dict | None = None) -> None:
     """Fill in a placeholder submission created at request time (the job
     worker completes it once the long processing has run)."""
     sets, args = [], []
@@ -305,7 +334,10 @@ def update_submission(sub_id: int, *, payload_path: str | None = None,
                       if context else None),
                      ("eval_notes_json", json.dumps(eval_notes, ensure_ascii=False)
                       if eval_notes else None),
-                     ("accommodations", accommodations)):
+                     ("accommodations", accommodations),
+                     ("classroom", classroom),
+                     ("student_match_json", json.dumps(student_match, ensure_ascii=False)
+                      if student_match else None)):
         if val is not None:
             sets.append(f"{col}= ?")
             args.append(val)
@@ -315,6 +347,35 @@ def update_submission(sub_id: int, *, payload_path: str | None = None,
     with _LOCK:
         c = _conn()
         c.execute(f"UPDATE submissions SET {', '.join(sets)} WHERE id=?", args)
+        c.commit()
+    _media_map_bump()
+
+
+def apply_student_match(sub_id: int, student_id: int | None,
+                        match: dict | None, classroom: str | None = None) -> None:
+    """Batch-eval: bind a submission to a student + record the matching audit.
+
+    The authoritative link is `student_id`; `match` is the audit trail
+    (suggestion, confidence, evidence, matched_by) written to
+    `student_match_json`. A `student_id` of None unlinks (the submission
+    goes back to the "awaiting matching" pool). The filed `classroom` is
+    written too when supplied (keeps the "bien ranger" key consistent).
+    Scoped to the caller — a foreign submission is a no-op."""
+    where, wargs = _scoped("submissions")
+    sets = ["student_id=?", "student_match_json=?"]
+    args: list = [student_id,
+                  json.dumps(match, ensure_ascii=False) if match else None]
+    if classroom is not None:
+        sets.append("classroom=?")
+        args.append(classroom)
+    args.append(sub_id)
+    q = f"UPDATE submissions SET {', '.join(sets)} WHERE id=?"
+    if where:
+        q += f" AND {where}"
+        args += wargs
+    with _LOCK:
+        c = _conn()
+        c.execute(q, args)
         c.commit()
     _media_map_bump()
 
