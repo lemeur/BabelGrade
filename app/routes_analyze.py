@@ -439,6 +439,54 @@ async def analyze(written_text: str = Form(""),
                                      staged["submission_id"],
                                      staged["analysis_id"], sub)
 
+# ---------------------------------------------------------------- analyze / batch
+@router.post("/api/analyze/batch")
+async def analyze_batch(written_text: str = Form(""),
+                        kind: str = Form("written"),
+                        rubric_id: str = Form(""),
+                        classroom: str = Form(""),
+                        assignment_id: int = Form(0),
+                        title: str = Form(""),
+                        language: str = Form("en"),
+                        target_level: str = Form(""),
+                        image: UploadFile | None = None,
+                        images: List[UploadFile] = Form([]),
+                        audio: UploadFile | None = None,
+                        written_pdf: UploadFile | None = None,
+                        accommodations: str = Form(""),
+                        ui_language: str = Form("")):
+    """Batch-eval (2026-12-05): file a work INTO A CLASS, without a student.
+
+    The teacher is in the "Évaluer ▸ Par lot" session: subject + class are
+    fixed, the student is deliberately unknown (the AI will try to deduce it
+    afterwards — see the chained 'match' job). The submission is stored with
+    `student_id = NULL` + `classroom` (the "bien ranger" key) and goes
+    through the full pipeline: OCR / transcription → AI analysis → student
+    matching. Returns the analyze job handle like /api/analyze.
+    """
+    if not (classroom or "").strip():
+        raise HTTPException(422, "classroom required for a batch submission")
+    if not assignment_id:
+        raise HTTPException(422, "assignment required for a batch submission")
+    if not db.get_assignment(assignment_id):
+        raise HTTPException(422, "assignment not found")
+    # student_id is ALWAYS 0 here (batch = no student yet); the teacher may
+    # set it later via PUT /api/submissions/{id}/match.
+    staged = await _stage_submission_payloads(
+        kind, written_text, rubric_id, image, images, audio, written_pdf,
+        None, None, None,      # instruction, instruction_pdf, instruction_photos
+        None, None, None, None,   # doc_text, doc_audio, doc_pdf, doc_photos
+        None, None, None,     # eval_notes, eval_notes_pdf, eval_notes_photos
+        title, 0, assignment_id, target_level, language,
+        accommodations, "analysis", ui_language, classroom)
+    sub = db.get_submission(staged["submission_id"])
+    if db.job_active_for(staged["analysis_id"], ("analyze",)):
+        db.delete_submission(staged["submission_id"])
+        raise HTTPException(409, "an analysis for this submission is already in the queue")
+    return await _enqueue_and_handle("analyze", staged["payload"],
+                                     staged["submission_id"],
+                                     staged["analysis_id"], sub)
+
 # ------------------------------------------------------------- stream analyze
 @router.post("/api/analyze/stream")
 async def analyze_stream(written_text: str = Form(""),

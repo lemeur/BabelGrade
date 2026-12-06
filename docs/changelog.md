@@ -8,6 +8,48 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-06 — Mode « Évaluer par lot » lot C : endpoints batch + match (branche `batch-eval`)
+
+Suite des lots A (DB, `5830730`) et B (matching, `bc700fd`) du plan
+`docs/plan-batch-eval.md`. Ce lot expose les deux endpoints HTTP du workflow
+batch : la soumission **sans élève, rangée dans une classe** et la
+confirmation / correction de l'appairage par l'enseignant.
+
+**Livrés :**
+- `POST /api/analyze/batch` (`routes_analyze.py`) — même pipeline que
+  `/api/analyze` mais `student_id` toujours nul : le travail est rangé avec
+  `classroom` (clé de classement « bien ranger ») + le sujet verrouillé ;
+  422 si classe ou sujet manquant/inconnu. L'analyse en file déclenche,
+  en fin de job, le job `match` chaîné (lot B) — OCR / transcription +
+  analyse IA + tentative d'appairage, l'enseignant n'a qu'à revenir
+  confirmer.
+- `PUT /api/submissions/{id}/match` (`routes_analyses.py`) — lier /
+  re-lier / délier un élève à une soumission ; l'audit écrit `matched_by
+  = "teacher"` (confidence 1.0) et conserve l'avis IA précédent
+  (`previous_ai_method` / `previous_ai_confidence`). `student_id: null`
+  renvoie la soumission dans le pool « en attente d'appairage ».
+  Owner-scopé : une soumission étrangère → 404, élève inconnu → 422.
+- `GET /api/analyses?unmatched=1` (déjà présent, lot A) — le pool des
+  soumissions sans élève, utilisé par la vue attente (lot E).
+- **Test in-process `tests/test_batch_eval_endpoints.py` (36 checks)** —
+  LLM mocké + Whisper réel-ou-stubbé (même garde que `test_media_ownership`) :
+  validations 422, écrit + oral (chained match job → audit `suggested` par
+  l'IA, **jamais auto-lié**), bind/re-bind/unbind, 422/404, scoping
+  multi-user (l'utilisateur #2 ne voit ni ne soumet pas dans la classe de
+  #1). Ajouté à la boucle CI in-process (`.github/workflows/ci.yml`),
+  avec les suites des lots A et B (`test_batch_eval_db`,
+  `test_batch_eval_matching`) qui n'y figuraient pas encore.
+- `tests/mock_llm_server.py` — réponse déterministe de l'appariement
+  (marker prompt « CLASS ROSTER: ») : propose le premier élève du roster à
+  0.9 → l'audit reste `suggested` (jamais auto-link, par design).
+
+**Vérifié :** `tests/test_batch_eval_endpoints.py` 36/36 ; lots A/B
+re-passés ; `ruff check` vert ; byte-compile OK.
+
+**Reste du plan :** lot D (UI lot — radial « Par lot » + session de lot +
+`wizFilled`), lot E (UI attente — pastilles + confirmer/changer), lot F
+(qualité : i18n 4×4, `make e2e`, userguide, tag).
+
 ## 2026-12-05 — Migrations versionnées, lot 3 : docs + durcissement release (branche `migrations`)
 
 Dernier lot du plan `docs/plan-migrations.md` : le lot 3 livre la

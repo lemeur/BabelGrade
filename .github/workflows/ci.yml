@@ -58,7 +58,9 @@ jobs:
           for t in test_multiuser_smoke test_media_ownership \
                    test_p2_mock_llm_e2e test_roster_import \
                    test_ui_language_prompt test_p0_state_i18n_js \
-                   test_db_migrations test_db_restore; do
+                   test_db_migrations test_db_restore \
+                   test_batch_eval_db test_batch_eval_matching \
+                   test_batch_eval_endpoints; do
             echo "=== $t ==="
             python tests/$t.py
           done

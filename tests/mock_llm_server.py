@@ -125,6 +125,15 @@ def build_analyze_response(text: str, level_map: dict[str, str]) -> dict:
     }
 
 
+def build_match_response() -> dict:
+    """Deterministic batch-eval matcher reply (2026-12-05, lot C E2E):
+    picks the FIRST roster student at high confidence — the matcher treats
+    it as an unconfirmed suggestion (method "llm", status "suggested")."""
+    return {"student": "Camille Blanc", "confidence": 0.9,
+            "evidence": "le nom figure en haut de la page 1",
+            "alternatives": ["Dieu Kofi"]}
+
+
 def build_stats_response() -> dict:
     return {
         "class_level": "B1",
@@ -235,6 +244,7 @@ class _Handler(BaseHTTPRequestHandler):
 
         # decide what to return from the prompt content
         roster_req = "student-roster sheet" in text
+        match_req = "CLASS ROSTER:" in text
         stats_req = "CLASS'S LEVEL" in text or "WHOLE CLASS" in text
         # fall back: if no criteria were parsed, still answer with a JSON
         # object that will NOT satisfy the analyze schema (raw-raw path).
@@ -243,6 +253,8 @@ class _Handler(BaseHTTPRequestHandler):
             if ROSTER_DELAY > 0:
                 time.sleep(ROSTER_DELAY)
             full = json.dumps(build_roster_response(), ensure_ascii=False)
+        elif match_req:
+            full = json.dumps(build_match_response(), ensure_ascii=False)
         elif stats_req:
             full = json.dumps(build_stats_response(), ensure_ascii=False)
         elif crits:
