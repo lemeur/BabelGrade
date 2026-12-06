@@ -221,6 +221,16 @@
          and the a11y labels keep working on every panel; _reqFlash()
          re-opens the panel it flashes. -->
     <div class="wz-steps" id="wz-steps">
+      <!-- 2026-12-06 lot D: batch-session band — pinned on top of the sticky
+           wizard plan so the locked subject + class stay visible on every
+           step. Hidden outside a batch session (batchRender). -->
+      <div class="batch-band hide" id="batch-band">
+        <span class="batch-band-ico" aria-hidden="true">📦</span>
+        <span class="batch-band-tx"><b data-i18n="an.batchBand">Batch session</b>
+          <span class="batch-band-asg" id="batch-band-asg"></span>
+          <span class="pill" id="batch-band-class"></span></span>
+        <button type="button" class="btn sm ghost" id="batch-end" data-i18n="an.batchEnd">End the batch</button>
+      </div>
       <div class="acc-item" data-step="1">
         <button type="button" class="acc-hd" data-wz-hd="1" aria-expanded="true" aria-controls="what-panel">
           <span class="wz-num"><span>1</span></span>
@@ -265,7 +275,11 @@
           <div class="acc-inner">
 
 
-      <h2><span data-i18n="an.2">Student & target level</span></h2>
+      <h2><span data-i18n="an.2">Student &amp; target level</span></h2>
+      <!-- 2026-12-06 lot D: batch-session note — the student is deliberately
+           unknown here (the AI links it afterwards, the teacher confirms in
+           the awaiting pool). Shown only inside a batch session. -->
+      <p class="muted batch-note hide" style="margin:8px 0 0;font-size:13px" data-i18n="an.batchWhoNote">The student will be linked afterwards (AI + your confirmation).</p>
       <div class="row">
         <div style="max-width:340px"><label for="student" data-i18n="an.student">Student</label>
           <select id="student"><option value="">&mdash; none &mdash;</option></select></div>
@@ -553,6 +567,29 @@
       <p class="muted" data-i18n="st.codeHelp" style="margin:8px 0 0">Suggested classroom code: YYYY/YY-SCHOOL-CLASS — e.g. 26/27-LMY-2G1 (academic year, school code, class). The code drives prefix purging in the Data menu.</p>
       <div style="margin-top:14px;display:flex;justify-content:flex-end">
         <button class="btn" id="s-add" data-i18n="st.add">Add</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Batch-session start modal (2026-12-06 lot D): pick the subject + class
+       that stay LOCKED for the whole "Par lot" session. The subject select is
+       filled from ASSIGNMENTS; the class input autocompletes from the known
+       student classrooms (datalist #batch-classes) but accepts any code. -->
+  <div id="batch-setup-overlay" class="modal-overlay hide">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
+        <h3 style="margin:0" data-i18n="an.batchSetup">Start a batch</h3>
+        <button class="btn sm ghost" id="batch-setup-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
+      <p class="muted" data-i18n="an.batchSetupHelp" style="margin:6px 0 0">Pick a subject and a class: they stay locked for the whole batch session.</p>
+      <div class="row" style="margin-top:12px">
+        <div style="flex:1"><label for="batch-asg" data-i18n="an.batchSubject">Subject</label>
+          <select id="batch-asg" style="width:100%"></select></div>
+        <div style="flex:1"><label for="batch-class" data-i18n="an.batchClass">Class</label>
+          <input type="text" id="batch-class" list="batch-classes" data-i18n-ph="ph.histClass" placeholder="e.g. 26/27-LMY" style="width:100%"><datalist id="batch-classes"></datalist></div>
+      </div>
+      <div style="margin-top:14px;display:flex;justify-content:flex-end">
+        <button class="btn" id="batch-start" data-i18n="an.batchStart">Start the batch</button>
       </div>
     </div>
   </div>

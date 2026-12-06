@@ -30,11 +30,14 @@ Covers (desktop 1280, FR; then 390px mobile):
   2026-11-30: it replaced the "◂ Simplified" text button, and the header
   "✍️ Evaluate" button was removed (radial menu + tab nav are the other ways
   into the evaluator)
-- Évaluateur verb → its sub-crown (Sur sujet / Nouveau sujet / Historique):
-  "Sur sujet" pre-selects the most recent assignment, "Nouveau sujet" enters
-  the evaluator with NO subject selected (dropdown = "Nouveau sujet") —
-  2026-11-30: the inline ad-hoc fields were removed; a new subject is created
-  through the shared "Nouveau sujet" modal from the evaluator
+- Évaluateur verb → its sub-crown (Un travail / Par lot / Historique,
+  2026-12-06 lot D: "Un travail" replaced "Sur sujet" — the classic
+  evaluator page, most recent subject pre-selected, new subjects created
+  from inside the page via the "Nouveau sujet" modal; "Par lot" replaced
+  "Nouveau sujet" — it opens the batch-session setup modal [subject + class,
+  2026-12-06 lot D], NOT the session):
+  "Un travail" pre-selects the most recent assignment, "Par lot" opens the
+  batch setup (cancel closes it, the session band stays hidden)
 - back button: home → assignments (push) → back lands on home + menu open
 - typed #home from another view
 - 390px: menu opens, crowns in viewport, leaf click navigates
@@ -326,8 +329,10 @@ with sync_playwright() as p:
 
     # --- wheel at boot (nothing pre-selected, 2026-10-29): first press
     #     SELECTS the L0 verb 'Évaluer' (which opens its sub-crown); further
-    #     presses cycle the L1 crown 'Sur sujet' → 'Directe' → 'Historique';
-    #     Enter runs the selected leaf ---
+    #     presses cycle the L1 crown 'Un travail' → 'Par lot' → 'Historique'
+    #     (2026-12-06 lot D: the Évaluer sub-crown is now [Un travail, Par
+    #     lot, Historique] — "Un travail" replaced "Sur sujet", "Par lot"
+    #     replaced "Nouveau sujet"); Enter runs the selected leaf ---
     pg.click("#home-reopen"); pg.wait_for_timeout(250)
     pg.mouse.move(640, 450)
     pg.mouse.wheel(0, 120)
@@ -337,28 +342,21 @@ with sync_playwright() as p:
           s["sectors"][0]["items"][0]["sel"]
           and not any(i["sel"] for i in s["sectors"][1]["items"])
           and [i["t"] for i in s["sectors"][1]["items"]] ==
-              ["Sur sujet", "Nouveau sujet", "Historique"],
+              ["Un travail", "Par lot", "Historique"],
           s["sectors"])
     pg.mouse.wheel(0, 120)
     pg.wait_for_timeout(250)
     s = pg.evaluate(JS_CROWNS)
-    check("wheel: L1 selection moves to 'Sur sujet' (from unselected)",
+    check("wheel: L1 selection moves to 'Un travail' (from unselected)",
           s["sectors"][1]["items"][0]["sel"]
           and not s["sectors"][1]["items"][1]["sel"],
           [i["t"] for i in s["sectors"][1]["items"]])
-    pg.mouse.wheel(0, 120)
-    pg.wait_for_timeout(250)
-    s = pg.evaluate(JS_CROWNS)
-    check("wheel: L1 selection moves to 'Nouveau sujet'",
-          s["sectors"][1]["items"][1]["sel"] and s["center"] == "✍️",
-          [i["t"] for i in s["sectors"][1]["items"]])
     pg.keyboard.press("Enter")
     pg.wait_for_timeout(500)
-    check("Enter on 'Nouveau sujet': evaluator form + no subject selected (dropdown = 'Nouveau sujet')",
+    check("Enter on 'Un travail': evaluator form + most recent subject pre-selected",
           pg.evaluate("location.hash") == "#evaluator"
           and not pg.evaluate("document.querySelector('#view-analyze').classList.contains('hide')")
-          and pg.evaluate("document.querySelector('#assignment').selectedIndex === 0")
-          and pg.evaluate("!document.querySelector('#direct-title-row')"))
+          and pg.evaluate("document.querySelector('#assignment').value!==''"))
     check("menu closed after Enter",
           not pg.evaluate("document.querySelector('#pie-wrap').classList.contains('open')"))
 
@@ -387,39 +385,44 @@ with sync_playwright() as p:
     check("round home button: back to home + menu open",
           pg.evaluate("location.hash") == "#home" and s["open"], s["open"])
 
-    # --- Evaluate verb → its sub-crown (Sur sujet / Nouveau sujet / Historique);
-    #     each leaf goes to the evaluator in its own state: "Sur sujet"
-    #     pre-selects the most recent assignment, "Nouveau sujet" enters with NO
-    #     subject selected (the 2026-11-30 ad-hoc fields are gone — the dropdown
-    #     just shows "Nouveau sujet") ---
+    # --- Evaluate verb → its sub-crown (Un travail / Par lot / Historique,
+    #     2026-12-06 lot D); "Un travail" pre-selects the most recent
+    #     assignment (new subjects are created from INSIDE the page via the
+    #     "Nouveau sujet" modal), "Par lot" opens the batch-session setup ---
     pg.evaluate("navGo('home')"); pg.wait_for_timeout(350)
     click_sector(pg, "#rg-0 .sector[data-idx='0']")          # Évaluer (top, verb)
     pg.wait_for_timeout(400)
     s = pg.evaluate(JS_CROWNS)
-    check("Évaluateur sub-crown open: L1 = Sur sujet / Nouveau sujet / Historique",
+    check("Évaluateur sub-crown open: L1 = Un travail / Par lot / Historique",
           len(s["sectors"]) == 2
           and [i["t"] for i in s["sectors"][1]["items"]] ==
-              ["Sur sujet", "Nouveau sujet", "Historique"],
+              ["Un travail", "Par lot", "Historique"],
           s["sectors"])
-    click_sector(pg, "#rg-1 .sector[data-idx='0']")          # Sur sujet (leaf)
+    click_sector(pg, "#rg-1 .sector[data-idx='0']")          # Un travail (leaf)
     pg.wait_for_timeout(400)
-    check("'Sur sujet' → evaluator + most recent assignment pre-selected",
+    check("'Un travail' → evaluator + most recent assignment pre-selected",
           pg.evaluate("location.hash") == "#evaluator"
           and not pg.evaluate("document.querySelector('#view-analyze').classList.contains('hide')")
           and pg.evaluate("document.querySelector('#assignment').value!==''"))
-    check("menu closed after 'Sur sujet'",
+    check("menu closed after 'Un travail'",
           not pg.evaluate("document.querySelector('#pie-wrap').classList.contains('open')"))
-    # back to home, then the "Nouveau sujet" branch
+    # batch entry: opens the "Start a batch" setup modal (subject + class,
+    # 2026-12-06 lot D) — the session is NOT started until "Démarrer le lot"
     pg.evaluate("navGo('home')"); pg.wait_for_timeout(350)
     click_sector(pg, "#rg-0 .sector[data-idx='0']")          # Évaluer
     pg.wait_for_timeout(300)
-    click_sector(pg, "#rg-1 .sector[data-idx='1']")          # Nouveau sujet (leaf)
+    click_sector(pg, "#rg-1 .sector[data-idx='1']")          # Par lot (leaf)
     pg.wait_for_timeout(400)
-    check("'Nouveau sujet' → evaluator + no subject selected (dropdown = 'Nouveau sujet')",
-          pg.evaluate("location.hash") == "#evaluator"
-          and not pg.evaluate("document.querySelector('#view-analyze').classList.contains('hide')")
-          and pg.evaluate("document.querySelector('#assignment').selectedIndex === 0")
-          and pg.evaluate("!document.querySelector('#context-panel')"))
+    check("'Par lot' → batch-session setup modal opens (subject + class)",
+          not pg.evaluate("document.querySelector('#batch-setup-overlay').classList.contains('hide')")
+          and pg.evaluate("!!document.querySelector('#batch-asg')")
+          and pg.evaluate("!!document.querySelector('#batch-class')"))
+    check("'Par lot' does NOT start the session yet (band hidden)",
+          pg.evaluate("document.querySelector('#batch-band').classList.contains('hide')")
+          and pg.evaluate("!document.querySelector('#view-analyze').classList.contains('batch-mode')"))
+    pg.click("#batch-setup-cancel"); pg.wait_for_timeout(200)
+    check("cancel closes the batch setup modal",
+          pg.evaluate("document.querySelector('#batch-setup-overlay').classList.contains('hide')"))
 
     # --- browser back/forward through home (menu must re-open on home) ---
     pg.evaluate("navGo('home')"); pg.wait_for_timeout(350)   # pop-back to the root entry

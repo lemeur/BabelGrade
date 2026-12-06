@@ -121,6 +121,8 @@ CANONICAL = [
     "test_v5_queue_position_ui.py",
     # plan-migrations lot 2 — DB integrity admin panel
     "test_db_admin_panel.py",
+    # batch-eval lot D — UI lot (batch session: radial entry, band, remise)
+    "test_batch_eval_ui.py",
 ]
 
 

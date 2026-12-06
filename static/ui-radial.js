@@ -17,8 +17,16 @@
    add {sub:[…]} on any leaf to nest another level — geometry is automatic. */
 const RADIAL_MENU=[
   {id:'evaluate',ico:'✍️',i18n:'home.evaluate',sub:[
-    {id:'subject',ico:'📋',i18n:'home.evOnSubject',go:()=>goEvaluateSub('subject')},
-    {id:'direct',ico:'✏️',i18n:'home.evDirect',go:()=>goEvaluateSub('direct')},
+    /* 2026-12-06 lot D (tibo): the Évaluer sub-crown is now
+       [Un travail, Par lot, Historique]. "Un travail" replaces the old
+       "Sur sujet" entry (same behaviour: the classic evaluator page, the
+       most recent subject pre-selected — a new subject is created from
+       INSIDE the page via the "Nouveau sujet" modal, which is why the old
+       separate "Nouveau sujet"/"Directe" entry is gone). "Par lot" = the
+       batch session (subject + class locked, works filed without a student
+       — lots A–C backend). */
+    {id:'one',ico:'📄',i18n:'home.evOne',go:()=>goEvaluateSub('subject')},
+    {id:'batch',ico:'📚',i18n:'home.evBatch',go:()=>goEvaluateBatch()},
     {id:'history',ico:'🗂️',i18n:'home.anHistory',go:()=>navGo('history',null,{scroll:true})},
   ]},
   {id:'analyze',ico:'📊',i18n:'home.analyze',sub:[

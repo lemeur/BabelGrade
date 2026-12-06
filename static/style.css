@@ -158,6 +158,21 @@ main{padding:26px 0 60px}
 .wz-steps{position:sticky;top:var(--hdr-h,64px);z-index:30;background:var(--panel);
   border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
   overflow:hidden;margin-bottom:14px}
+/* 2026-12-06 lot D: the batch-session band pins on top of the sticky wizard
+   plan (a child of .wz-steps, so it rides the sticky card) and shows the
+   LOCKED subject + class + an "End the batch" control. Amber tint to read as
+   "a session is active" without stealing the step colours. */
+.batch-band{display:flex;align-items:center;gap:10px;padding:9px 14px;
+  background:#fef3c7;border-bottom:1px solid #fde68a;font-size:13.5px}
+.batch-band.hide{display:none}
+.batch-band-ico{font-size:18px;line-height:1;flex:0 0 auto}
+.batch-band-tx{flex:1;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.batch-band-tx b{font-weight:700}
+.batch-band-asg{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:42ch}
+.batch-band .pill{flex:0 0 auto}
+/* inside a batch session the subject select is locked (disabled) — style it
+   so the lock is obvious, not just greys out. */
+#view-analyze.batch-mode #assignment{opacity:.75;background:var(--acc-soft)}
 .acc-item{border-bottom:1px solid var(--line)}
 .acc-item:last-child{border-bottom:0}
 .acc-item.open{background:var(--acc-soft)}

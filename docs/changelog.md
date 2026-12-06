@@ -8,6 +8,50 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-06 — Mode « Évaluer par lot » lot D : UI lot (branche `batch-eval`)
+
+Suite des lots A (DB, `5830730`), B (matching, `bc700fd`) et C (endpoints,
+`f6c6e39`) du plan `docs/plan-batch-eval.md`. Ce lot livre l'interface de la
+session de lot côté enseignant : le workflow « on range les productions à l'avance,
+BabelGrade fait le pipeline en arrière-plan ».
+
+**Livrés :**
+- **Radial `Évaluer ▸ Par lot`** (`ui-radial.js`) : la sous-couronne Évaluer est
+  désormais `[Un travail, Par lot, Historique]` — `Un travail` remplace l'ancienne
+  entrée `Sur sujet` (même comportement : l'évaluateur classique, le sujet le plus
+  récent pré-sélectionné ; un nouveau sujet se crée depuis l'intérieur de la page
+  via la modale « Nouveau sujet »), et `Par lot` ouvre la session de lot. Les clés
+  i18n `home.evOnSubject`/`home.evDirect` sont remplacées par
+  `home.evOne`/`home.evBatch` (×4).
+- **Session de lot** (`app.js` : `BATCH` + `goEvaluateBatch`/`openBatchSetup`/
+  `batchRender`/`batchClear`/`batchRun`/`batchRemise` + modale `#batch-setup-overlay`
+  dans `index.html`) : on choisit **une fois** le sujet + la classe, qui restent
+  **verrouillés** pour toute la session (bande ambrée `#batch-band` épinglée sur le
+  plan sticky de l'accordéon + sélecteur de sujet désactivé). Chaque production est
+  rangée **sans élève** (le CTA devient « Valider le travail », `POST /api/analyze/batch`,
+  `#run-eval` masqué) puis le média est **remisé** (texte/photo/audio effacés) pour
+  passer au suivant ; le sujet + la classe restent. La session survit au rechargement
+  (`sessionStorage` `babelgrade-batch` + re-hydratation dans `loadAssignments`).
+- **`wizFilled()[1]` vert sans élève en mode lot** (`app.js`) : l'étape « Élève &
+  niveau » est considérée remplie sans élève quand une session de lot est active
+  (cohérent avec le fix 2026-12-05 — le niveau hérité ne compte toujours *pas* hors
+  mode lot ; ici l'absence d'élève est *attendue*). L'avancement de l'étape 2 avance
+  sans élève en mode lot.
+- **i18n `an.batch*` ×4** (bande, modale de setup, note étape 2, toasts, CTA,
+  erreurs sujet/classe) ; équilibrage 4×4 vérifié (589 clés, 0 mismatch).
+
+**Vérifié :** `tests/test_batch_eval_ui.py` (NOUVEAU, Playwright live, 20 checks :
+radial, modale, bande + verrou, CTA, vert-sans-élève, `POST /api/analyze/batch`
+sans `student_id` + `classroom`+`assignment_id`, remisi, toast, ligne DB
+`student NULL`+classe+sujet, persistance au reload, « Terminer le lot », teardown
+cancel+delete) ; `test_p8_home` 63/63 + `test_radial_linear_cursor` 27/27 +
+`test_wiz_reentry_roundtrip` 10/10 + `test_wiz_student_green` 7/7 re-passés ;
+lots A/B/C (in-process) re-passés ; i18n 4×4 0 mismatch ; `ruff check` vert ;
+`node --check` OK ; `make e2e` self-check à jour (le lot D ajouté à `CANONICAL`).
+
+**Reste du plan :** lot E (UI attente — pastilles + filtre + confirmer/changer),
+lot F (qualité : userguide « Évaluer par lot », tag si tibo OK).
+
 ## 2026-12-06 — Mode « Évaluer par lot » lot C : endpoints batch + match (branche `batch-eval`)
 
 Suite des lots A (DB, `5830730`) et B (matching, `bc700fd`) du plan
@@ -47,8 +91,9 @@ confirmation / correction de l'appairage par l'enseignant.
 re-passés ; `ruff check` vert ; byte-compile OK.
 
 **Reste du plan :** lot D (UI lot — radial « Par lot » + session de lot +
-`wizFilled`), lot E (UI attente — pastilles + confirmer/changer), lot F
-(qualité : i18n 4×4, `make e2e`, userguide, tag).
+`wizFilled`) — **livré le 2026-12-06, voir l'entrée ci-dessus** ; lot E (UI
+attente — pastilles + confirmer/changer), lot F (qualité : i18n 4×4, `make e2e`,
+userguide, tag).
 
 ## 2026-12-05 — Migrations versionnées, lot 3 : docs + durcissement release (branche `migrations`)
 

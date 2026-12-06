@@ -250,11 +250,154 @@ function goEvaluateSub(mode){
   }else if(mode==='direct'){
     /* 2026-11-30: "Directe" now means "start fresh with a new subject" — clear
        any stale selection so the dropdown shows "Nouveau sujet"; the teacher
-       then creates the subject via the shared modal. */
+       then creates the subject via the shared modal. (The radial entry now
+       reading "Un travail" routes here; the key home.evDirect was removed
+       2026-12-06 with the batch entry — the behaviour is unchanged.) */
     if(sel&&sel.value)sel.value='';
     syncAssignmentForm();
   }
   goEvaluate();
+}
+/* ---------------- 2026-12-06 lot D: "Évaluer ▸ Par lot" batch session -------
+   The teacher files works ahead (phone, in the field) and lets BabelGrade do
+   the pipeline in the background (OCR/transcription + AI analysis + student
+   matching — lots A–C). Subject + class are chosen ONCE and locked for the
+   whole session (the band on the sticky wizard plan + the disabled subject
+   select); each work is filed WITHOUT a student (the AI links it later, the
+   teacher confirms in the awaiting pool). The session survives reloads
+   (sessionStorage) and ends with "Terminer le lot". */
+let BATCH={assignment:null,classroom:''};
+let _batchPoll=null;
+function batchActive(){return !!BATCH.assignment;}
+function batchRestore(){
+  /* Re-hydrate the session after a reload: ASSIGNMENTS is refilled by
+     loadAssignments before the evaluator is ever entered, so the lookup
+     happens at RESTORE time, not at boot. */
+  try{
+    const raw=sessionStorage.getItem('babelgrade-batch');
+    if(!raw)return;
+    const s=JSON.parse(raw);
+    const asg=(typeof ASSIGNMENTS!=='undefined'&&ASSIGNMENTS.length)
+      ?ASSIGNMENTS.find(x=>String(x.id)===String(s.assignment)):null;
+    if(asg&&s.classroom)BATCH={assignment:asg,classroom:s.classroom};
+  }catch(_){}
+}
+function batchPersist(){try{
+  sessionStorage.setItem('babelgrade-batch',JSON.stringify({
+    assignment:BATCH.assignment?BATCH.assignment.id:0,classroom:BATCH.classroom}));
+}catch(_){}}
+function batchRender(){
+  const on=batchActive();
+  $('#batch-band').classList.toggle('hide',!on);
+  $('#who-panel .batch-note').classList.toggle('hide',!on);
+  $('#view-analyze').classList.toggle('batch-mode',on);
+  const sel=$('#assignment');
+  sel.disabled=on;
+  if(on){
+    $('#batch-band-asg').textContent=BATCH.assignment.name;
+    $('#batch-band-class').textContent=BATCH.classroom;
+    if(sel.value!==String(BATCH.assignment.id))sel.value=String(BATCH.assignment.id);
+  }
+  /* CTA: the run button says "File the work" in batch mode (and "Evaluate
+     first" is out of the batch flow — AI-first is the whole point). The
+     data-i18n swap is re-applied on language change. */
+  const run=$('#run');
+  if(run){run.setAttribute('data-i18n',on?'an.batchRun':'an.run');
+    run.textContent=t(on?'an.batchRun':'an.run');}
+  const re=$('#run-eval');if(re)re.classList.toggle('hide',on);
+  wizSync();
+}
+function batchClear(){
+  BATCH={assignment:null,classroom:''};
+  try{sessionStorage.removeItem('babelgrade-batch');}catch(_){}
+  const sel=$('#assignment');if(sel)sel.disabled=false;
+  batchRender();
+}
+function openBatchSetup(){
+  const sel=$('#batch-asg');
+  sel.innerHTML=`<option value="">${t('an.none')}</option>`+
+    ASSIGNMENTS.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  /* class autocomplete from the roster (distinct student classrooms) */
+  const classes=[...new Set((typeof STUDENTS!=='undefined'?STUDENTS:[])
+    .map(s=>s.classroom||'').filter(Boolean))].sort();
+  $('#batch-classes').innerHTML=classes.map(c=>`<option value="${esc(c)}">`).join('');
+  $('#batch-class').value=BATCH.classroom||'';
+  $('#batch-setup-overlay').classList.remove('hide');
+  $('#batch-class').focus();
+}
+function goEvaluateBatch(){
+  batchRestore();
+  if(batchActive()){batchRender();goEvaluate();return;}
+  openBatchSetup();
+}
+$('#batch-start').addEventListener('click',()=>{
+  const asgid=$('#batch-asg').value,cls=$('#batch-class').value.trim();
+  if(!asgid)return toast(t('an.batchNeedSubject'));
+  if(!cls)return toast(t('an.batchNeedClass'));
+  const asg=ASSIGNMENTS.find(x=>String(x.id)===asgid);
+  if(!asg)return toast(t('an.batchNeedSubject'));
+  BATCH={assignment:asg,classroom:cls};
+  batchPersist();
+  $('#batch-setup-overlay').classList.add('hide');
+  batchRender();
+  goEvaluate();
+});
+$('#batch-end').addEventListener('click',batchClear);
+$('#batch-setup-cancel').addEventListener('click',()=>$('#batch-setup-overlay').classList.add('hide'));
+$('#batch-setup-overlay').addEventListener('click',e=>{if(e.target===e.currentTarget)e.currentTarget.classList.add('hide');});
+/* Lot D — file the current work INTO THE BATCH (no student; the chained
+   'match' job links it afterwards — lots A–C). POST /api/analyze/batch then
+   the work media is REMISED (same clear as the student switch): the subject +
+   class stay locked, only the media changes. The teacher stays put for the
+   next work; the header run-chip follows the job (poll) so the analysis +
+   matching keep going even if she closes the app. */
+function batchRemise(){
+  currenasgnFiles.length=0;
+  const tf=$('#img-file');if(tf)tf.value='';
+  const wt=$('#written-text');if(wt)wt.value='';
+  if(currentCopyPdf){currentCopyPdf=null;const cf=$('#copypdf-file');if(cf)cf.value='';}
+  if(currentAudio){currentAudio=null;const af=$('#audio-file');if(af)af.value='';refreshUploadStatuses();}
+  refreshMFields();
+  wizSync();
+}
+async function batchRun(){
+  const rubric=$('#rubric').value;
+  if(!rubric)return _reqFlash('#settings-panel','an.chooseRubric');
+  if(KIND==='written'&&!$('#written-text').value.trim()&&!currenasgnFiles.length&&!currentCopyPdf)
+    return _reqFlash('#work-panel','an.missingWorkWritten');
+  if(KIND==='oral'&&!currentAudio)return _reqFlash('#work-panel','an.missingAudio');
+  const fd=new FormData();
+  fd.append('kind',KIND);fd.append('rubric_id',rubric);
+  fd.append('classroom',BATCH.classroom);
+  fd.append('assignment_id',String(BATCH.assignment.id));
+  fd.append('language',$('#language').value||'en');
+  fd.append('ui_language',LANG);
+  fd.append('target_level',effectiveTarget()||'');
+  fd.append('accommodations',$('#accommodations').value.trim());
+  fd.append('written_text',$('#written-text').value);
+  if(currentCopyPdf)fd.append('written_pdf',currentCopyPdf);
+  if(KIND==='written')currenasgnFiles.forEach(f=>fd.append('images',f));
+  if(KIND==='oral')fd.append('audio',currentAudio);
+  try{
+    const h=await api('/api/analyze/batch',{method:'POST',body:fd});
+    batchRemise();   /* the work is filed: media out, subject + class locked in */
+    toast('<span class="ok">📦</span> '+t('an.batchDone'));
+    RUNOBJ.active=true;RUNOBJ.t0=Date.now();RUNOBJ.doneAt=null;RUNOBJ.elErr=false;
+    RUNOBJ.queuePos=null;
+    runChipShow();
+    const jid=h.job_id;
+    if(_batchPoll)clearInterval(_batchPoll);
+    _batchPoll=setInterval(async()=>{
+      let st;try{st=(await api('/api/jobs/'+jid)).status;}catch(_){return;}
+      if(st==='done'){RUNOBJ.active=false;RUNOBJ.doneAt=Date.now();
+        clearInterval(_batchPoll);_batchPoll=null;runChipShow();}
+      else if(st==='error'||st==='cancelled'){RUNOBJ.active=false;RUNOBJ.elErr=true;
+        clearInterval(_batchPoll);_batchPoll=null;runChipShow();
+        setTimeout(runChipHide,6000);}
+    },1500);
+  }catch(err){
+    toast(esc(err.message),6000);
+  }
 }
 /* 2026-11-30 (tibo): the header "✍️ Evaluate" button was REMOVED — the radial
    menu (home) and the tab nav are the other ways into the evaluator. */
@@ -1089,6 +1232,11 @@ async function loadAssignments(){
   renderAssignmentInherited();
   renderAssignmentsTable();
   _ftlPaint('asg');
+  /* 2026-12-06 lot D: re-hydrate a batch session that survived a reload —
+     ASSIGNMENTS is fresh here, so the stored id resolves to an object and
+     the lock (band + disabled select + green step-2 without student) is
+     re-applied. A no-op outside a batch session. */
+  if(typeof batchRestore==='function'){batchRestore();batchRender();}
 }
 /* P3.1 (2026-10-15): resource labels as i18n keys (+counts) — localized at
    render time. Was: hard-coded EN abbreviations ("instr", "4 instr ph.", …)
@@ -2057,7 +2205,11 @@ function wizFilled(){
     ||($('#lvl-override').checked&&$('#target-override').value!==''); /* subject: a specific (override) level was chosen */
   return[
     $('#assignment').value!=='',
-    student||explicitLevel,
+    /* 2026-12-06 lot D: in a batch session the student is deliberately
+       UNKNOWN (the AI links it afterwards) — step 2 is "filled" without a
+       student. Outside batch mode the old rule stands: an explicit student
+       or an explicit target level. The INHERITED level never counts. */
+    (typeof batchActive==='function'&&batchActive())||student||explicitLevel,
     KIND==='oral'?!!currentAudio:($('#written-text').value.trim()!==''||currenasgnFiles.length>0||!!currentCopyPdf),
     !!$('#rubric').value,
   ];
@@ -2125,7 +2277,9 @@ function wizInit(){
      always open. */
   $('#what-panel .wz-next').onclick=()=>wizOpen(2,true);
   $('#who-panel .wz-next').onclick=()=>{
-    if($('#student').value===''){
+    /* 2026-12-06 lot D: in a batch session the student is deliberately
+       unknown — step 2 advances without one. */
+    if($('#student').value===''&&!(typeof batchActive==='function'&&batchActive())){
       const c=$('#who-panel');c.classList.remove('req-flash');void c.offsetWidth;c.classList.add('req-flash');
       toast(t('an.student'));return;
     }
@@ -2817,6 +2971,10 @@ $('#run').onclick=async()=>{
      REQUIRED (the instruction + document come from the subject row). If none is
      selected, flash step 1 and ask the teacher to create/pick one. */
   if(!selectedAssignment())return _reqFlash('#what-panel','an.pickSubject');
+  /* 2026-12-06 lot D: inside a batch session the work is filed WITHOUT a
+     student (POST /api/analyze/batch, then remisé for the next work) — the
+     normal /api/analyze/stream flow below only runs outside batch mode. */
+  if(typeof batchActive==='function'&&batchActive())return batchRun();
   const fd=new FormData();
   fd.append('kind',KIND);fd.append('rubric_id',rubric);
   fd.append('student_id',$('#student').value||'0');
@@ -3688,6 +3846,10 @@ document.addEventListener('click',function(e){
 /* Evaluate first: create the skeleton evaluation (no LLM), then open the report.
    The report's AI banner is where the teacher optionally runs the AI after. */
 $('#run-eval').onclick=async()=>{
+  /* 2026-12-06 lot D: "Evaluate first" is out of the batch flow (AI-first,
+     the teacher confirms matching later). The button is hidden in batch
+     mode; this guard covers any stray activation (keyboard, deep link). */
+  if(typeof batchActive==='function'&&batchActive())return;
   const rubric=$('#rubric').value;
   if(!rubric)return _reqFlash('#settings-panel','an.chooseRubric');
   /* 2026-11-30 (tibo): a subject is now REQUIRED (same as #run). */
