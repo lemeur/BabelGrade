@@ -135,6 +135,10 @@ TABLES["submissions"] = {
     "accommodations": ("TEXT", False, None),
     "ocr_json": ("TEXT", False, None),
     "owner_id": ("INTEGER", False, None),
+    # batch-eval lot A (migration v2, 2026-12-05): the class a submission is
+    # FILED under (kept when the student is later linked) + the matching audit
+    "classroom": ("TEXT", True, None),
+    "student_match_json": ("TEXT", True, None),
 }
 TABLES["users"] = {
     "id": ("INTEGER", False, None),

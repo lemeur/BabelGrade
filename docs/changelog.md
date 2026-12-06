@@ -8,6 +8,33 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-06 — Fixes post-e2e canonique (branche `batch-eval`, `888bb5b`)
+
+Deux régressions révélées par le premier `make e2e` complet du lot E (48/50),
+toutes deux **préexistantes au lot E** (celui-ci n'a pas touché le radial, le
+spec de schéma ni le test word-selection) :
+
+- **`schema_spec.py` — colonnes du lot A manquantes (réel)** : la migration v2
+  (`5830730`, lot A) a ajouté `submissions.classroom` + `submissions.student_match_json`
+  mais ne les a jamais déclarées dans `TABLES["submissions"]` de `app/db/schema_spec.py`.
+  `verify()` les signalait donc comme « unspec'd columns » (warning), et le panneau
+  admin « Base » affichait le warning au lieu du « Base saine » (la UI n'affiche le
+  message ok que si `ok && !blocking && !warnings`). Résultat : `test_db_admin_panel`
+  échouait en live. Fix : ajout des 2 colonnes (TEXT nullable) au spec.
+- **`tests/test_word_selection.py` — drift de fenêtre 200 (préexistant)** : le picker
+  oral lisait `/api/analyses?limit=500` et prenait le premier oral avec transcript.
+  L'UI ne rend que les **200** dernières submissions (par `sub.id` desc) ; un oral
+  classé au-delà de la position 200 n'a pas sa ligne dans le DOM, donc le deep-link
+  `#history/{aid}` ne peut pas ouvrir le détail et `[data-annot-open]` n'apparaît
+  jamais. La DB grossissant à chaque run, le match dérive hors de la fenêtre avec le
+  temps (le 06/12, l'oral 552 était à la position 212). Fix : classer les submissions
+  par `id` desc et exclure tout oral de rang ≥ 200 ; si aucun oral in-window n'existe,
+  la partie orale est skip proprement (la partie écrite couvre toujours la feature).
+- **`test_p8_home.py` « Par lot » (flaky sous charge, non régression)** : passe 3/3 en
+  run isolé et le diff `f64cfea→4154b9c` confirme que le lot E n'a pas touché
+  `ui-radial.js` ni le test. Échec ponctuel du clic sur le label du radial sous la
+  charge des 50 suites consécutives ; à surveiller, pas bloquant.
+
 ## 2026-12-06 — Mode « Évaluer par lot » lot E : pool en attente + confirmer/changer (branche `batch-eval`)
 
 Suite des lots A–D (`5830730`/`bc700fd`/`f6c6e39`/`f64cfea`) du plan

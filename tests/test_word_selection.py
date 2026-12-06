@@ -187,14 +187,25 @@ with sync_playwright() as pw:
     pg2.close()
 
     # ============ ORAL (legacy segment fallback) ============
-    # find an oral analysis id from the API
+    # find an oral analysis id from the API. The UI only renders the most
+    # recent 200 submissions (by sub.id desc), so the picked oral MUST be in
+    # that window or the deep-link #history/{aid} can't open the detail (the
+    # row isn't in the DOM). The DB grows with every live run, so an old
+    # hardcoded id falls out of the 200-window over time -> pick the most
+    # recent oral that is actually within the top-200 window.
     ck = login_cookie()
     s, anals = api("GET", "/api/analyses?limit=500", cookie=ck)
+    # rank submissions by id desc; keep only those in the top-200 window
+    sub_rank = {str(r.get("id")): i for i, r in
+                enumerate(sorted([r for r in anals if r.get("id")],
+                                 key=lambda r: r["id"], reverse=True))}
     oral_aid = None
     for a in anals:
         sid = a.get("id"); aid = a.get("analysis_id")
         if not sid or not aid:
             continue
+        if sub_rank.get(str(sid), 10**9) >= 200:
+            continue  # outside the UI's 200-row window
         s2, sub = api("GET", f"/api/submissions/{sid}", cookie=ck)
         if s2 == 200 and sub.get("kind") == "oral" and (sub.get("payload_meta") or {}).get("audio_name"):
             s3, an = api("GET", f"/api/analyses/{aid}", cookie=ck)
