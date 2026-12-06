@@ -226,6 +226,228 @@ def get_boxes(pg, exprs):
     return out
 
 
+def capture_batch(ctx, pg, shots_log):
+    """Userguide §12 « Évaluer par lot » — lot D/E UI (2026-12-06).
+
+    Trois captures, toutes sur FIXTURES SYNTHÉTIQUES (classe 26/27-LOTF,
+    2 élèves de test, 2 soumissions texte génériques) — pas une vraie copie
+    d'élève ne doit apparaître dans les captures publiques.
+
+    1. ug-batch-setup : modale « Démarrer un lot » (sujet + classe + CTA).
+    2. ug-batch-band  : Évaluateur avec bande ambrée de session + CTA
+       « Valider le travail » + champ élève volontairement vide.
+    3. ug-batch-match : Évaluations filtrées sur « Sans élève » (pool
+       attente) avec pastille 👤?, proposition IA et ✓/↪ boutons.
+
+    Les fixtures de soumission/élève sont créées via l'API et supprimées en
+    teardown (même shape que tests/test_batch_eval_ui_match.py).
+    """
+    import json as _json
+    import sqlite3 as _sqlite3
+    DB = os.path.join(ROOT, "data", "babelgrade.db")
+
+    CLS = "26/27-LOTF"
+    S1, S2 = "Un Alpha Lotf", "Deux Beta Lotf"
+    subA = subB = None
+    stu1 = stu2 = None
+
+    def j(expr, arg=None):
+        return pg.evaluate(expr, arg) if arg is not None else pg.evaluate(expr)
+
+    def seed_audit(sub_id, audit):
+        with _sqlite3.connect(DB) as c:
+            c.execute("UPDATE submissions SET student_match_json=? WHERE id=?",
+                      (_json.dumps(audit), sub_id))
+
+    # ---------- fixtures : 2 élèves de la classe 26/27-LOTF ---------------
+    stu1 = j("""async (p) => (await fetch('/api/students', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({name:p.n, classroom:p.cls})})).json()""",
+             {"n": S1, "cls": CLS})
+    stu2 = j("""async (p) => (await fetch('/api/students', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({name:p.n, classroom:p.cls})})).json()""",
+             {"n": S2, "cls": CLS})
+    print(f"batch fixtures: students {stu1.get('id')}, {stu2.get('id')} (cls {CLS})")
+
+    # ---------- 1. modale setup ------------------------------------------
+    # Rechargement complet pour repartir du home propre ; le datalist
+    # #batch-classes est alimenté depuis STUDENTS au boot (donc nos 2
+    # fixtures y apparaissent).
+    pg.goto(BASE, wait_until="networkidle")
+    pg.wait_for_selector("#user-chip-wrap:not(.hide)", timeout=20000)
+    pg.wait_for_timeout(900)
+    pg.evaluate("pieClose()")
+    pg.wait_for_timeout(300)
+    pg.evaluate("openMenu()")
+    pg.wait_for_timeout(1100)
+    # Évaluer (idx 0) → fan-out L1
+    pg.evaluate("rPick(0,0)")
+    pg.wait_for_timeout(900)
+    pg.evaluate("rPick(1,1)")   # Par lot → openBatchSetup() via goEvaluateBatch()
+    pg.wait_for_timeout(700)
+    # S'assurer que la modale est ouverte (goEvaluateBatch → openBatchSetup
+    # si aucune session active ; on force pour la capture) + pré-sélectionner
+    # le 2ᵉ sujet (le 1ᵉᵉ est souvent un fixture ad-hoc « v5-c3 … ») pour que
+    # la capture montre un vrai sujet plutôt que « — aucun — ».
+    pg.evaluate("""() => {
+      if (document.querySelector('#batch-setup-overlay').classList.contains('hide'))
+        openBatchSetup();
+      const s = document.getElementById('batch-asg');
+      if (s && s.options.length > 2) s.selectedIndex = 2;
+      else if (s && s.options.length === 1)
+        s.innerHTML = '<option value="1">Écrit (fixture)</option>';
+      const i = document.getElementById('batch-class');
+      if (i) i.value = '26/27-LOTF';
+    }""")
+    pg.wait_for_timeout(400)
+    path, w, h = shoot(pg, "batch-setup", 1280, 900)
+    boxes = get_boxes(pg, [
+        "(() => { const e = document.getElementById('batch-asg'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+        "(() => { const e = document.getElementById('batch-class'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+        "(() => { const e = document.getElementById('batch-start'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+    ])
+    labels = {1: "Sujet (verrouillé pour la session)",
+              2: "Classe (code, complété depuis la liste des élèves)",
+              3: "Démarrer le lot"}
+    annotate("batch-setup", [(path, w, h)],
+             {k: (labels[k], boxes[k - 1], "left") for k in range(1, 4) if boxes[k - 1]})
+    shots_log.append(("batch-setup", "Modale « Démarrer un lot »"))
+
+    # Fermer proprement la modale pour ne pas laisser de session active.
+    pg.evaluate("document.getElementById('batch-setup-cancel').click()")
+    pg.wait_for_timeout(400)
+    pg.evaluate("batchClear()")
+    pg.wait_for_timeout(300)
+
+    # ---------- 2. bande ambrée + CTA « Valider le travail » --------------
+    # Active la session de lot directement (BATCH = {assignment, classroom})
+    # puis navigue vers l'Évaluateur via goEvaluateBatch(). Le bandeau
+    # sticky #batch-band est visible en haut ; le champ Élève reste volontairement
+    # vide (le point du lot D/E) et le CTA #run est relabellisé « Valider le
+    # travail ».
+    pg.evaluate("""() => {
+      const asgs = typeof ASSIGNMENTS !== 'undefined' ? ASSIGNMENTS : [];
+      BATCH = {assignment: asgs[0] || {id: 1, name: 'Écrit (fixture)'},
+               classroom: '26/27-LOTF'};
+      batchPersist();
+      batchRender();
+      goEvaluateBatch();
+    }""")
+    pg.wait_for_timeout(1200)
+    # Texte générique dans la copie (pas un vrai travail d'élève).
+    pg.evaluate("""() => {
+      if (KIND !== 'written') setMMode('copy', 'text');
+      const t = document.getElementById('written-text');
+      if (t && !t.value.trim()) t.value =
+        'Copie de démonstration du mode lot. Ce texte synthétique ne correspond '
+        'à aucune production réelle d\\u2019élève.';
+      if (t) t.dispatchEvent(new Event('input', {bubbles: true}));
+    }""")
+    # Déplier l'étape 2 « Élève & niveau » pour que le select #student
+    # (volontairement vide en mode lot) soit visible dans la capture ;
+    # sinon le champ est dans l'accordéon replié et le badge 3 pointe
+    # hors cible.
+    pg.evaluate("wizOpen(2, false)")
+    pg.wait_for_timeout(700)
+    path, w, h = shoot(pg, "batch-band", 1280, 900, scroll=0)
+    boxes = get_boxes(pg, [
+        "(() => { const e = document.getElementById('batch-band'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+        "(() => { const e = document.getElementById('run'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+        "(() => { const e = document.getElementById('student'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+    ])
+    labels = {1: "Bande de session de lot (sujet + classe verrouillés)",
+              2: "« Valider le travail » — rangée sans élève",
+              3: "Élève volontairement vide (on appairera ensuite)"}
+    annotate("batch-band", [(path, w, h)],
+             {k: (labels[k], boxes[k - 1], "left") for k in range(1, 4) if boxes[k - 1]})
+    shots_log.append(("batch-band", "Session de lot — bande ambrée + CTA"))
+    pg.evaluate("batchClear()")
+    pg.wait_for_timeout(300)
+
+    # ---------- 3. pool attente + ✓ / ↪ -------------------------------
+    # Deux soumissions de la classe fixture : subA = statut `suggested`
+    # (IA propose S1) → bouton ✓ Confirmer ; subB = statut `unmatched`
+    # (pas de nom lisible) → bouton ↪ Changer.
+    asg_id = j("""() => {
+      const a = typeof ASSIGNMENTS !== 'undefined' ? ASSIGNMENTS : [];
+      return (a[0] && a[0].id) || null; }""")
+    if asg_id:
+        subA = j("""async (p) => {
+          const fd = new FormData();
+          fd.append('kind','written'); fd.append('rubric_id','att-exp-ecrite');
+          fd.append('classroom', p.cls); fd.append('assignment_id', String(p.asg));
+          fd.append('language','en'); fd.append('ui_language','fr');
+          fd.append('written_text','Copie lot F A (fixture) — travail sans élève.');
+          const r = await fetch('/api/analyze/batch', {method:'POST', body: fd});
+          return (await r.json()).submission_id; }""",
+                 {"cls": CLS, "asg": asg_id})
+        subB = j("""async (p) => {
+          const fd = new FormData();
+          fd.append('kind','written'); fd.append('rubric_id','att-exp-ecrite');
+          fd.append('classroom', p.cls); fd.append('assignment_id', String(p.asg));
+          fd.append('language','en'); fd.append('ui_language','fr');
+          fd.append('written_text','Copie lot F B (fixture) — travail sans élève.');
+          const r = await fetch('/api/analyze/batch', {method:'POST', body: fd});
+          return (await r.json()).submission_id; }""",
+                 {"cls": CLS, "asg": asg_id})
+        print(f"batch pool: subA={subA}, subB={subB}")
+        if subA:
+            seed_audit(subA, {"status": "suggested", "method": "llm",
+                              "confidence": 0.9, "suggested_student_id": stu1["id"],
+                              "alternatives": [S2],
+                              "evidence": "nom lu sur la copie",
+                              "candidate_name": S1, "matched_by": "ai",
+                              "matched_at": "2026-12-06T00:00:00+00:00"})
+        if subB:
+            seed_audit(subB, {"status": "unmatched", "method": "none",
+                              "confidence": 0.0, "suggested_student_id": None,
+                              "alternatives": [],
+                              "evidence": "aucun nom exploitable détecté sur le travail",
+                              "matched_by": "ai",
+                              "matched_at": "2026-12-06T00:00:00+00:00"})
+
+        # Naviguer vers Évaluations, activer le filtre « Sans élève ».
+        pg.evaluate("navGo('history', null)")
+        pg.wait_for_timeout(900)
+        j("document.querySelector('#hist-unmatched').click()")
+        pg.wait_for_timeout(900)
+        path, w, h = shoot(pg, "batch-match", 1280, 900, scroll=0)
+        boxes = get_boxes(pg, [
+            "(() => { const e = document.querySelector('.match-await'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+            "(() => { const e = document.querySelector('[data-match-confirm]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+            "(() => { const e = document.querySelector('[data-match-change]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+            "(() => { const e = document.querySelector('#hist-unmatched'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+        ])
+        labels = {1: "Pastille « En attente d'appairage » + proposition IA",
+                  2: "✓ Confirmer / ↪ Changer l'élève",
+                  3: "↪ Changer (autre ligne, sans proposition)",
+                  4: "Filtre « Sans élève » (pool en attente)"}
+        annotate("batch-match", [(path, w, h)],
+                 {k: (labels[k], boxes[k - 1], "left") for k in range(1, 5) if boxes[k - 1]})
+        shots_log.append(("batch-match", "Pool attente — confirmer / changer"))
+
+    # ---------- teardown -------------------------------------------------
+    if subA or subB:
+        subs = [s for s in (subA, subB) if s]
+        j("""(p) => (async () => {
+          const jobs = (await (await fetch('/api/jobs')).json()).jobs;
+          for (const x of jobs.filter(x => p.subs.includes(x.submission_id)
+               && (x.status === 'queued' || x.status === 'running')))
+            await fetch('/api/jobs/' + x.id + '/cancel', {method: 'POST'});
+          return true; })()""", {"subs": subs})
+        for s in subs:
+            j("async (sub) => fetch('/api/submissions/' + sub, {method: 'DELETE'})", s)
+        j("async () => { const j0 = (await (await fetch('/api/jobs')).json()).jobs; return true; }")
+        pg.wait_for_timeout(600)
+    for sid in (stu1 and stu1.get("id"), stu2 and stu2.get("id")):
+        if sid:
+            j("async (id) => fetch('/api/students/' + id, {method: 'DELETE'})", sid)
+    pg.evaluate("batchClear()")
+    pg.evaluate("navGo('home', null)")
+    pg.wait_for_timeout(500)
+
+
 def main():
     from playwright.sync_api import sync_playwright
     shots_log = []
@@ -279,7 +501,7 @@ def main():
             "(() => { const s = document.querySelector('#rg-1 .sector[data-idx=\"0\"]'); const r = s.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
             "(() => { const s = document.querySelector('#rg-1 .sector[data-idx=\"1\"]'); const r = s.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
         ])
-        labels = {1: "Évaluer (sélectionné)", 2: "Sur un sujet", 3: "Nouveau sujet"}
+        labels = {1: "Évaluer (sélectionné)", 2: "Un travail", 3: "Par lot"}
         annotate("home-radial-eval", [(path, w, h)],
                  {1: (labels[1], boxes[0], "left"),
                   2: (labels[2], boxes[1], "left"),
@@ -550,6 +772,10 @@ def main():
                   2: (labels[2], boxes[1], "left"),
                   3: (labels[3], boxes[2], "edge")})
         shots_log.append(("annotate", "Annoter (double panneau)"))
+
+        # ---- 15b. Évaluer par lot (batch D/E) — userguide §12
+        #         3 captures sur fixtures synthétiques (pas de vraie copie)
+        capture_batch(ctx, pg, shots_log)
 
         # ---- 16. mobile criterion picker (390 portrait, 672 context)
         mctx = b.new_context(viewport={"width": 390, "height": 844},

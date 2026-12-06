@@ -8,7 +8,61 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
-## 2026-12-06 — Fixes post-e2e canonique (branche `batch-eval`, `888bb5b`)
+## 2026-12-06 — Lot F : fin du cycle batch-eval (tests durcis, userguide §12, captures)
+
+- `tests/test_p8_home.py` — **Durcissement du flaky « Par lot »** : le clic sur le
+  leaf idx 1 du fan-out radial était précédé d'un `wait_for_timeout(400)` fixe,
+  insuffisant sous charge (le leaf n'était pas toujours dans le viewport au
+  moment du clic → 49/50 au run canonique de 18 h). Remplacé par l'attente du
+  settle du leaf idx 1 dans le fan-out, et `#batch-setup-cancel` rendu
+  conditionnel (clic seulement si la modale setup est bien ouverte). 63/63 au
+  run isolé (2/2).
+- `tests/test_word_selection.py` — **Pick dynamique de l'analyse écrite** (même
+  famille de drift que `f53f8a9` / `4bfc870`) : l'id `592` codé en dur était
+  tombé en rang 214 de `sub.id desc`, hors de la fenêtre UI de 200 lignes →
+  `open_annoter` en timeout 20 s. Comme pour le picker oral, le test cherche
+  désormais une analyse **écrite** valide parmi les 500 plus récentes
+  (`/api/analyses?limit=500`), atteste rubrics + 3 lignes ou 40 mots minimum
+  dans la page du transcript, et ouvre `/#history/{analysis_id}`.
+- `docs/userguide.md` — **Nouvelle section §12 « Évaluer par lot »** (3 sous-
+  parties : démarrer / ranger / appairer) + légendes §2 mises à jour (sous-
+  couronne Évaluer : *Un travail / Par lot / Historique* depuis le lot D).
+  Renumérotation §13 « Astuces », §14 « Tâches en cours », §15 « Mises à jour »
+  + refs croisées.
+- `scripts/ug_capture.py` + 6 nouvelles images `docs/assets/ug-batch-*.png` —
+  captures **synthétiques** de la modale « Démarrer un lot », de la bande
+  ambrée de session et du pool attente (classe `26/27-LOTF` + 2 élèves de test,
+  teardown complet). Labels de la sous-couronne Évaluer alignés sur le lot D ;
+  pré-sélect d'un vrai sujet dans la modale pour une capture non vide.
+- **Résultat canonique** : `make e2e` **50/50 suites** (749 s) — ALL GREEN.
+  Le cycle batch-eval (lots A→F) est bouclé, prêt pour merge vers `main`.
+
+## 2026-12-06 — Durcissement des tests live contre le drift de la base (branche `batch-eval`, `4bfc870`)
+
+Deux fragilités **préexistantes** (ni l'une ni l'autre n'est régressée par le
+batch-eval) révélées par la croissance continue de la base live entre les runs
+`make e2e` :
+
+- **`tests/test_p0_deep_link.py` — cible deep-link codée en dur (drift de
+  fenêtre 200)** : le test visait l'analyse `553` en dur. L'UI ne rend que les
+  **200** dernières submissions (par `sub.id` desc) ; l'analyse 553 dérivant hors
+  de cette fenêtre au fil des runs, sa ligne disparaissait du DOM, le détail ne
+  s'ouvrait plus et la suite tombait 5/5. Fix : la cible est maintenant choisie
+  dynamiquement sur `/api/analyses?limit=200`, filtrée sur les grilles
+  LVA/LVB avec `status=done` (le détail rend bien une `.att-card`) ; le scénario
+  id-inconnu (`99999`) est inchangé.
+- **`tests/test_db_admin_panel.py` — race condition sous charge** : en cours de
+  `make e2e`, le fetch async `dbLoadStatus()` peut être encore en vol au moment
+  où les assertions lisent le panneau « Base » → cellules schéma/migrations/
+  snapshots affichent le placeholder `…` → échecs factices 3/50. Fix : un
+  `wait_for_function` sur `#db-schema-ver` (attend un vrai numéro, pas le `…`)
+  avant les assertions.
+
+**Vérifié :** `tests/test_db_admin_panel.py` 2/2 en run répété,
+`tests/test_p0_deep_link.py` 19/19 ; les deux fichiers ne sont pas touchés par
+le diff du lot E (fixes de fragilité, non de régression batch-eval).
+
+## 2026-12-06 — Fixes post-e2e canonique (branche `batch-eval`, `f53f8a9`)
 
 Deux régressions révélées par le premier `make e2e` complet du lot E (48/50),
 toutes deux **préexistantes au lot E** (celui-ci n'a pas touché le radial, le
@@ -158,6 +212,82 @@ re-passés ; `ruff check` vert ; byte-compile OK.
 `wizFilled`) — **livré le 2026-12-06, voir l'entrée ci-dessus** ; lot E (UI
 attente — pastilles + confirmer/changer), lot F (qualité : i18n 4×4, `make e2e`,
 userguide, tag).
+
+## 2026-12-06 — Mode « Évaluer par lot » lot B : matching élève (heuristique + LLM) + job `match` (branche `batch-eval`)
+
+Suite du lot A (DB, `5830730`) du plan `docs/plan-batch-eval.md`. Ce lot livre le
+**moteur d'appairage** d'une production sans élève à un élève de la classe :
+d'abord l'heuristique conservatrice, le LLM seulement en cas d'ambiguïté, et
+**jamais** de faux-appariement automatique.
+
+**Livrés :**
+- **`app/matching.py`** — heuristique conservatrice : le nom complet
+  (prénom+nom) de l'élève doit apparaître verbatim dans le texte OCR, au début
+  de la transcription ou dans le nom du fichier audio, insensible aux accents.
+  Le LLM est sollicité **uniquement** si l'heuristique trouve 0 ou ≥ 2 candidats
+  (petit appel dédié, JSON strict, `ui_language`). Garde-fous : l'auto-lien
+  n'a lieu QUE sur une heuristique exacte et unique ; toute suggestion LLM
+  reste `status="suggested"` (à confirmer par l'enseignant) ; un échec LLM
+  laisse un audit `method="error"` sans casser le job d'analyse.
+  `run_student_match` est idempotent (soumission déjà liée → no-op) et ne
+  réécrase jamais un appariement confirmé par l'enseignant
+  (`matched_by:"teacher"`).
+- **Job `match`** (`_run_match` dans `app/jobs.py`) + **enchaînement idempotent**
+  en fin de runner `analyze` : un work sans élève et avec une classe fournie
+  déclenche le matching en arrière-plan. Gates : pas d'élève déjà lié, classe
+  présente, pas d'audit existant, pas de job `match` déjà en cours.
+- **Staging** : `submissions.classroom` + `original_audio_name` sont portés dans
+  le payload et persistés sur la soumission (le nom du fichier d'origine sert de
+  source au matching).
+- **Test in-process `tests/test_batch_eval_matching.py` (15 checks)** — LLM mocké
+  (réponse sur marker prompt « CLASS ROSTER: ») : heuristique exacte unique →
+  auto-lien ; ambigu → LLM → `suggested` ; zéro → LLM ; échec LLM → audit error
+  sans casser l'analyse ; idempotence ; `matched_by:"teacher"` intouché.
+
+**Vérifié :** `tests/test_batch_eval_matching.py` 15/15 ;
+`tests/test_db_migrations.py` re-passé (assertions du registre passées en
+version-agnostiques sur `SCHEMA_VERSION`) ; lot A re-passé ; `ruff check` vert ;
+byte-compile OK.
+
+**Reste du plan :** lot C (endpoints `POST /api/analyze/batch` +
+`PUT /api/submissions/{id}/match` + `?unmatched=1`) — **livré le 2026-12-06, voir
+ci-dessous** ; lots D/E (UI), lot F (qualité).
+
+## 2026-12-06 — Mode « Évaluer par lot » lot A : `submissions.classroom` + `student_match_json` (migration v2) (branche `batch-eval`)
+
+Premier lot du plan `docs/plan-batch-eval.md` (mode « Évaluer par lot ») : le
+**socle de données**. Une production peut désormais être rangée **sans élève**
+dans une classe, avec une proposition d'appairage persistée (audit
+`student_match_json`).
+
+**Livrés :**
+- **Migration v2 additive + idempotente** (`SCHEMA_VERSION` = 2) :
+  `submissions.classroom` (clé de classement, nullable) et
+  `submissions.student_match_json` (l'audit de l'appariement : candidat,
+  méthode, confiance, statut, horodatage). DDL fresh-DB aligné.
+- **CRUD** (`app/db/submissions.py`) : `create`/`update`/`get`/`list` acceptent
+  `classroom` + `student_match` ; `list_submissions` expose `student_match`
+  parsé + le flag `unmatched`, et la classe effective
+  (`COALESCE(sub.classroom, classe de l'élève)`), avec filtres `unmatched` et
+  préfixe de classe.
+- **`apply_student_match`** : confirme / change l'appariement
+  (`student_id` + audit `matched_by`), délie avec `None` (retour au pool).
+- **`GET /api/analyses?unmatched=1`** : le pool des soumissions sans élève
+  (base de la vue attente livrée au lot E).
+- **Test in-process `tests/test_batch_eval_db.py` (21 checks)** sur la fixture
+  v0.2.0 : migration idempotente, CRUD, classe effective, filtres, bind/unbind.
+
+**Vérifié :** `tests/test_batch_eval_db.py` 21/21 ; `ruff check` vert ;
+byte-compile OK.
+
+**Post-scriptum (réel, fixé le 2026-12-06 en `f53f8a9`) :** le lot A a oublié
+de déclarer les deux nouvelles colonnes dans `TABLES["submissions"]` de
+`app/db/schema_spec.py` — `verify()` les signalait comme « unspec'd columns »
+(warning), ce qui cassait le panneau admin « Base » et `test_db_admin_panel`.
+Voir l'entrée « Fixes post-e2e » ci-dessus.
+
+**Reste du plan :** lot B (matching), lot C (endpoints), lots D/E (UI),
+lot F (qualité).
 
 ## 2026-12-05 — Migrations versionnées, lot 3 : docs + durcissement release (branche `migrations`)
 

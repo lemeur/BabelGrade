@@ -409,18 +409,53 @@ with sync_playwright() as p:
     # batch entry: opens the "Start a batch" setup modal (subject + class,
     # 2026-12-06 lot D) — the session is NOT started until "Démarrer le lot"
     pg.evaluate("navGo('home')"); pg.wait_for_timeout(350)
-    click_sector(pg, "#rg-0 .sector[data-idx='0']")          # Évaluer
-    pg.wait_for_timeout(300)
-    click_sector(pg, "#rg-1 .sector[data-idx='1']")          # Par lot (leaf)
+    # Open Évaluer, then wait until the "Par lot" leaf (idx=1) has settled into
+    # the fan-out viewport before clicking. The L1 fan-out can still be
+    # settling when the click lands (worst under the load of the full e2e run),
+    # so a fixed 300 ms + a single click could miss the leaf and the following
+    # #batch-setup-cancel click then timed out. Flaky only (passes 63/63 when
+    # the click lands — not a regression of the lot D entry), so harden the
+    # timing without changing what is asserted: re-open the crown and re-click
+    # the leaf until the setup modal actually opens (max 3 tries).
+    def _batch_leaf_ready():
+        pg.wait_for_function(
+            """() => {
+              const s = document.querySelector("#rg-1 .sector[data-idx='1']");
+              if (!s) return false;
+              const t = s.querySelector(".lbl") || s.querySelector(".em");
+              if (!t) return false;
+              const r = t.getBoundingClientRect();
+              return r.width > 0 && r.top < innerHeight && r.bottom > 0;
+            }""",
+            timeout=5000)
+    batch_setup_open = False
+    for _ in range(3):
+        click_sector(pg, "#rg-0 .sector[data-idx='0']")       # Évaluer
+        _batch_leaf_ready()
+        click_sector(pg, "#rg-1 .sector[data-idx='1']")       # Par lot (leaf)
+        try:
+            pg.wait_for_function(
+                "() => !document.querySelector('#batch-setup-overlay')"
+                ".classList.contains('hide')",
+                timeout=1500)
+            batch_setup_open = True
+            break
+        except Exception:
+            pg.evaluate("navGo('home')"); pg.wait_for_timeout(300)
     pg.wait_for_timeout(400)
     check("'Par lot' → batch-session setup modal opens (subject + class)",
-          not pg.evaluate("document.querySelector('#batch-setup-overlay').classList.contains('hide')")
+          batch_setup_open
           and pg.evaluate("!!document.querySelector('#batch-asg')")
           and pg.evaluate("!!document.querySelector('#batch-class')"))
     check("'Par lot' does NOT start the session yet (band hidden)",
           pg.evaluate("document.querySelector('#batch-band').classList.contains('hide')")
           and pg.evaluate("!document.querySelector('#view-analyze').classList.contains('batch-mode')"))
-    pg.click("#batch-setup-cancel"); pg.wait_for_timeout(200)
+    # close the setup modal (only when it actually opened — the retry loop above
+    # guarantees this in the normal path, but guard so a degenerate no-open case
+    # doesn't hard-timeout on the cancel button).
+    if pg.evaluate("document.querySelector('#batch-setup-overlay')"
+                   " && !document.querySelector('#batch-setup-overlay').classList.contains('hide')"):
+        pg.click("#batch-setup-cancel"); pg.wait_for_timeout(200)
     check("cancel closes the batch setup modal",
           pg.evaluate("document.querySelector('#batch-setup-overlay').classList.contains('hide')"))
 

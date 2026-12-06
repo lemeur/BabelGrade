@@ -44,11 +44,13 @@ L'action **Évaluer** (✍️) commence par un petit choix :
 
 ![Sous-menu Évaluer — BabelGrade](assets/ug-home-radial-eval-annot.png)
 
-**Légende** — 1. *Évaluer* (action sélectionnée) · 2. *Sur un sujet* (évaluer
-une production liée à un sujet existant) · 3. *Nouveau sujet*
-(définir le sujet dans l'Évaluateur avant de commencer).
+**Légende** — 1. *Évaluer* (action sélectionnée) · 2. *Un travail*
+(évaluer une production : le sujet le plus récent est pré-sélectionné, on peut
+en choisir un autre ou en créer un dans l'Évaluateur) · 3. *Par lot*
+(ranger une série de productions sans élève pour les appairer ensuite — § « Évaluer
+par lot », plus bas dans ce guide).
 
-Les deux mènent au formulaire **Évaluateur** (§3). Vous y déposez le
+**« Un travail »** mène au formulaire **Évaluateur** (§3). Vous y déposez le
 travail de l'élève, et le bouton principal — **✦ Analyser avec l'IA** — lance
 l'analyse : l'IA propose un niveau par critère, avec des exemples cités dans la
 copie, et vous corrigez ce que vous voulez. **C'est le cas d'usage usuel** :
@@ -115,7 +117,7 @@ Une analyse écrite prend **2 à 4 minutes**, une orale **~5 minutes**
   **Évaluations** (§5).
 
 Pour suivre, relancer ou gérer plusieurs analyses à la fois, voir
-**§13 Les tâches en cours**.
+**§14 Les tâches en cours**.
 
 ---
 
@@ -301,7 +303,65 @@ son hétérogénéité et ce qui a fonctionné ou non.
 
 ---
 
-## 12. Astuces & dépannage
+## 12. Évaluer par lot (ranger sans élève, appairer ensuite)
+
+Quand vous avez une **série de productions** (une classe entière, un devoir
+collectif, des copies qui arrivent sans qu'on sache toujours à qui elles
+appartiennent), le mode **Évaluer ▸ Par lot** évite de choisir l'élève à
+chaque fois : on range les productions dans une classe, l'IA les appaire en
+arrière-plan, et on confirme qui a fait quoi quand c'est le moment.
+
+**1 — Démarrer le lot.** Depuis l'accueil, **Évaluer ▸ Par lot** ouvre une
+modale : on choisit **un sujet** et **une classe**. Ils restent **verrouillés**
+pour toute la session (on ne change plus de sujet/classe pendant le lot) ; on
+« Démarre le lot ».
+
+![Démarrer un lot — choix du sujet et de la classe](assets/ug-batch-setup-annot.png)
+
+**Légende** — 1. *Sujet* (verrouillé pour toute la session) · 2. *Classe*
+(code de classe, complété depuis la liste des élèves) · 3. *Démarrer le lot*.
+
+**2 — Ranger le travail.** L'Évaluateur affiche une **bande ambrée** (session
+de lot) et le bouton passe de « ✦ Analyser avec l'IA » à **« Valider le
+travail »**. On dépose le travail (photos, texte ou audio) comme à l'habitude —
+**sans choisir d'élève** — et on valide. Le travail est rangé dans la classe,
+l'analyse et la tentative d'appairage se poursuivent **en arrière-plan**, et le
+média est remis pour ranger le travail suivant. La session survit au
+rechargement de la page.
+
+![Session de lot — bande ambrée + « Valider le travail »](assets/ug-batch-band-annot.png)
+
+**Légende** — 1. Bande de session de lot (sujet + classe verrouillés) ·
+2. « Valider le travail » (le travail est rangé sans élève) · 3. L'élève sera
+associé ensuite.
+
+**3 — Appairer.** Chaque travail rangé sans élève reste visible dans
+**Évaluations** avec une pastille **« En attente d'appairage »** 👤? et, quand
+l'IA a lu un nom, sa proposition (ex. « L'IA propose *Camille* (0,90) — nom lu
+sur la copie »). **✓ Confirmer** l'accepte ; **↪ Changer** ouvre la liste de la
+classe pour choisir l'élève. Le choix est enregistré **enseignant** (il prévaut
+sur la proposition IA).
+
+![Pool en attente — confirmer / changer l'élève](assets/ug-batch-match-annot.png)
+
+**Légende** — 1. Pastille « En attente d'appairage » + proposition de l'IA ·
+2. ✓ Confirmer / ↪ Changer · 3. Filtre « Sans élève » (n'affiche que le pool
+en attente).
+
+À retenir :
+
+- **L'appairage est toujours une décision humaine.** L'IA ne lie jamais
+  automatiquement sauf quand le nom complet est lisible de façon certaine ;
+  sinon elle propose et c'est vous qui tranchez. Jamais de faux-appariement
+  automatique.
+- **Re-liez quand vous voulez** : on peut corriger l'élève après coup
+  (↪ Changer), la soumission reste associée au même sujet et à la même classe.
+- Les statistiques de classe (§11.2) et l'évolution d'un élève (§11.1) sont
+  alimentées dès que le travail est appairé.
+
+---
+
+## 13. Astuces & dépannage
 
 **Astuces**
 
@@ -310,7 +370,7 @@ son hétérogénéité et ce qui a fonctionné ou non.
 - **Une divergence n'est pas une erreur** : l'IA peut être plus généreuse sur
   la dimension communication — lisez sa justification avant de trancher.
 - **Un audio long** : la transcription peut prendre le temps de s'écouler ;
-  suivez la tâche dans l'onglet *Tâches* (§13) plutôt que d'attendre.
+  suivez la tâche dans l'onglet *Tâches* (§14) plutôt que d'attendre.
 - **Mobile** : sous 760 px, le rapport passe en cartes empilées ; le mode
   critère-par-critère a son mode portrait dédié (§6).
 - **Langue** : ce que produit l'IA suit la langue de l'interface.
@@ -319,7 +379,7 @@ son hétérogénéité et ce qui a fonctionné ou non.
 
 | Symptôme | Piste |
 |---|---|
-| « Tâche en erreur » | Le message est dans l'onglet *Tâches* (§13) ; souvent l'IA indisponible ou un audio illisible. |
+| « Tâche en erreur » | Le message est dans l'onglet *Tâches* (§14) ; souvent l'IA indisponible ou un audio illisible. |
 | Rapport « squelette » figé | L'évaluation n'a pas abouti — relancez-la. |
 | Colonne IA vide | Vérifiez dans *Tâches* que la tâche n'est ni annulée ni en erreur. |
 | Lenteur globale | Baissez le nombre de tâches simultanées à 1. |
@@ -327,7 +387,7 @@ son hétérogénéité et ce qui a fonctionné ou non.
 
 ---
 
-## 13. Les tâches en cours (file de traitement)
+## 14. Les tâches en cours (file de traitement)
 
 Si vous lancez plusieurs analyses à la fois, ou si vous voulez voir ce qui
 tourne en arrière-plan, l'onglet **Tâches** (visible dans le *Mode avancé*) est
@@ -356,7 +416,7 @@ dans la navigation du site, onglets « Architecture », « Async jobs »,
 
 ---
 
-## 14. Mises à jour & intégrité de la base
+## 15. Mises à jour & intégrité de la base
 
 Lorsque vous passez à une version plus récente de BabelGrade, l'application
 **vérifie et adapte sa base de données au démarrage** — sans rien perdre de

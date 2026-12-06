@@ -64,7 +64,7 @@ Avant de clore un item :
   `tests/test_roster_import.py`, `tests/test_p0_state_i18n_js.py`,
   `python -m pytest tests/test_ocr_resnap.py -q`.
 - Suites Playwright live (serveur up sur :8090, `tests/.credentials` présent) :
-  **`make e2e`** — la commande canonique qui lance l'ordre complet des 45 suites
+  **`make e2e`** — la commande canonique qui lance l'ordre complet des 50 suites
   live en une fois (self-check liste↔disque, logs par suite, résumé). Runbook +
   contrat d'exit + ajout de suite = `docs/testing.md`. (Avant P3.12 cet ordre
   vivait dans le skill et les sessions ; il est maintenant versionné.)

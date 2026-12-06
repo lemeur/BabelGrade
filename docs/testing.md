@@ -132,7 +132,7 @@ Re-lancer une suite seule : `./scripts/run_playwright.sh --only p8_home`.
 
 ## 7. Où ça se replie
 
-- **Ordre canonique + moteur** : `scripts/run_e2e.py` (source de vérité des 45 suites).
+- **Ordre canonique + moteur** : `scripts/run_e2e.py` (source de vérité des 50 suites).
 - **Wrapper** : `scripts/run_playwright.sh` · **alias** : `Makefile` (`make e2e`).
 - **CI hermétique** : `.github/workflows/ci.yml` (lint, compile, 6 suites
   in-process + pytest `test_ocr_resnap.py`).

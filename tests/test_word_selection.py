@@ -11,8 +11,11 @@ Covers:
   derived start_line/end_line, a .an-chip appears, selection clears.
 - ORAL (legacy, no words blob): segment selection still works (fallback).
 - 390px: no horizontal overflow with the word UI.
-Uses analysis 592 (written sub 602) and one oral analysis. Teardown deletes
-the annotation created."""
+Picks the written analysis DYNAMICALLY (2026-12-06): the UI only renders the
+most recent 200 submissions by sub.id desc, so a hardcoded id drifts out of
+that window as the live DB grows and the deep link #history/{aid} stops
+opening the detail (no row in the DOM). Same fix family as the oral picker
+(f53f8a9). Teardown deletes the annotation created."""
 import sys
 sys.path.insert(0, "/tmp/elt_dm/venv/lib/python3.11/site-packages")
 import _testpw as TESTPW
@@ -65,13 +68,54 @@ def open_annoter(pg, analysis_id):
     pg.wait_for_selector("#an-written, #an-oral", state="visible", timeout=20000)
     pg.wait_for_timeout(600)
 
+def pick_written_aid(ck):
+    """2026-12-06: pick a WRITTEN analysis DYNAMICALLY. The UI only renders
+    the most recent 200 submissions (by sub.id desc), so the picked analysis
+    MUST be within that window or the deep link #history/{aid} can't open the
+    detail (the row isn't in the DOM). Also needs OCR with >= 3 lines having
+    words so the word-selection checks (>= 3 lines, first<last across lines)
+    hold. Rank submissions by id desc; keep only those in the top-200 window.
+    """
+    s, anals = api("GET", "/api/analyses?limit=500", cookie=ck)
+    sub_rank = {str(r.get("id")): i for i, r in
+                enumerate(sorted([r for r in anals if r.get("id")],
+                                 key=lambda r: r["id"], reverse=True))}
+    for a in anals:
+        sid = a.get("id"); aid = a.get("analysis_id")
+        if not sid or not aid:
+            continue
+        if sub_rank.get(str(sid), 10**9) >= 200:
+            continue  # outside the UI's 200-row window
+        s2, sub = api("GET", f"/api/submissions/{sid}", cookie=ck)
+        if s2 != 200 or sub.get("kind") != "written":
+            continue
+        s3, ocr = api("GET", f"/api/submissions/{sid}.ocr", cookie=ck)
+        o = (ocr or {}).get("ocr") or {}
+        pages = o.get("pages") or []
+        nlines_with_words = sum(
+            1 for p in pages
+            for ln in (p.get("lines") or [])
+            if len((ln.get("text") or "").split()) >= 1
+        )
+        nwords = sum(len((ln.get("text") or "").split())
+                     for p in pages for ln in (p.get("lines") or []))
+        if nlines_with_words >= 3 and nwords >= 8:
+            return aid
+    return None
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
 
     # ============ WRITTEN (1280) ============
+    # 2026-12-06: pick the written analysis dynamically (was hardcoded 592,
+    # drifted out of the UI's 200-row window -> deep link stopped opening).
+    CKW = login_cookie()
+    WRITTEN_AID = pick_written_aid(CKW)
+    assert WRITTEN_AID, ("no written OCR analysis in the 200-row window with "
+                         ">=3 worded lines — seed one or use a fixture")
     pg = browser.new_page(viewport={"width": 1280, "height": 900})
     login(pg)
-    open_annoter(pg, 592)
+    open_annoter(pg, WRITTEN_AID)
     pg.wait_for_selector("#an-written .an-w", state="visible", timeout=15000)
 
     nwords = pg.eval_on_selector_all("#an-written .an-w", "els => els.length")
@@ -174,7 +218,7 @@ with sync_playwright() as pw:
     # ============ 390px no overflow ============
     pg2 = browser.new_page(viewport={"width": 390, "height": 844})
     login(pg2)
-    open_annoter(pg2, 592)
+    open_annoter(pg2, WRITTEN_AID)
     pg2.wait_for_selector("#an-written .an-w", state="visible", timeout=15000)
     pg2.click("#an-written .an-w")  # select first word
     pg2.wait_for_timeout(200)
