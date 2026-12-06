@@ -8,7 +8,7 @@ backend lots A–C already live):
     opens the batch-session SETUP modal (subject + class), does NOT start it.
  2. starting the session: the amber band appears on the sticky wizard plan
     with the locked subject + class; the subject select is disabled; the CTA
-    button reads "Valider le travail"; "Évaluer d'abord" is hidden; step 2
+    button reads "Ajouter au lot"; "Évaluer d'abord" is hidden; step 2
     is GREEN WITHOUT a student (wizFilled batch rule).
  3. filing a work: run → POST /api/analyze/batch (no student, classroom set)
     → the submission is created with student_id NULL + the class; the media
@@ -115,8 +115,8 @@ with sync_playwright() as pw:
     b = band(pg)
     check("band visible + locked subject/class", b["visible"] and b["asg"] == asg["name"]
           and b["cls"] == CLASS and b["lock"], b)
-    check("CTA = 'Valider le travail' + 'Évaluer d'abord' hidden",
-          b["runLabel"] == "Valider le travail" and b["runEvalHidden"], b)
+    check("CTA = 'Ajouter au lot' + 'Évaluer d'abord' hidden",
+          b["runLabel"] == "Ajouter au lot" and b["runEvalHidden"], b)
     check("step 2 GREEN without a student (batch rule)", b["step2"], b)
     check("batch note shown in step 2", b["note"])
 
@@ -178,7 +178,7 @@ with sync_playwright() as pw:
     pg.reload(); pg.wait_for_timeout(1500)
     b2 = band(pg)
     check("reload: batch session restored (band + lock + CTA)",
-          b2["visible"] and b2["lock"] and b2["runLabel"] == "Valider le travail", b2)
+          b2["visible"] and b2["lock"] and b2["runLabel"] == "Ajouter au lot", b2)
 
     # --- 5. end the session ----------------------------------------------
     pg.click("#batch-end"); pg.wait_for_timeout(400)

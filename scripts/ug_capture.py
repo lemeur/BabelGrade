@@ -235,7 +235,7 @@ def capture_batch(ctx, pg, shots_log):
 
     1. ug-batch-setup : modale « Démarrer un lot » (sujet + classe + CTA).
     2. ug-batch-band  : Évaluateur avec bande ambrée de session + CTA
-       « Valider le travail » + champ élève volontairement vide.
+       « Ajouter au lot » + champ élève volontairement vide.
     3. ug-batch-match : Évaluations filtrées sur « Sans élève » (pool
        attente) avec pastille 👤?, proposition IA et ✓/↪ boutons.
 
@@ -320,12 +320,12 @@ def capture_batch(ctx, pg, shots_log):
     pg.evaluate("batchClear()")
     pg.wait_for_timeout(300)
 
-    # ---------- 2. bande ambrée + CTA « Valider le travail » --------------
+    # ---------- 2. bande ambrée + CTA « Ajouter au lot » --------------
     # Active la session de lot directement (BATCH = {assignment, classroom})
     # puis navigue vers l'Évaluateur via goEvaluateBatch(). Le bandeau
     # sticky #batch-band est visible en haut ; le champ Élève reste volontairement
-    # vide (le point du lot D/E) et le CTA #run est relabellisé « Valider le
-    # travail ».
+    # vide (le point du lot D/E) et le CTA #run est relabellisé « Ajouter au
+    # lot ».
     pg.evaluate("""() => {
       const asgs = typeof ASSIGNMENTS !== 'undefined' ? ASSIGNMENTS : [];
       BATCH = {assignment: asgs[0] || {id: 1, name: 'Écrit (fixture)'},
@@ -357,7 +357,7 @@ def capture_batch(ctx, pg, shots_log):
         "(() => { const e = document.getElementById('student'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
     ])
     labels = {1: "Bande de session de lot (sujet + classe verrouillés)",
-              2: "« Valider le travail » — rangée sans élève",
+              2: "« Ajouter au lot » — rangée sans élève",
               3: "Élève volontairement vide (on appairera ensuite)"}
     annotate("batch-band", [(path, w, h)],
              {k: (labels[k], boxes[k - 1], "left") for k in range(1, 4) if boxes[k - 1]})

@@ -298,7 +298,7 @@ function batchRender(){
     $('#batch-band-class').textContent=BATCH.classroom;
     if(sel.value!==String(BATCH.assignment.id))sel.value=String(BATCH.assignment.id);
   }
-  /* CTA: the run button says "File the work" in batch mode (and "Evaluate
+  /* CTA: the run button says "Ajouter au lot" in batch mode (and "Evaluate
      first" is out of the batch flow — AI-first is the whole point). The
      data-i18n swap is re-applied on language change. */
   const run=$('#run');
@@ -2247,9 +2247,16 @@ function wizSync(){
     if(hint)hint.textContent=on?t('wz.of').replace('{a}',String(i+1)).replace('{b}','4'):'';
   });
   /* the CTA band is only useful once the 4 steps are filled — hidden while
-     not (.cta-waiting). The run guards stay authoritative either way. */
+     not (.cta-waiting). The run guards stay authoritative either way.
+     2026-12-06 (tibo mobile): inside a batch session the band must NEVER hide
+     — after each filing the media is remised, step 3 goes unfilled, and the
+     "Ajouter au lot" CTA would vanish mid-batch (on mobile, where it is the
+     only reachable copy of the button, the teacher is stuck: "l'interface ne
+     me permet plus de cliquer"). The work guard still rejects an empty
+     filing (an.missingWorkWritten flash); the band just stays put. */
+  const inBatch=(typeof batchActive==='function'&&batchActive());
   const bar=$('#view-analyze .card.an-actions');
-  if(bar)bar.classList.toggle('cta-waiting',!filled.every(Boolean));
+  if(bar)bar.classList.toggle('cta-waiting',!inBatch&&!filled.every(Boolean));
 }
 /* 2026-12-05 (tibo): wizInit is called on EVERY evaluator re-entry
    (_evaluatorEnter → ui-nav.js), but it MUST attach its listeners only ONCE.

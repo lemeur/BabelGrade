@@ -125,6 +125,9 @@ CANONICAL = [
     "test_batch_eval_ui.py",
     # batch-eval lot E — awaiting-matching UI (pool filter + confirm/change)
     "test_batch_eval_ui_match.py",
+    # 2026-12-06 (tibo mobile) — CTA stays tappable after filing (toast
+    # pointer-events fix); mobile-only regression, 390px touch context
+    "test_batch_eval_ui_mobile.py",
 ]
 
 

@@ -542,8 +542,15 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 .feedback h4{margin:0 0 6px;color:var(--ok)}
 
 /* ═══ CSS · TOAST ═══ */
+/* pointer-events:none (2026-12-06 mobile regression): the toast is NEVER
+   interactive (it only holds a transient text message, no buttons/links), so
+   it must not capture taps. On mobile it is a full-width strip that overlaps
+   the sticky CTA band ("Valider le travail"); with pointer-events:auto it
+   swallows taps on the CTA both while the toast is up AND after it fades
+   (opacity:0 keeps the box in the hit-test tree). The lot D desktop suite
+   (1280px, toast = small bottom-right box) never hit this — mobile-only. */
 .toast{position:fixed;bottom:20px;right:20px;background:#0f172a;color:#fff;padding:12px 18px;border-radius:10px;
-  font-size:14px;opacity:0;transform:translateY(10px);transition:.25s;z-index:50;max-width:440px}
+  font-size:14px;opacity:0;transform:translateY(10px);transition:.25s;z-index:50;max-width:440px;pointer-events:none}
 .toast.show{opacity:1;transform:none}
 .toast .ok{color:#4ade80;font-weight:700;margin-right:4px}
 .actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}

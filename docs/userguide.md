@@ -329,10 +329,10 @@ l'analyse et la tentative d'appairage se poursuivent **en arrière-plan**, et le
 média est remis pour ranger le travail suivant. La session survit au
 rechargement de la page.
 
-![Session de lot — bande ambrée + « Valider le travail »](assets/ug-batch-band-annot.png)
+![Session de lot — bande ambrée + « Ajouter au lot »](assets/ug-batch-band-annot.png)
 
 **Légende** — 1. Bande de session de lot (sujet + classe verrouillés) ·
-2. « Valider le travail » (le travail est rangé sans élève) · 3. L'élève sera
+2. « Ajouter au lot » (le travail est rangé sans élève) · 3. L'élève sera
 associé ensuite.
 
 **3 — Appairer.** Chaque travail rangé sans élève reste visible dans

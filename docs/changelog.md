@@ -8,6 +8,58 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-06 — Fix mobile du CTA « Ajouter au lot » + renommage du CTA lot (branche `batch-eval`)
+
+Retour terrain de tibo (app testée sur le téléphone, serveur local) : le bouton
+du mode lot portait le nom « Valider le travail » alors qu'il *ajoute* un
+travail au lot, et après la 1ʳᵉ rangée l'interface mobile ne permettait plus
+de cliquer sur le CTA. Deux bugs empilés, tous deux mobiles uniquement :
+
+- **Toast voleur de taps** (`static/style.css`) : sur mobile (`≤760px`), le
+  toast est une bande pleine largeur
+  (`left:14px;right:14px;bottom:calc(84px + safe-area)`, `z-index:50`) qui se
+  plaque exactement sur le bandeau CTA sticky
+  (`.card.an-actions`, `bottom:56px`, `z-index:40`). Le toast masqué
+  (`opacity:0`) conservait `pointer-events:auto` → il avalait les taps sur le
+  CTA **à la fois pendant son affichage (3,5 s) et après le fondu**
+  (le box reste dans l'arbre de hit-test). Le lot D n'avait jamais vu ça :
+  la suite `test_batch_eval_ui` tourne en 1280px desktop où le toast est une
+  petite boîte en bas à droite, sans recouvrement. Fix =
+  `.toast{pointer-events:none}` (le toast n'est jamais interactif — message
+  texte uniquement, aucun bouton/liens).
+- **Bandeau CTA masqué en pleine session de lot** (`static/app.js`,
+  `wizSync()`) : après chaque rangée, `batchRemise()` vide les médias →
+  l'étape 3 « Travail de l'élève » passe non remplie → la règle
+  `.cta-waiting` masquait le bandeau sticky, seule copie atteignable du
+  bouton sur mobile. Nouveau : **en session de lot, le bandeau ne se masque
+  jamais** (`cta-waiting` uniquement hors lot) ; la garde « travail vide »
+  (`an.missingWorkWritten` / `an.missingAudio`) reste authoritative au clic.
+- **Renommage du CTA lot D** : « Valider le travail » → « **Ajouter au lot** »
+  (`an.batchRun` dans les 4 langues : fr « Ajouter au lot », en « Add to the
+  batch », es « Añadir al lote », de « Zum Stapel hinzufügen ») — le verbe
+  décrit l'action réelle (ranger dans le pool sans élève, appairage après),
+  pas une validation. Synchronisé : `tests/test_batch_eval_ui.py`
+  (assertions `runLabel`), `docs/userguide.md` §12 (légende de la capture
+  `ug-batch-band`), `scripts/ug_capture.py` (labels d'annotation) — les
+  captures userguide devront être régénérées au prochain `make e2e` /
+  release (les PNG actuels portent encore l'ancien libellé).
+- **Nouvelle suite `tests/test_batch_eval_ui_mobile.py`** (10 checks, contexte
+  390×844 tactile) : CTA tactile avant tout toast (hit-test au centre du
+  bouton = `#run`) · libellé « Ajouter au lot » · toast affiché ne capture
+  plus de pointer events · **2ᵉ rangée réussie pendant que le toast est
+  encore up** (le symptôme exact de tibo) · toast fondu ne recouvre plus le
+  CTA · **bandeau toujours visible après la remise** · teardown complet
+  (analyses/jobs/submissions de la classe `26/27-LOT-MOB`). Ajoutée au
+  `CANONICAL` de `scripts/run_e2e.py` (self-check de l'engine).
+- **Vérifié** : `test_batch_eval_ui_mobile.py` 10/10 ·
+  `test_batch_eval_ui.py` 20/20 (nouveau libellé) ·
+  `test_p0_state_i18n_js.py` (i18n 4×4 + `node --check` ×10).
+- **Reste avant merge** : re-run des suites wizard (`cta-waiting` est leur
+  terrain : `test_p1_wizard`, `test_evaluator_accordion_mobile`,
+  `test_evaluator_accordion_no_autoclose`, `test_evaluator_report_open`,
+  `test_p0_required_fields`, `test_wiz_student_green`) + `make e2e` canonique
+  complet pour le feu vert.
+
 ## 2026-12-06 — Lot F : fin du cycle batch-eval (tests durcis, userguide §12, captures)
 
 - `tests/test_p8_home.py` — **Durcissement du flaky « Par lot »** : le clic sur le
