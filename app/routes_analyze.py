@@ -87,7 +87,8 @@ async def _stage_submission_payloads(
         eval_notes, eval_notes_pdf, eval_notes_photos,
         title: str, student_id: int, assignment_id: int,
         target_level: str, language: str, accommodations: str,
-        analyze_kind: str, ui_lang: str = "") -> dict:
+        analyze_kind: str, ui_lang: str = "",
+        classroom: str = "") -> dict:
     """Validate + persist ALL uploads and the placeholder submission/analysis
     rows; return the job payload. Long work (whisper/pymupdf/LLM) is
     deferred to the job worker — only file I/O + validation happens here.
@@ -133,6 +134,8 @@ async def _stage_submission_payloads(
     initial_meta: dict = {}
     if audio_name:
         initial_meta["audio_name"] = audio_name
+        if audio and audio.filename:
+            initial_meta["original_audio_name"] = audio.filename
     if image_paths:
         initial_meta["page_paths"] = image_paths
         initial_meta["page_count"] = len(image_paths)
@@ -150,6 +153,7 @@ async def _stage_submission_payloads(
         eval_notes=mats["eval_notes_persisted"],
         accommodations=(accommodations or "").strip() or None,
         payload_meta=initial_meta or None,
+        classroom=(classroom or "").strip() or None,
     )
     analysis_id = db.create_analysis(sub_id, rubric["id"], status="processing")
     db.update_analysis(analysis_id, status="queued")
@@ -172,7 +176,9 @@ async def _stage_submission_payloads(
         "written_text": written_text or "",
         "image_names": image_paths,
         "audio_name": audio_name,
+        "original_audio_name": (audio.filename if audio else None),
         "copy_pdf_name": copy_pdf_name,
+        "classroom": (classroom or "").strip(),
         "accommodations": (accommodations or "").strip(),
         "ui_language": assess._ui_language(ui_lang),
         # ad-hoc material names (ignored when assignment_id is set)

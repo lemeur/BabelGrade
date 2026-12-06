@@ -520,6 +520,17 @@ async def run_llm_job(job_id: int, js: JobStream, spec: LLMJobSpec) -> None:
     # copies): the Annoter transcription should be ready right after the
     # pass — chained here so the runner does not forget it.
     ensure_copy_ocr(sub_id)
+    # Batch-eval (2026-12-05): after a FULL grading pass ("grade" mode = the
+    # analyze runner), a classroom-filed submission without a student gets a
+    # chained 'match' job — the OCR text + oral transcript are ready by now.
+    # Idempotent + gated (no student, classroom set, no audit, no in-flight
+    # match job); a no-op everywhere else. Never fails the analysis.
+    # (ui_language: the match job's own payload carries it when set; the
+    #  analyze payload's value is the teacher's UI language.)
+    if spec.mode == "grade":
+        from . import matching
+        _payload_ui = (db.job_get(job_id).get("payload") or {}).get("ui_language")
+        matching.chain_match_after_analyze(sub_id, _payload_ui)
     _finalize(job_id, js, "done",
               report=_report_payload(spec.analysis_id, parsed=parsed["ok"],
                                      raw=full, warnings=warnings,
@@ -649,12 +660,14 @@ async def _stage_submission(job_id: int, js: JobStream, p: dict):
                          target_level=effective_target,
                          payload_meta=_submission_payload_meta(kind, audio_name,
                                                                image_names,
-                                                               p.get("copy_pdf_name")),
+                                                               p.get("copy_pdf_name"),
+                                                               original_audio_name=p.get("original_audio_name")),
                          context=m._strip_persist_context(assignment_context)
                          if assignment else _strip_ctx(assignment_context),
                          eval_notes=m._strip_persist_eval_notes(eval_notes)
                          if assignment else _strip_en(eval_notes),
-                         accommodations=p.get("accommodations") or None)
+                         accommodations=p.get("accommodations") or None,
+                         classroom=p.get("classroom"))
 
     fluency = assess.fluency_metrics(transcript) if transcript else None
     return {
@@ -919,14 +932,18 @@ async def _run_llm_stream(job_id: int, js: JobStream, messages: list) -> tuple[s
 
 # --------------------------------------------------------------------- helpers
 def _submission_payload_meta(kind: str, audio_name, image_names: list,
-                             copy_pdf_name) -> dict | None:
+                             copy_pdf_name, original_audio_name=None) -> dict | None:
     """The submission's stored payload_meta (media file names) at the end of
     a worker run. Written copies: page photos (page_paths) + the work PDF
     (copy_pdf_name, kept on disk so run_ai / reanalyze can re-read it);
-    oral: the audio file. None when there is nothing to persist."""
+    oral: the audio file + its ORIGINAL upload file name (batch-eval: the
+    teacher often names the recording after the student — the matcher uses
+    it as evidence). None when there is nothing to persist."""
     meta: dict = {}
     if kind == "oral" and audio_name:
         meta["audio_name"] = audio_name
+        if original_audio_name:
+            meta["original_audio_name"] = original_audio_name
     if kind != "oral":
         if image_names:
             meta["page_paths"] = image_names
@@ -1197,12 +1214,47 @@ async def _run_ocr(job_id: int, js: JobStream, payload: dict) -> None:
               report={"submission_id": sub_id, "ocr": result})
 
 
+async def _run_match(job_id: int, js: JobStream, payload: dict) -> None:
+    """Batch-eval student-matching job (2026-12-05): after a batch
+    submission's analysis + OCR/transcription are ready, try to bind it to
+    the right student of its filed class (heuristic first, LLM only when
+    the heuristic is undecided). Persists the matching audit on the
+    submission; only a single EXACT heuristic hit auto-links the student —
+    an LLM suggestion always waits for the teacher's confirmation.
+
+    Never raises: a matching failure is recorded in the audit (method
+    'error') and the job still finalizes 'done' with the audit payload, so
+    the teacher always sees the state in the UI."""
+    from . import matching
+    sub_id = db.job_get(job_id).get("submission_id")
+    sub = db.get_submission(sub_id) if sub_id else None
+    if not sub:
+        raise ValueError("submission not found")
+    _set_phase(job_id, PHASE_ANALYZING, js)
+    if _cancelled(job_id):
+        return _mark_cancelled(job_id, js)
+    try:
+        audit = await matching.run_student_match(
+            sub_id, ui_language=payload.get("ui_language") or None)
+    except Exception as e:  # run_student_match never raises, but belt+braces
+        audit = {"status": "unmatched", "method": "error",
+                 "evidence": f"erreur d'appariement : {e}",
+                 "matched_by": "ai"}
+        try:
+            db.apply_student_match(sub_id, None, audit)
+        except Exception:
+            pass
+    _finalize(job_id, js, "done",
+              report={"submission_id": sub_id, "match": audit})
+
+
 _RUNNERS = {
     "analyze": _stage_and_run_analyze,
     "evaluate": _stage_and_run_evaluate,
     "run_ai": _stage_and_run_runai,
     "reanalyze": _stage_and_run_reanalyze,
     "ocr": _run_ocr,
+    "match": _run_match,
     "stats_ai": _stage_and_run_statsai,
     "roster_import": _run_roster_import,
 }
