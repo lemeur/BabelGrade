@@ -402,6 +402,25 @@ button.btn.ai:disabled{opacity:.55;cursor:default}
 .ai-cell{font-size:12.5px;white-space:nowrap}
 .hist-badge-teacher{display:inline-block;font-size:11px;font-weight:700;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:999px;padding:1px 8px;margin-left:6px}
 .hist-badge-ai{display:inline-block;font-size:11px;font-weight:700;border:1px solid #ddd6fe;background:#f5f3ff;color:#7c3aed;border-radius:999px;padding:1px 8px;margin-left:6px}
+/* 2026-12-06 lot E: awaiting-matching badge + AI suggestion + confirm/change
+   buttons on the Evaluations list (plan §6.3). Amber to echo the lot band. */
+.match-await{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;
+  border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:999px;padding:1px 8px;margin:2px 0 0}
+.match-suggest{display:block;font-size:12px;color:#573b8a;margin-top:3px;max-width:38ch}
+.match-suggest .mconf{font-weight:700;color:#7c3aed}
+.match-btns{display:flex;gap:5px;margin-top:5px;flex-wrap:wrap}
+.match-btns .btn{padding:2px 9px;font-size:12px;line-height:1.5}
+#match-modal-list{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;
+  margin-bottom:12px;background:#fff}
+#match-modal-list .mmrow{display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;
+  border-bottom:1px solid var(--line);font-size:14px}
+#match-modal-list .mmrow:last-child{border-bottom:0}
+#match-modal-list .mmrow:hover{background:var(--acc-soft)}
+#match-modal-list .mmrow input{accent-color:var(--acc);width:16px;height:16px;margin:0}
+#match-modal-list .mmrow .mmname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#match-modal-list .mmrow .mmclass{font-size:12px;color:var(--muted)}
+#match-modal-list .mmrow.ai-sug{background:#f5f3ff}
+#match-modal-empty{padding:18px;text-align:center}
 .opts-panel{border-left:4px solid #94a3b8}
 /* collapsible "other input formats" (UX audit 2026-10-03 pt.1): photo/PDF/audio
    drop zones stay out of the way until the teacher actually needs them */

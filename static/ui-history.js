@@ -30,6 +30,8 @@ function histUrl(){
   if(cl)p.set('classroom_prefix',cl);
   if(ti)p.set('title',ti);   /* backend substring filter on sub.title */
   if(asg)p.set('assignment_id',asg);
+  /* 2026-12-06 lot E: the awaiting-matching pool filter (no student yet). */
+  if($('#hist-unmatched').checked)p.set('unmatched','1');
   return '/api/analyses?'+p;
 }
 async function loadHistory(){
@@ -63,6 +65,34 @@ async function loadHistory(){
     else if(r.analysis_id&&r.ai_mode)out+=`<span class="hist-badge-ai" title="${esc(t('hist.ai'))}">🤖</span>`;
     return out;
   };
+  /* 2026-12-06 lot E: awaiting-matching badge + AI suggestion + the
+     ✓ Confirm / ↪ Change controls. Shown ONLY on a work without a student yet
+     (r.unmatched) AND carrying a matching audit. Confirming a suggestion calls
+     the same PUT /match as "Change" (the whole row is one action); "Change"
+     opens the pick-the-student modal. Rendered in the Level cell (desktop) and
+     the card top (mobile) so the teacher sees it in both layouts. */
+  const matchBlock=r=>{
+    if(!r.unmatched||r.student_id||r.student_id===0)return'';
+    const m=r.student_match;
+    let sug='';
+    if(m&&m.status==='suggested'){
+      const id=m.suggested_student_id;
+      const st=(typeof STUDENTS!=='undefined')?STUDENTS.find(x=>String(x.id)===String(id)):null;
+      const nm=st?st.name:(m.candidate_name||'');
+      if(nm){
+        const conf=Math.round((m.confidence||0)*100);
+        const ev=m.evidence||'';
+        sug=`<span class="match-suggest">🤖 ${esc(t('hist.matchSuggest').replace('{n}',esc(nm)).replace('{c}',conf+'%').replace('{ev}',esc(ev)))}</span>`;
+      }
+    }
+    return `<span class="match-await" title="${esc(t('hist.matchNoneHelp'))}">👤? ${esc(t('hist.matchAwait'))}</span>`
+      +sug
+      +`<div class="match-btns">`
+      +(m&&m.status==='suggested'
+        ?`<button class="btn sm" data-match-confirm="${r.id}" title="${esc(t('hist.matchConfirm'))}">✓ ${esc(t('hist.matchConfirm'))}</button>`
+        :`<button class="btn sm ghost" data-match-change="${r.id}" title="${esc(t('hist.matchChange'))}">↪ ${esc(t('hist.matchChange'))}</button>`)
+      +`</div>`;
+  };
   const selOf=r=>HIST_SEL&&String(HIST_SEL._sub)===String(r.id);
   const dataAttrs=r=>`data-sub="${r.id}" data-aid="${r.analysis_id||''}" data-kind="${r.kind}"
         data-title="${histTitle(r)}" data-student="${esc(r.student_name||'—')}"
@@ -84,7 +114,7 @@ async function loadHistory(){
     <td class="col-sec">${kindLabel(r.kind)}</td>
     <td>${histTitle(r)}</td>
     <td class="muted col-sec">${esc(gGrid(r.rubric_name||''))}</td>
-    <td>${r.analysis_id?levelPill(r.overall_level):'—'} ${badgesOf(r)}</td>
+    <td>${r.analysis_id?levelPill(r.overall_level):'—'} ${badgesOf(r)}${matchBlock(r)}</td>
     <td><button class="btn delsub" data-delsub="${r.id}" style="padding:4px 10px" title="${t('hist.delBtn')}">✕</button></td>
     </tr>`;}).join('')||'<tr><td colspan="9" class="muted">'+t('hist.empty')+'</td></tr>';
   // mobile: stacked cards (1 submission = 1 card), same data-* contract as the rows
@@ -98,6 +128,7 @@ async function loadHistory(){
         ${badgesOf(r)}
         <button class="btn delsub" data-delsub="${r.id}" style="padding:4px 10px" title="${t('hist.delBtn')}">✕</button>
       </div>
+      ${matchBlock(r)}
       <div class="hcard-meta">
         ${esc(r.student_name||'—')}${r.classroom?' · <span class="muted">'+esc(r.classroom)+'</span>':''}
         <span class="muted"> · ${kindLabel(r.kind)}</span> · ${whenOf(r)}
@@ -124,7 +155,9 @@ $('#hist-student').addEventListener('change',loadHistory);
 $('#hist-assignment').addEventListener('change',()=>{loadHistory();});
 $('#hist-classroom').addEventListener('input',()=>{clearTimeout(_histDebounce);_histDebounce=setTimeout(loadHistory,350);});
 $('#hist-title').addEventListener('input',()=>{clearTimeout(_histDebounce);_histDebounce=setTimeout(loadHistory,350);});
-$('#hist-clear').onclick=()=>{$('#hist-student').value='';$('#hist-classroom').value='';$('#hist-title').value='';$('#hist-assignment').value='';loadHistory();};
+/* 2026-12-06 lot E: awaiting-matching filter toggle */
+$('#hist-unmatched').addEventListener('change',loadHistory);
+$('#hist-clear').onclick=()=>{$('#hist-student').value='';$('#hist-classroom').value='';$('#hist-title').value='';$('#hist-assignment').value='';$('#hist-unmatched').checked=false;loadHistory();};
 /* point 3: back to the list (the detail owns the view while a row is open) */
 $('#hist-back').onclick=()=>_closeHistDetail();
 /* Esc closes the open history detail (tibo ask 2026-10-04, pt 14) — registered
@@ -165,11 +198,98 @@ function _closeHistDetail(){
     history.replaceState(null,'','#history');
   }
 }
+/* ---------------- 2026-12-06 lot E: awaiting-matching controls -----------
+   ✓ Confirm / ↪ Change on a work without a student. Both resolve to the same
+   backend call (PUT /api/submissions/{id}/match, matched_by:"teacher"); the
+   difference is HOW the student is chosen — Confirm applies the AI suggestion
+   straight, Change opens the pick-the-student modal (the AI suggestion is
+   pre-highlighted when present). The submission is re-fetched on demand so the
+   audit shown is authoritative + owner-scoped (never a stale list copy). */
+let _match={sub:null,cls:'',sug:null,sel:null};
+function _matchClose(){
+  _match={sub:null,cls:'',sug:null,sel:null};
+  const o=$('#match-overlay');if(o)o.classList.add('hide');
+  const l=$('#match-modal-list');if(l)l.innerHTML='';
+  const c=$('#match-confirm');if(c)c.disabled=true;
+}
+async function _matchLoad(subId){
+  const s=await api('/api/submissions/'+subId);
+  const m=s.student_match||{};
+  _match={sub:subId,cls:s.classroom||'',
+    sug:(m.suggested_student_id||null),sel:null};
+  /* 2026-12-06 lot E: refresh the roster — the boot-time STUDENTS cache can
+     predate students the teacher just added (e.g. a fresh class import), and
+     the class filter must run against the CURRENT roster, not a stale one. */
+  await loadStudents();
+  const list=(typeof STUDENTS!=='undefined')?STUDENTS:[];
+  const inCls=list.filter(x=>x.classroom===_match.cls);
+  const all=inCls.length?inCls:list;   /* fall back to the full roster */
+  const L=$('#match-modal-list');
+  if(!all.length){L.innerHTML=`<div id="match-modal-empty" class="muted">${esc(t('hist.matchEmpty'))}</div>`;return;}
+  L.innerHTML=all.map(x=>{
+    const sug=_match.sug!=null&&String(x.id)===String(_match.sug);
+    return `<label class="mmrow${sug?' ai-sug':''}">`
+      +`<input type="radio" name="match-stu" value="${x.id}"${sug?' checked':''}>`
+      +`<span class="mmname">${esc(x.name)}</span>`
+      +`${sug?`<span class="mmclass" title="${esc(t('hist.matchSuggest'))}">🤖</span>`
+             :`<span class="mmclass">${esc(x.classroom||'')}</span>`}`
+      +`</label>`;}).join('');
+  L.querySelectorAll('input[name="match-stu"]').forEach(r=>{
+    r.onchange=()=>{_match.sel=r.value;const c=$('#match-confirm');c.disabled=!r.value;};});
+  const first=L.querySelector('input[name="match-stu"]');
+  if(first&&first.checked)_match.sel=first.value;
+}
+async function matchApply(studentId){
+  const subId=_match.sub;_matchClose();
+  try{
+    await api('/api/submissions/'+subId+'/match',{method:'PUT',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({student_id:Number(studentId),classroom:_match.cls||undefined})});
+    toast('✓ '+t('hist.matchBindOk'));
+  }catch{
+    toast(t('hist.matchBindErr'),6000);
+    return;
+  }
+  if(HIST_SEL&&String(HIST_SEL._sub)===String(subId))_closeHistDetail();
+  loadHistory();
+}
+/* ✓ Confirm: apply the AI suggestion directly (no modal). */
+async function matchConfirm(subId){
+  try{
+    const s=await api('/api/submissions/'+subId);
+    const m=s.student_match||{};
+    if(m.suggested_student_id){_match.sub=subId;_match.cls=s.classroom||'';
+      await matchApply(m.suggested_student_id);return;}
+    matchChange(subId);   /* no suggestion to confirm → open the picker */
+  }catch(err){toast(esc(err.message),6000);}
+}
+/* ↪ Change (or confirm-without-suggestion): open the pick-the-student modal. */
+async function matchChange(subId){
+  try{
+    await _matchLoad(subId);
+    $('#match-overlay').classList.remove('hide');
+    const first=$('#match-modal-list input[name="match-stu"]');
+    if(first)first.focus();
+  }catch(err){toast(esc(err.message),6000);}
+}
+$('#match-confirm').onclick=()=>{_match.sel&&matchApply(_match.sel);};
+$('#match-cancel').onclick=_matchClose;
+$('#match-overlay').addEventListener('click',e=>{
+  if(e.target===e.currentTarget)_matchClose();});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('#match-overlay').classList.contains('hide'))_matchClose();});
 $('#hist-body').addEventListener('click',async e=>{
   // the attestation save button is handled by the document-level delegation
   // (attSaveDelegated) — don't let its click bubble into the row logic
   // (which would close+reopen the detail and double-fetch).
   if(e.target.closest('#att-save')||e.target.closest('#att-eval'))return;
+  /* 2026-12-06 lot E: ✓ Confirm / ↪ Change are row-level actions, NOT "open
+     the detail" — stop propagation so a click on them never toggles the
+     detail. Confirm applies the AI suggestion; Change opens the modal. */
+  const cm=e.target.closest('[data-match-confirm]');
+  if(cm){e.stopPropagation();matchConfirm(cm.dataset.matchConfirm);return;}
+  const ch=e.target.closest('[data-match-change]');
+  if(ch){e.stopPropagation();matchChange(ch.dataset.matchChange);return;}
   const del=e.target.dataset.delsub;
   if(del){e.stopPropagation();
     if(confirm(t('conf.delSub'))){

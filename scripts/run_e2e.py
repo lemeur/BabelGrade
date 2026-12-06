@@ -123,6 +123,8 @@ CANONICAL = [
     "test_db_admin_panel.py",
     # batch-eval lot D — UI lot (batch session: radial entry, band, remise)
     "test_batch_eval_ui.py",
+    # batch-eval lot E — awaiting-matching UI (pool filter + confirm/change)
+    "test_batch_eval_ui_match.py",
 ]
 
 

@@ -1596,8 +1596,11 @@ $('#asg-filter-clear').onclick=()=>{$('#asg-filter-name').value='';$('#asg-filte
 function _ftlPaint(view){
   const fields=view==='asg'
     ?[$('#asg-filter-name'),$('#asg-filter-type'),$('#asg-filter-level')]
-    :[$('#hist-title'),$('#hist-classroom'),$('#hist-student'),$('#hist-assignment')];
-  const c=fields.filter(f=>(f.value||'').trim()!=='').length;
+    :[$('#hist-title'),$('#hist-classroom'),$('#hist-student'),$('#hist-assignment'),$('#hist-unmatched')];
+  /* 2026-12-06 lot E: #hist-unmatched is a checkbox — "active" when checked,
+     not when .value is non-empty. */
+  const active=f=>f.type==='checkbox'?!!f.checked:((f.value||'').trim()!=='');
+  const c=fields.filter(active).length;
   const n=$('#'+view+'-ftl-n');n.textContent=c;
   n.classList.toggle('hide',!c);
   const tgl=$('#'+view+'-filter-tgl');
@@ -1622,18 +1625,22 @@ function _fchipsPaint(view){
         {id:'#hist-title',key:'h.title'},
         {id:'#hist-classroom',key:'hist.classroom'},
         {id:'#hist-student',key:'hist.student'},
-        {id:'#hist-assignment',key:'hist.assignment'}]};
+        {id:'#hist-assignment',key:'hist.assignment'},
+        {id:'#hist-unmatched',key:'hist.matchNone',chk:1}]};
   const items=spec.fields.map(f=>{
     const el=$(f.id);if(!el)return null;
-    const v=(el.value||'').trim();if(!v)return null;
-    const disp=(el.tagName==='SELECT')
-      ?((el.options[el.selectedIndex]&&el.options[el.selectedIndex].text)||v)
-      :v;
-    return `<button class="fchip" data-fchip="${f.id}" `
+    const on=f.chk?!!el.checked:((el.value||'').trim()!=='');
+    if(!on)return null;
+    const disp=f.chk?t(f.key):((el.tagName==='SELECT')
+      ?((el.options[el.selectedIndex]&&el.options[el.selectedIndex].text)||el.value)
+      :el.value);
+    /* 2026-12-06 lot E: the checkbox filter renders as a bare tag ("Sans élève ✕")
+       — no "Label:" prefix, the value IS the label. */
+    const lbl=f.chk?'':`<span class="fchip-l">${esc(t(f.key))}:</span> `;
+    return `<button class="fchip" data-fchip="${f.id}" data-fchip-chk="${f.chk?1:''}" `
       +`title="${esc(t('fchip.clear').replace('{k}',t(f.key)))}" `
       +`aria-label="${esc(t('fchip.clear').replace('{k}',t(f.key)))}">`
-      +`<span class="fchip-l">${esc(t(f.key))}:</span> `
-      +`<span class="fchip-v">${esc(disp)}</span> `
+      +lbl+`<span class="fchip-v">${esc(disp)}</span> `
       +`<span class="fchip-x" aria-hidden="true">✕</span></button>`;
   }).filter(Boolean);
   spec.box.classList.toggle('hide',!items.length);
@@ -1648,7 +1655,9 @@ function _fchipClear(boxSel,view){
     if(!chip)return;
     const id=chip.dataset.fchip, el=$(id);
     if(!el)return;
-    el.value='';
+    /* 2026-12-06 lot E: the awaiting-matching chip is a checkbox — uncheck it,
+       not el.value. */
+    if(chip.dataset.fchipChk)el.checked=false;else el.value='';
     if(view==='asg')renderAssignmentsTable();else loadHistory();
   });
 }

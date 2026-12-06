@@ -8,6 +8,43 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-06 — Mode « Évaluer par lot » lot E : pool en attente + confirmer/changer (branche `batch-eval`)
+
+Suite des lots A–D (`5830730`/`bc700fd`/`f6c6e39`/`f64cfea`) du plan
+`docs/plan-batch-eval.md`. Ce lot livre l'interface du **pool en attente
+d'appairage** côté enseignant : les productions rangées par lot mais pas encore
+liées à un élève restent visibles dans l'historique, avec la proposition de
+l'IA (le cas échéant) et les actions **✓ Confirmer** / **↪ Changer**.
+
+**Livrés :**
+- **Pastille « En attente d'appairage »** (`ui-history.js` : `matchBlock(r)` —
+  rendue dans la cellule Niveau desktop ET en haut de carte mobile) : badge
+  ambrée `👤?` sur chaque travail **sans élève** (`r.unmatched`), ligne de
+  proposition `🤖 L'IA propose {n} ({c}) — {ev}` quand l'audit est `suggested`,
+  et le duo de boutons `✓ Confirmer` (audit suggéré) / `↪ Changer` (sinon).
+  Les actions sont row-level avec `stopPropagation` — un clic n'ouvre jamais le
+  détail.
+- **Filtre « Sans élève »** (`#hist-unmatched` checkbox + `?unmatched=1` backend
+  déjà livré au lot C) : AND-combiné avec les filtres existants, chip
+  active-filter dédiée (tag nu, sans préfixe), compte 🔍 + Reset.
+- **Modale « Choisir l'élève »** (`#match-overlay`) : liste de la classe
+  (radio, proposition IA pré-surlignée 🤖), **recharge du roster à l'ouverture**
+  (`await loadStudents()`) — le cache boot-time peut précéder des élèves
+  créés ensuite (import de classe), et le filtre par classe doit tourner sur le
+  roster **actuel**. Confirm appelle `PUT /api/submissions/{id}/match`
+  (`matched_by:"teacher"`) puis rechargement de la liste.
+- **i18n** : 13 nouvelles clés ×4 (`hist.matchAwait`/`matchSuggest`/
+  `matchConfirm`/`matchChange`/`matchNone`/`matchNoneHelp`/`matchModalTitle`/
+  `matchModalHelp`/`matchStudents`/`matchEmpty`/`matchBindOk`/`matchBindErr`
+  + `matchChange`) ; `hist.matchNoClass` retirée (jamais référencée) ;
+  `hist.matchBindErr` branchée sur le catch de `matchApply` (toast dédié).
+  4×4 équilibré, 0 clé morte.
+
+**Test :** `tests/test_batch_eval_ui_match.py` — suite live Playwright 20
+checks (badges ligne+carte, filtre + chip + Reset, ✓ Confirm → bind enseignant
++ audit `matched`, ↪ Change → modale roster classe + re-bind, teardown). Ajoutée
+à `CANONICAL` de `scripts/run_e2e.py` (lock-step P3.12).
+
 ## 2026-12-06 — Mode « Évaluer par lot » lot D : UI lot (branche `batch-eval`)
 
 Suite des lots A (DB, `5830730`), B (matching, `bc700fd`) et C (endpoints,
