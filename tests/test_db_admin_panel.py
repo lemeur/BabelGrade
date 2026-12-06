@@ -84,6 +84,15 @@ with sync_playwright() as p:
 
     item.click()
     pg.wait_for_selector("#db-overlay:not(.hide)", timeout=5000)
+    # 2026-12-06: the panel values are filled by the async dbLoadStatus()
+    # (/api/admin/db/status fetch). Under the load of the full e2e run the
+    # fetch can still be in flight when the checks read the panel -> "…"
+    # placeholder -> spurious failures. Wait for the schema-version cell to
+    # hold a real number (not the "…" placeholder) before asserting.
+    pg.wait_for_function(
+        "() => { const el=document.querySelector('#db-schema-ver');"
+        " return el && /^\\d+$/.test(el.textContent.trim()); }",
+        timeout=10000)
     st = panel(pg)
     check("fr: panel open", st["status"] is True)
     check("fr: title", st["title"] == "Intégrité de la base", str(st["title"]))
