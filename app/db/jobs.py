@@ -55,12 +55,13 @@ def job_update(job_id: int, *, status: str | None = None,
                elapsed_s: float | None = None,
                phase: str | None = None,
                result: dict | None = None,
+               retry_count: int | None = None,
                finished: bool = False) -> None:
     sets, args = [], []
     for col, val in (("status", status), ("submission_id", submission_id),
                      ("analysis_id", analysis_id), ("error", error),
                      ("cancel_flag", cancel_flag), ("elapsed_s", elapsed_s),
-                     ("phase", phase)):
+                     ("phase", phase), ("retry_count", retry_count)):
         if val is not None:
             sets.append(f"{col}= ?")
             args.append(val)

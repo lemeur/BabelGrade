@@ -493,7 +493,8 @@ def _init_schema() -> None:
                 started_at TEXT,
                 finished_at TEXT,
                 elapsed_s REAL,
-                error TEXT
+                error TEXT,
+                retry_count INTEGER NOT NULL DEFAULT 0  -- c3 (2026-12-07): attempts used
             );
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
@@ -508,6 +509,13 @@ def _init_schema() -> None:
         # JSON result) — persisted so the result survives the 15-min stream GC.
         if "result_json" not in job_cols:
             c.execute("ALTER TABLE jobs ADD COLUMN result_json TEXT")
+        # c3 (2026-12-07): attempts used before the job reached a terminal
+        # state.  Bumped in run_job when a transient LLM failure triggers a
+        # retry, so the Jobs UI can show "retry 2/2" without a second look.
+        job_cols2 = {r[1] for r in c.execute("PRAGMA table_info(jobs)")}
+        if "retry_count" not in job_cols2:
+            c.execute("ALTER TABLE jobs ADD COLUMN retry_count INTEGER "
+                      "NOT NULL DEFAULT 0")
         # 2026-10-08: teacher annotations — passages the teacher highlights on
         # the student's copy (written: text span over the OCR lines; oral: time
         # span over the transcript), each carrying an emoji sticker, an

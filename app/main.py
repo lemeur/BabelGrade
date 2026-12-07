@@ -20,6 +20,7 @@ from . import (routes_admin, routes_analyses, routes_analyze,
                routes_docs, routes_files, routes_health, routes_jobs,
                routes_rubrics, routes_roster, routes_students)
 from .config import STATIC_DIR
+from .logging_setup import setup as _setup_logging
 from .media import _migrate_default_titles, seed_rubrics
 
 
@@ -48,6 +49,7 @@ def create_app() -> FastAPI:
         yield
         jobs.stop_workers()
 
+    _setup_logging()   # A (2026-12-07): stable data/app.log sink for elt.*
     app = FastAPI(title="BabelGrade", version="1.0",
                  lifespan=lifespan,
                  # Global auth gate: every /api/* route (except PUBLIC_PATHS

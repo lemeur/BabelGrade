@@ -23,14 +23,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import threading
 import time
+import contextvars
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import assess, auth, config, db, llm_client, whisper
 from .rubrics import compute_attestation
+
+# (A, c3, 2026-12-07): the current job's "job N <kind>" tag, readable from
+# any runner (and from llm_client when it is called in the same task) for
+# rich app.log lines.  Set in run_job, reset in a finally.
+_current_ctx: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "_current_ctx", default="")
+
+__all__ = ["_current_ctx"]  # re-exported for ocr.py / matching.py to import
 
 # media.py's staging helpers (deferred import to avoid a circular import at
 # module load — media imports jobs at top level, so jobs imports media
@@ -46,7 +56,13 @@ def _media():
 # probe (3 parallel chat requests) showed ~1.6x wall-clock speedup vs serial,
 # i.e. SGLang batches them. Override with BABELGRADE_MAX_WORKERS (1..4) — e.g.
 # drop to 1 on a memory-constrained box or raise to 4 once capacity is proven.
-DEFAULT_MAX_WORKERS = 3
+# c2 (2026-12-07): default lowered 3 -> 2.  Three concurrent heavy LLM
+# analyze jobs on a single-GPU SGLang box share the prefill budget; on
+# 2026-12-06 a batch of 2 photo copies + auto-OCR all ran at 3 workers and
+# hit the 600 s LLM timeout.  Two workers keep wall-clock close to 3 while
+# giving each job a bigger slice of the GPU.  Override via BABELGRADE_MAX_WORKERS
+# (1..4) or the in-app Jobs settings panel (persisted in db.settings).
+DEFAULT_MAX_WORKERS = 2
 MAX_WORKERS_CAP = 4
 
 
@@ -900,13 +916,35 @@ async def _stage_and_run_statsai(job_id: int, js: JobStream, payload: dict) -> N
 
 
 # --------------------------------------------------------------------- LLM
+def _is_transient_llm_error(e: BaseException) -> bool:
+    """c3 (2026-12-07): decide whether a runner failure is worth retrying.
+
+    Only LLM-transport problems (timeout, HTTP 5xx, connection reset) are
+    retryable — a ValueError from staging ("valid rubric_id required") or a
+    parse failure ("the AI reply could not be parsed") is deterministic and
+    would fail the same way on retry.  The LLM client raises RuntimeError
+    (stream: urllib "timed out"; non-stream: "LLM call failed: ..."), so we
+    look for transient markers anywhere in the message.
+    """
+    s = str(e).lower()
+    transient_markers = ("timed out", "timeout", "temporarily unavailable",
+                         "connection reset", "connection aborted",
+                         "broken pipe", "502", "503", "504",
+                         "internal server error", "server disconnected",
+                         "remote end closed connection")
+    return any(m in s for m in transient_markers)
+
+
 async def _run_llm_stream(job_id: int, js: JobStream, messages: list) -> tuple[str, dict]:
     """Run the LLM in a thread, forwarding each token to the job stream.
 
-    Returns (full_text, usage_dict). The ``truncated`` flag (finish_reason) is
-    surfaced in the usage dict.
+    Returns (full_text, usage_dict).  The ``truncated`` flag (finish_reason)
+    is surfaced in the usage dict.  The current job's "job N <kind>" tag
+    (A, 2026-12-07) is read from the module-level ``_current_ctx`` contextvar
+    and passed to ``llm_client.stream_chat`` for rich app.log lines.
     """
     result: dict = {"full": [], "usage": {"truncated": False}}
+    ctx = _current_ctx.get("")
 
     def _worker():
         buf = []
@@ -914,7 +952,8 @@ async def _run_llm_stream(job_id: int, js: JobStream, messages: list) -> tuple[s
             for piece in llm_client.stream_chat(messages, temperature=0.1,
                                                 max_tokens=10000,
                                                 thinking_budget=4000,
-                                                truncated=result["usage"]):
+                                                truncated=result["usage"],
+                                                context=ctx):
                 if _cancelled(job_id):
                     break
                 buf.append(piece)
@@ -1275,6 +1314,9 @@ async def run_job(job: dict) -> None:
     js = _new_stream(job_id)
     kind = job.get("kind")
     payload = db.job_get(job_id).get("payload") or {}
+    ctx = f"job {job_id} {kind}"
+    _current_ctx.set(ctx)
+    log = logging.getLogger("elt.jobs")
     js.push("meta", {"job_id": job_id, "kind": kind,
                      "status": "running", "phase": None,
                      "created_at": job.get("created_at"),
@@ -1288,6 +1330,41 @@ async def run_job(job: dict) -> None:
             raise ValueError(f"unknown job kind {kind!r}")
         await runner(job_id, js, payload)
     except Exception as e:
+        # c3 (2026-12-07): retry transient LLM timeouts up to _LLM_RETRIES
+        # times with linear backoff, in the same job row.  The runner has
+        # already staged the submission/analysis; a re-run re-stages
+        # idempotently (whisper re-transcribe, LLM re-call) but does not
+        # re-create rows.  The job's SSE stream stays open across attempts
+        # (the client sees a phase "analyzing" -> token stream that may be
+        # interrupted, then a new phase -> token stream).  The job's
+        # started_at is NOT reset, so elapsed_s still reflects total wall
+        # time across all attempts.
+        if _is_transient_llm_error(e) and not _cancelled(job_id):
+            _LLM_RETRIES = 2
+            for attempt in range(1, _LLM_RETRIES + 1):
+                wait_s = 30 * attempt
+                log.warning("%s LLM transient failure (attempt failed) — "
+                            "retry #%d in %d s: %s",
+                            ctx, attempt, wait_s, str(e))
+                js.push("phase", {"phase": f"retry #{attempt} in {wait_s}s"})
+                try:
+                    await asyncio.sleep(wait_s)
+                except asyncio.CancelledError:
+                    raise
+                if _cancelled(job_id):
+                    return _mark_cancelled(job_id, js)
+                log.info("%s LLM retry #%d starting", ctx, attempt)
+                db.job_update(job_id, retry_count=attempt)
+                try:
+                    await runner(job_id, js, payload)
+                    log.info("%s LLM retry #%d succeeded", ctx, attempt)
+                    return  # success — fall through to normal completion
+                except Exception as e2:
+                    e = e2
+                    if not _is_transient_llm_error(e2) or _cancelled(job_id):
+                        break
+        else:
+            log.error("%s failed: %s", ctx, str(e))
         j = db.job_get(job_id) or {}
         if j.get("analysis_id") and not _cancelled(job_id):
             _fail_analysis(j["analysis_id"], str(e))

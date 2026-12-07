@@ -4213,7 +4213,7 @@ function renderJobs(){
       <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(sub)}">${esc(sub)||'—'}</td>
       <td class="muted" style="font-size:12.5px">${jobWhen(j.created_at)}</td>
       <td style="font-variant-numeric:tabular-nums">${jobDur(j)}</td>
-      <td class="muted" style="font-size:12.5px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.error||'')}">${esc((j.error||'').slice(0,80))}</td>
+      <td class="muted" style="font-size:12.5px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.error||'') + (j.retry_count>0?' (retry '+j.retry_count+'/2)':'')}">${(j.retry_count>0?'⟳'+j.retry_count+' ':'') + (esc((j.error||'').slice(0,140)) || '—')}</td>
       <td style="white-space:nowrap">${active
         ?`<button class="btn sm" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">${esc(t('jobs.open'))}</button>
           <button class="btn ghost sm" data-jcancel="${j.id}" title="${esc(t('jobs.cancel'))}">✕</button>`

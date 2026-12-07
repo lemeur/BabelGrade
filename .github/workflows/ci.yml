@@ -13,6 +13,7 @@
 #       tests/test_p0_state_i18n_js.py   (needs node for `node --check`)
 #       tests/test_db_migrations.py      (versioned migrations, lot 1)
 #       tests/test_db_restore.py         (snapshots + restore, lot 2)
+#       tests/test_llm_retry.py          (c3, 2026-12-07: LLM retry)
 #   * pytest on the pure unit tests: tests/test_ocr_resnap.py
 #
 # What is NOT in CI:
@@ -60,7 +61,7 @@ jobs:
                    test_ui_language_prompt test_p0_state_i18n_js \
                    test_db_migrations test_db_restore \
                    test_batch_eval_db test_batch_eval_matching \
-                   test_batch_eval_endpoints; do
+                   test_batch_eval_endpoints test_llm_retry; do
             echo "=== $t ==="
             python tests/$t.py
           done

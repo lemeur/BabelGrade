@@ -8,6 +8,82 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-07 — Logs LLM riches + timeout 900 s + workers 2 + retry LLM (A + c1 + c2 + c3)
+
+Retour terrain de tibo (06/12, app testée sur le lot « Évaluer par lot ») :
+(1) ajout de 2 évaluations au lot → les 2 tâches en `error` « timed out » ;
+(2) photos stockées dans le mauvais sens ; (3) question : le niveau de logs
+est-il suffisant pour debug ces situations, et peut-on comprendre depuis
+l'interface des jobs ?
+
+Diagnostic (non modifié) : le modèle qwen38-27b était lent ce soir-là
+(appel vision trivial = 43 s) ; 3 jobs simultanés (`max_workers=3`) + 600 s
+de timeout `urllib` → les 2 analyze (jobs 393/394) et l'OCR 395 ont tous
+cassé à 600 s. Les photos sont stockées tordues (McCartney 180°, 3 pages
+du lot à 90°) mais `media._normalize_orientation` fonctionne (vérifié live
+: re-upload du même fichier → stocké pivoté). Les 4 fichiers sur disque
+sont « stales » (écrits par un serveur qui ne les a pas pivotés).
+
+### A — Logs LLM riches (observable)
+- `app/logging_setup.py` (nouveau) : `RotatingFileHandler` sur
+  `data/app.log` (5 Mo × 5), pattern UTC `%Y-%m-%dT%H:%M:%SZ %levelname
+  %name | msg`, idempotent, appelé dès `create_app()` dans `main.py`.
+  Le log access de uvicorn reste sur stdout — `app.log` porte la vie des
+  jobs et des appels LLM, réconstructible par grep.
+- `app/llm_client.py` : logger `elt.llm` ; chaque attempt `chat()` logue
+  durée + nb d'attempt ; chaque `stream_chat()` logue à la fin (chunks,
+  chars, finish_reason) ET sur erreur (durée + chunks/chars reçus avant
+  la panne + modèle + base_url + timeout). `context` = « job N <kind> »
+  (param optionnel) ou le contextvar `jobs._current_ctx`.
+- `app/jobs.py` : contextvar `_current_ctx` posé dans `run_job` (propagé
+  par `asyncio.to_thread` au worker) — `elt.jobs` logue chaque failure et
+  chaque retry.
+- **Rich error message** : `llm_client.stream_chat` re-raise maintenant
+  `RuntimeError("LLM stream timed out after Ns …")` au lieu du urllib
+  brut `timed out` → `jobs.error` porte le message riche → l'UI Jobs le
+  montre aussi.
+
+### c1 — Timeout LLM 600 s → 900 s
+`app/llm_client.py::_TIMEOUT = 900` (env `BABELGRADE_LLM_TIMEOUT`
+override). Les 2 analyze du lot 06/12 sont tombées à 600.2 s ;
+`max_tokens=10000` + `thinking_budget=4000` sous charge peut légitimement
+prendre plus. `roster_import` garde son timeout dédié 1200 s.
+
+### c2 — Workers par défaut 3 → 2
+`app/jobs.py::DEFAULT_MAX_WORKERS = 2` + one-shot `INSERT OR REPLACE INTO
+settings (max_workers) VALUES ('2')` sur la base live. 3 jobs LLM lourds
+simultanés sur un GPU unique SGLang partagent le prefill ; 2 gardent un
+wall-clock quasi-identique (SGLang batched ~1.6×) en donnant chaque job
+plus de budget. Override : `BABELGRADE_MAX_WORKERS` (1–4) ou panneau
+Jobs dans l'UI.
+
+### c3 — Retry LLM transitoire (anti-timeout)
+- Migration `jobs.retry_count INTEGER NOT NULL DEFAULT 0` (additive
+  `ALTER TABLE` dans `init_db` + déclaré dans `schema_spec.TABLES` —
+  le panneau admin « Base » + `verify()` restent verts).
+- `run_job` : sur `RuntimeError` transitoire LLM (détection par
+  `_is_transient_llm_error` : « timed out », « 5xx », « connection
+  reset », …) et non-cancellé → 2 retries avec backoff 30 s / 60 s,
+  `retry_count` bumpé, phase SSE `retry #N in Xs` poushé au client.
+  Staging idempotent (re-whisper + re-LLM) ; pas de re-création de
+  rows. Erreur déterministe (ValueError, parse failure, 4xx) n'est
+  PAS retryée (rejouerait le même échec).
+- UI Jobs (`static/app.js::renderJobs`) : colonne Error élargie
+  (max-width 280 px, 140 chars) + badge `⟳N` quand `retry_count>0` ;
+  `title` = message complet + « (retry N/2) ». `GET /api/jobs/{id}`
+  expose `retry_count`.
+- `tests/test_llm_retry.py` (in-process CI, 3 scénarios) :
+  retry-then-succeed (3 appels, retry_count=2), persistent failure
+  (3 attempts max, status=error, message riche conservé), deterministic
+  non retried (1 appel, retry_count=0). Mock via
+  `mock.patch.dict(jobs._RUNNERS, {"analyze": fake})`.
+
+### Non-fait (scopé, à discuter)
+- Réparation des 4 photos tordues (McCartney 180°, sub 910 p1/p2, sub 911)
+  : tibo préfère refaire son test E2E lui-même — pas de re-pivot, pas de
+  re-OCR.
+- `docs/app.log` : pas d'ajout au userguide (technique, pas utilisateur).
+
 ## 2026-12-06 — Fix mobile du CTA « Ajouter au lot » + renommage du CTA lot (branche `batch-eval`)
 
 Retour terrain de tibo (app testée sur le téléphone, serveur local) : le bouton

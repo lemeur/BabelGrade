@@ -83,6 +83,7 @@ TABLES["jobs"] = {
     "error": ("TEXT", False, None),
     "result_json": ("TEXT", False, None),
     "owner_id": ("INTEGER", False, None),
+    "retry_count": ("INTEGER", True, "0"),
 }
 TABLES["passage_links"] = {
     "id": ("INTEGER", False, None),

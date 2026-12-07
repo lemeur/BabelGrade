@@ -30,7 +30,8 @@ def get_job(job_id: int):
     out = {k: j.get(k) for k in ("id", "kind", "status", "phase",
                                  "submission_id", "analysis_id",
                                  "created_at", "started_at", "finished_at",
-                                 "elapsed_s", "error", "cancel_flag")}
+                                 "elapsed_s", "error", "cancel_flag",
+                                 "retry_count")}
     out["job_id"] = j["id"]
     out["payload"] = j.get("payload")
     # V5-C3: queue position (queued jobs only)
