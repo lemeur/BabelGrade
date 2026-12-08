@@ -2677,9 +2677,12 @@ function lbCropApply(){
 }
 function lbCropStartDrag(e){
   if(e.target.classList.contains('lb-ch'))return;  // handles handle themselves
-  LBdrag={sx:e.clientX,sy:e.clientY,x0:LBC.x0,y0:LBC.y0,w:LBC.x1-LBC.x0,h:LBC.y1-LBC.y0};
-  document.addEventListener('mousemove',lbCropDrag);
-  document.addEventListener('mouseup',lbCropDragEnd,{once:true});
+  const el=e.currentTarget;
+  el.setPointerCapture(e.pointerId);   // capture: move/up/cancel land on this element even off-box
+  LBdrag={sx:e.clientX,sy:e.clientY,x0:LBC.x0,y0:LBC.y0,w:LBC.x1-LBC.x0,h:LBC.y1-LBC.y0,el:el,pid:e.pointerId};
+  el.addEventListener('pointermove',lbCropDrag);
+  el.addEventListener('pointerup',lbCropDragEnd,{once:true});
+  el.addEventListener('pointercancel',lbCropDragEnd,{once:true});
   e.preventDefault();e.stopPropagation();
 }
 function lbCropDrag(e){
@@ -2692,12 +2695,20 @@ function lbCropDrag(e){
   LBC.x0=x0;LBC.y0=y0;LBC.x1=x0+LBdrag.w;LBC.y1=y0+LBdrag.h;
   lbCropPaint();
 }
-function lbCropDragEnd(){document.removeEventListener('mousemove',lbCropDrag);LBdrag=null;}
+function lbCropDragEnd(e){
+  const el=LBdrag&&LBdrag.el;
+  if(el){el.removeEventListener('pointermove',lbCropDrag);
+    try{el.releasePointerCapture(e.pointerId);}catch(_){}}
+  LBdrag=null;
+}
 function lbCropStartResize(e){
   if(e.target.classList.contains('lb-ch')===false)return;
-  LBresize={ch:e.target.dataset.ch,x0:LBC.x0,y0:LBC.y0,x1:LBC.x1,y1:LBC.y1};
-  document.addEventListener('mousemove',lbCropResize);
-  document.addEventListener('mouseup',lbCropResizeEnd,{once:true});
+  const el=e.currentTarget;
+  el.setPointerCapture(e.pointerId);
+  LBresize={ch:e.target.dataset.ch,x0:LBC.x0,y0:LBC.y0,x1:LBC.x1,y1:LBC.y1,el:el,pid:e.pointerId};
+  el.addEventListener('pointermove',lbCropResize);
+  el.addEventListener('pointerup',lbCropResizeEnd,{once:true});
+  el.addEventListener('pointercancel',lbCropResizeEnd,{once:true});
   e.preventDefault();e.stopPropagation();
 }
 function lbCropResize(e){
@@ -2717,7 +2728,12 @@ function lbCropResize(e){
   LBC.x0=x0;LBC.y0=y0;LBC.x1=x1;LBC.y1=y1;
   lbCropPaint();
 }
-function lbCropResizeEnd(){document.removeEventListener('mousemove',lbCropResize);LBresize=null;}
+function lbCropResizeEnd(e){
+  const el=LBresize&&LBresize.el;
+  if(el){el.removeEventListener('pointermove',lbCropResize);
+    try{el.releasePointerCapture(e.pointerId);}catch(_){}}
+  LBresize=null;
+}
 (function initLightbox(){
   const ov=$('#lightbox');
   const close=()=>lbClose();
@@ -2732,8 +2748,8 @@ function lbCropResizeEnd(){document.removeEventListener('mousemove',lbCropResize
   $('#lb-crop-apply').addEventListener('click',e=>{e.stopPropagation();lbCropApply();});
   $('#lb-crop-cancel').addEventListener('click',e=>{e.stopPropagation();lbCropCancel();});
   const frame=$('#lb-crop-frame');
-  frame.addEventListener('mousedown',lbCropStartDrag);
-  $$('#lb-croplay .lb-ch').forEach(h=>h.addEventListener('mousedown',lbCropStartResize));
+  frame.addEventListener('pointerdown',lbCropStartDrag);
+  $$('#lb-croplay .lb-ch').forEach(h=>h.addEventListener('pointerdown',lbCropStartResize));
   ov.addEventListener('click',e=>{if(e.target===ov)close();});   // backdrop
   document.addEventListener('keydown',e=>{
     if(!ov.classList.contains('show'))return;

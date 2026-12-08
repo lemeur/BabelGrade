@@ -8,6 +8,50 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-08 — Crop de la lightbox au tactile (iPhone)
+
+Retour terrain de tibo (08/12, app testée sur un iPhone) : le cadre de crop (✂)
+dans la lightbox photo ne bougeait **jamais** au doigt — ni déplacement, ni
+redimensionnement. Le desktop (souris) était toujours bon.
+
+Diagnostic : le wiring crop était 100 % souris — `mousedown` sur le cadre/les
+9 poignées + `document mousemove/mouseup`. Sur un iPhone aucun `mousedown` ne
+se déclenche, et les poignées faisaient 14×14px (sous les ~44px requis pour un
+doigt). Le crop de la lightbox date du 2026-11-30, donc le bug est bien
+antérieur à la branche `batch-eval` — c'est un fix mobile indépendant.
+
+### Fix `static/app.js`
+- `pointerdown` / `pointermove` / `pointerup` + `pointercancel` (Pointer Events
+  unifient souris + doigt) sur le cadre (`#lb-crop-frame`) et les 9 poignées
+  (`.lb-ch`).
+- `setPointerCapture(e.pointerId)` au départ du geste → les moves hors du
+  cadre restent capturés par l'élément qui a déclenché (fin de drag/resize).
+- `lbCropDragEnd` / `lbCropResizeEnd` libèrent la capture (`releasePointerCapture`)
+  et nettoient `LBdrag`/`LBresize` sur `pointerup` **et** `pointercancel`.
+
+### Fix `static/style.css`
+- `touch-action:none` sur `#lb-crop-frame` et `.lb-ch` → le scroll de la page
+  ne « vole » plus le geste pendant un drag/resize.
+- `@media (pointer:coarse)` : chaque poignée 14px reçoit une hit-zone
+  transparente 44×44px en `::after` (visuel inchangé, doigt peut la saisir).
+
+### Test mobile `tests/test_photo_lightbox_crop_mobile.py` (nouveau, 29 checks)
+Contexte 390×844, `is_mobile=True`, `has_touch=True`, fixture PIL 800×1000 à
+encre connue. Vérifie : le contexte coarse + `touch-action:none` + la hit-zone
+44px ; le hit-test symétrique de la poignée `e` (±15px dans la zone, +30px
+hors zone) ; **un drag au doigt** (CDP `touchStart/Move/End` sur le centre du
+cadre) qui déplace la sélection de Δ=40px/`iw` (robuste à toute largeur
+rendue) et clampe à `x0=0` ; **un resize au doigt** sur la poignée `e` (élargit
+`x1` ~+0.07, `x0` fixe) et sur la poignée `s` (étire `y1` ~+0.04, `x` fixe) ;
+absence de handlers résiduels après chaque geste ; cohérence
+`#lb-crop-frame` rect ↔ `LBC` post-gestes. **Aucun endpoint LLM / analyse** —
+purement UI, sûr à lancer à tout moment. Ajouté à `CANONICAL` dans
+`scripts/run_e2e.py`.
+
+### Vérification
+- Desktop `tests/test_photo_lightbox_crop.py` : **24/24**.
+- Mobile `tests/test_photo_lightbox_crop_mobile.py` : **29/29**.
+
 ## 2026-12-07 — Logs LLM riches + timeout 900 s + workers 2 + retry LLM (A + c1 + c2 + c3)
 
 Retour terrain de tibo (06/12, app testée sur le lot « Évaluer par lot ») :

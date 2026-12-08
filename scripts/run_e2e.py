@@ -108,6 +108,9 @@ CANONICAL = [
     "test_copy_text_card.py",
     "test_annot_text_copy.py",
     "test_photo_lightbox_crop.py",
+    # 2026-12-08 (tibo mobile) — crop frame by touch: pointer events + 44px
+    # hit targets; mobile-only regression, 390×844 touch context
+    "test_photo_lightbox_crop_mobile.py",
     "test_word_selection.py",
     # students toolbar / mobile cards / student-switch
     "test_students_toolbar_rework.py",

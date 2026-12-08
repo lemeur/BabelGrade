@@ -663,15 +663,21 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 #lightbox #lb-croplay.show{display:block}
 #lightbox .lb-mask{position:absolute;background:rgba(15,23,42,.62);pointer-events:none}
 #lightbox #lb-crop-frame{position:absolute;border:2px solid #f59e0b;border-radius:2px;
-  cursor:move;box-shadow:0 0 0 9999px rgba(15,23,42,0)}
+  cursor:move;touch-action:none;box-shadow:0 0 0 9999px rgba(15,23,42,0)}
 /* "rule of thirds" guides inside the selection */
 #lightbox #lb-crop-frame::before,#lightbox #lb-crop-frame::after{content:'';position:absolute;
   left:0;right:0;height:0;border-top:1px solid rgba(245,158,11,.5);pointer-events:none}
 #lightbox #lb-crop-frame::before{top:33.3%}
 #lightbox #lb-crop-frame::after{top:66.6%}
 #lightbox .lb-ch{position:absolute;width:14px;height:14px;background:#fff;
-  border:2px solid #f59e0b;border-radius:3px;margin:-7px 0 0 -7px;z-index:3;
+  border:2px solid #f59e0b;border-radius:3px;margin:-7px 0 0 -7px;z-index:3;touch-action:none;
   box-shadow:0 1px 4px rgba(0,0,0,.5)}
+/* touch: ~44px hit target around each 14px handle (visual stays small) so a
+   finger can actually grab the handles on a phone; coarse pointer only */
+@media (pointer:coarse){
+#lightbox .lb-ch::after{content:'';position:absolute;left:50%;top:50%;
+  width:44px;height:44px;transform:translate(-50%,-50%);touch-action:none}
+}
 #lightbox .lb-ch[data-ch=nw]{left:0;top:0;cursor:nwse-resize}
 #lightbox .lb-ch[data-ch=n]{left:50%;top:0;cursor:ns-resize}
 #lightbox .lb-ch[data-ch=ne]{left:100%;top:0;cursor:nesw-resize}
