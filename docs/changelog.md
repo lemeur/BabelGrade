@@ -8,6 +8,54 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-09 — Évaluateur : 4 → 3 étapes (« Sujet et grille »)
+
+Tibo a simplifié le parcours de configuration de l'évaluateur en **3 étapes**
+au lieu de 4, en redistribuant les éléments de l'ancienne étape 4 « Grille » :
+
+- **Étape 1 « Sujet et grille »** : la **sélection de la grille** (rubric)
+  s'y est déplacée. Logique : c'est là qu'on donne le niveau ciblé aussi, et
+  la grille + le type d'exercice du sujet se choisissent ensemble. La grille
+  est toujours auto-suggérée depuis le type du sujet
+  (`syncRubricSuggestion`), désormais aussi quand le canal bascule écrit↔oral
+  (fix : `loadRubrics().then(syncAssignmentForm)` — avant, la suggestion ne
+  se re-pointait que si le canal restait le même).
+- **Ancienne étape 4 supprimée**. Son champ « Consignes d'évaluation » (texte
+  + PDF) était **mort** : quand un sujet est sélectionné, le backend
+  (`_resolve_assignment_materials`) résout toujours les consignes depuis la
+  ligne du sujet, et un sujet est **obligatoire** (depuis la suppression du
+  mode ad-hoc, 2026-11-30). Le champ inline ne pouvait donc jamais être lu.
+  Les consignes du sujet (texte + PDF) sont désormais affichées dans la carte
+  **« Contexte du sujet »** du rapport (plus de carte séparée « Consignes
+  utilisées »).
+- **Étape 3 « Travail de l'élève » = dernière** : le bouton « Étape suivante »
+  est retiré, seul le bandeau CTA (Analyser / Évaluer d'abord) suit le plan.
+
+### Backend
+Aucun changement : les params `eval_notes`/`eval_notes_pdf` restent dans les
+signatures API (compat préservée) ; l'UI ne les envoie plus. Le sujet étant
+obligatoire, le backend en résout les consignes.
+
+### Front (`static/index.html` + `app.js` + `ui-i18n.js`)
+- `WIZ_PANELS` 4→3 ; clamps `wizStep`/`wizOpen` à 3 (le `4` restant en
+  localStorage est absorbé par le clamp).
+- `wizFilled()` : la grille est fusionnée dans l'indice 0 →
+  `sujet ET grille`. L'indice 3 (grille) disparaît.
+- Suppression de `currentEvalPdf`, du `renderMField('eval')`, des
+  `fd.append('eval_notes…')` (run + run-eval) et de `showEvalNotesCard`.
+- Les 3 gardes qui flashaient `#settings-panel` → `#what-panel`.
+- i18n : 9 clés mortes retirées ×4 (`wiz.s4`, `wiz.evalNotes`,
+  `an.evalNotes`, `an.evalNotesHelp`, `an.evalPdf`, `ph.evalNotes`,
+  `rep.evalUsedFor`, `rep.evalPdf`, `an.4`) + `wiz.s1` réécrites ×4
+  (« Sujet et grille » / "Subject & grid" / …). Équilibre 4×4 vérifié.
+
+### Tests
+Mises à jour : `test_p1_wizard.py` (3 étapes, grille dans l'étape 1,
+`#settings-panel`→`#what-panel`), `test_p0_required_fields.py`
+(garde → `#what-panel`, 3 étapes), `test_ux_desktop_ergonomics.py`
+(badge `.done` étape 1 = sujet+grille), `test_evaluator_accordion_mobile.py`
+(prev buttons 2-3, étape 1 = sujet+grille).
+
 ## 2026-12-09 — Serveurs LLM nommés pour les workers
 
 Tibo pouvait n'en avoir qu'un : le endpoint LLM était figé par

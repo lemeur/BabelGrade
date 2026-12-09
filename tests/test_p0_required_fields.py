@@ -84,7 +84,8 @@ with sync_playwright() as pw:
           c0["waiting"] and c0["disp"] == "none", c0)
     pg.screenshot(path=os.path.join(OUT, "p05_evaluator_fr.png"))
 
-    # M2: filling ALL 4 steps makes the band visible.
+    # M2: filling ALL 3 steps makes the band visible (step 1 = subject +
+    # rubric since 2026-12-09).
     pg.evaluate("""() => {
       const s1=document.getElementById('assignment'); s1.value='48'; s1.dispatchEvent(new Event('change',{bubbles:true}));
       const s2=document.getElementById('student'); if(s2.options.length>1)s2.selectedIndex=1; s2.dispatchEvent(new Event('change',{bubbles:true}));
@@ -93,21 +94,22 @@ with sync_playwright() as pw:
     }""")
     pg.wait_for_timeout(500)
     c1 = cta_state(pg)
-    check("FR: CTA band visible when all 4 steps filled",
+    check("FR: CTA band visible when all 3 steps filled",
           (not c1["waiting"]) and c1["disp"] != "none", c1)
 
-    # guard 1: empty rubric -> settings panel flash. Clearing the rubric hides
-    # the band again (step 4 unfilled) -> force it visible to reach the guard.
+    # guard 1: empty rubric -> step 1 (what panel) flash. Clearing the rubric
+    # hides the band again (step 1 unfilled) -> force it visible to reach
+    # the guard.
     pg.evaluate("() => { const r=document.querySelector('#rubric'); r.value=''; r.dispatchEvent(new Event('change',{bubbles:true})); }")
     force_cta_visible(pg)
     pg.click('#run')
     pg.wait_for_timeout(700)
     st = pg.evaluate("""() => {
-      const c=document.querySelector('#settings-panel');
+      const c=document.querySelector('#what-panel');
       return {flash:c.classList.contains('req-flash')};
     }""")
     tt = toast_text(pg)
-    check("FR: empty rubric -> settings flash", st["flash"], st)
+    check("FR: empty rubric -> step 1 flash (what panel)", st["flash"], st)
     check("FR: empty rubric -> i18n toast (choose rubric)", tt and "grille" in tt["text"].lower(), tt)
 
     # guard 2: written + no text -> work panel flash. Re-pick a rubric, clear

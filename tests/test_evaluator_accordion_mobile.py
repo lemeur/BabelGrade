@@ -5,15 +5,16 @@ Covers the round-2 mobile feedback lot on the evaluator accordion:
 - M5 chevron TOGGLE: clicking an OPEN step's header CLOSES it (n=0); clicking
   a closed step's header opens it. (The old code force-reopened the persisted
   step on every scroll/resize — the chevron bug.)
-- M1 Previous buttons: steps 2-4 carry a .wz-prev (data-wz-prev) that goes back
-  unconditionally; step 1 has none.
+- M1 Previous buttons: steps 2-3 carry a .wz-prev (data-wz-prev) that goes back
+  unconditionally; step 1 has none. (2026-12-09: 3 steps now, was 4 — the old
+  step 4's prev button is gone.)
 - M2 CTA band gating: the #run/#run-eval band is hidden (.cta-waiting) while
   any accordion step is unfilled, and becomes visible (sticky on mobile) once
-  all 4 are filled.
+  all 3 are filled.
 - M6 done badge: a filled step shows the ✓ via .wz-num::after while the step
   NUMBER stays visible (the old ::before replaced the digit).
-- M7 subject selection: selecting a subject fills step 1 (2026-11-30: the
-  ad-hoc Direct-mode title was removed — a subject must be selected).
+- M7 subject + grid: selecting a subject (+ its suggested grid) fills step 1
+  (2026-12-09: step 1 = "Sujet et grille", subject AND grid required).
 - no JS errors.
 Run: /tmp/bg_venv/bin/python tests/test_evaluator_accordion_mobile.py
 Live server on :8090 required; login tibo/<tests/.credentials>; lang forced FR.
@@ -62,17 +63,19 @@ with sync_playwright() as pw:
     pg.evaluate("() => { location.hash = '#evaluator'; }")
     pg.wait_for_timeout(1200)
 
-    # ---- M2: CTA band hidden at boot (3 of 4 steps unfilled) ----
+    # ---- M2: CTA band hidden at boot (all 3 steps unfilled) ----
     c0 = cta(pg)
     check("M2: CTA band hidden at boot (mobile, .cta-waiting + display:none)",
           c0["waiting"] and c0["disp"] == "none", c0)
 
-    # ---- M1: Previous buttons on steps 2-4, none on step 1 ----
+    # ---- M1: Previous buttons on steps 2-3, none on step 1 ----
+    # 2026-12-09: 3 steps now (was 4) — the old step 4's prev button is gone,
+    # so the prev buttons are steps 2->1 and 3->2 only.
     prevs = pg.evaluate("""() => {
       return [...document.querySelectorAll('.wz-prev')].map(x=>+x.dataset.wzPrev);
     }""")
-    check("M1: Previous buttons present on steps -> back to 1,2,3 (data-wz-prev)",
-          sorted(prevs) == [1, 2, 3], prevs)
+    check("M1: Previous buttons present on steps -> back to 1,2 (data-wz-prev)",
+          sorted(prevs) == [1, 2], prevs)
     step1prev = pg.evaluate("() => !!(document.querySelector('#what-panel .wz-prev'))")
     check("M1: step 1 has NO Previous button", not step1prev, step1prev)
 
@@ -95,14 +98,17 @@ with sync_playwright() as pw:
     pg.wait_for_timeout(400)
     check("M1: Previous on step 3 returns to step 2", open_step(pg) == 2, open_step(pg))
 
-    # ---- M6 + M7 + M2: fill all 4 steps, watch .done badge + CTA reveal ----
-    # step 1: select a subject (2026-11-30: the ad-hoc Direct-mode title was
-    # removed — step 1 is filled when a subject is selected)
+    # ---- M6 + M7 + M2: fill all 3 steps, watch .done badge + CTA reveal ----
+    # 2026-12-09: step 1 = subject + grid ("Sujet et grille"). Selecting the
+    # subject auto-points the suggested grid; we set it explicitly for a
+    # deterministic .done here (subject alone no longer fills step 1).
     pg.click('.acc-hd[data-wz-hd="1"]')
     pg.wait_for_timeout(300)
     pg.evaluate("""() => {
       const s=document.getElementById('assignment');
       if(s.options.length>1){s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}));}
+      const r=document.getElementById('rubric');
+      if(r.options.length>1)r.selectedIndex=1; r.dispatchEvent(new Event('change',{bubbles:true}));
     }""")
     pg.wait_for_timeout(400)
     s1 = pg.evaluate("""() => ({
@@ -112,11 +118,12 @@ with sync_playwright() as pw:
       after: getComputedStyle(document.querySelector('.acc-item[data-step="1"] .wz-num'),'::after').content,
       num: document.querySelector('.acc-item[data-step="1"] .wz-num span').textContent.trim()
     })""")
-    check("M7: selecting a subject fills step 1", s1["filled1"] is True, s1)
+    check("M7: subject + grid fills step 1", s1["filled1"] is True, s1)
     check("M6: step 1 .done badge via ::after (✓)", '✓' in s1["after"] or '2713' in s1["after"], s1["after"])
     check("M6: step 1 NUMBER still visible (digit not replaced)", s1["num"] == "1", s1["num"])
 
-    # steps 2,3,4
+    # steps 2 & 3 (student + work). Rubric was already set with the subject in
+    # the step-1 block above; re-affirming it here is a harmless no-op.
     pg.evaluate("""() => {
       const s2=document.getElementById('student'); if(s2.options.length>1)s2.selectedIndex=1; s2.dispatchEvent(new Event('change',{bubbles:true}));
       const t=document.getElementById('written-text'); t.value='Il a fait beau et nous sommes allés au parc.'; t.dispatchEvent(new Event('input',{bubbles:true}));
@@ -124,7 +131,7 @@ with sync_playwright() as pw:
     }""")
     pg.wait_for_timeout(600)
     c1 = cta(pg)
-    check("M2: CTA band visible when all 4 steps filled (mobile)",
+    check("M2: CTA band visible when all 3 steps filled (mobile)",
           (not c1["waiting"]) and c1["disp"] != "none", c1)
 
     # sticky on mobile: the visible band is a sticky bottom bar

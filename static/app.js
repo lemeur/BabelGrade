@@ -10,7 +10,7 @@
 let KIND='written', RUBRICS=[], currenasgnFiles=[], currentAudio=null, currentDocAudio=null,
     currentDocPdf=null, currentInstrPdf=null,
     currentCopyPdf=null,
-    currentInstrPhotos=[], currentDocPhotos=[], currentEvalPdf=null;
+    currentInstrPhotos=[], currentDocPhotos=[];
 let ASSIGNMENTS=[], TDB=null, HIST_SEL=null, _histDebounce=null, _histPendingStudent='', _histPendingAid=null, _histPendingAssignment='';
 let asgnEditId=null, _confirmResolve=null, _detailSub=null, _detailAid=null;
 
@@ -362,7 +362,7 @@ function batchRemise(){
 }
 async function batchRun(){
   const rubric=$('#rubric').value;
-  if(!rubric)return _reqFlash('#settings-panel','an.chooseRubric');
+  if(!rubric)return _reqFlash('#what-panel','an.chooseRubric');
   if(KIND==='written'&&!$('#written-text').value.trim()&&!currenasgnFiles.length&&!currentCopyPdf)
     return _reqFlash('#work-panel','an.missingWorkWritten');
   if(KIND==='oral'&&!currentAudio)return _reqFlash('#work-panel','an.missingAudio');
@@ -1405,6 +1405,12 @@ function syncAssignmentForm(){
   if(kind&&kind!==KIND){
     const btn=$(`#mode-seg button[data-kind="${kind}"]`);
     if(btn)btn.click();      /* click path: toggles panels + reloads rubrics */
+    /* 2026-12-09: the channel switch reloads the rubric options ASYNC
+       (loadRubrics) — without this the suggested grid of the new subject
+       type would never be re-pointed (loadRubrics restores the previous
+       selection instead). Re-sync the suggestion + plan badges when the
+       options land. */
+    loadRubrics().then(syncAssignmentForm);
   }else{
     syncRubricSuggestion();  /* same channel: just re-point the suggestion */
   }
@@ -2185,7 +2191,7 @@ $('#asg-add').onclick=async()=>{
    associations keep working on every panel; _reqFlash() re-opens the panel
    it flashes. States: .done = filled (✓) · .cur = active step · .open =
    expanded. */
-const WIZ_PANELS=['#what-panel','#who-panel','#work-panel','#settings-panel'];
+const WIZ_PANELS=['#what-panel','#who-panel','#work-panel'];
 /* 2026-11-28 round 2 (mobile feedback): the open step may now be 0 (every
    panel closed — the chevron is a true toggle), step 1 counts as filled
    when the ad-hoc subject title is entered (Direct mode), and the CTA band
@@ -2194,11 +2200,13 @@ const WIZ_PANELS=['#what-panel','#who-panel','#work-panel','#settings-panel'];
    panel is open — wizSync no longer force-reopens it (that was the chevron
    bug: every scroll/resize tick re-opened the persisted step). */
 function wizStep(){const n=parseInt(localStorage.getItem('babelgrade-wiz-step'),10);
-  return(n>=0&&n<=4)?n:1;}
+  return(n>=0&&n<=3)?n:1;}   /* 2026-12-09: 3 steps (was 4) — old "4" clamps */
 function wizSaveStep(n){try{localStorage.setItem('babelgrade-wiz-step',String(n));}catch(_){}}
 function wizFilled(){
-  /* Filled = an input that actually feeds the analysis:
-     1 a subject selected ("Nouveau sujet" = empty = NOT filled) ·
+  /* Filled = an input that actually feeds the analysis (3 steps since
+     2026-12-09):
+     1 a subject selected ("Nouveau sujet" = empty = NOT filled) AND a
+       rubric picked — the grid lives in step 1 now ("Sujet et grille") ·
      2 a student OR a target level the teacher EXPLICITLY set. The level
        auto-INHERITED from a subject does NOT count on its own — 2026-12-05
        (tibo): picking a subject that carries a target level marked this step
@@ -2207,24 +2215,24 @@ function wizFilled(){
        select on reload, re-applying the inherited level). The inherited level
        is still shown in the "Niveau cible … (hérité du sujet)" pill; it just
        no longer flips the .done badge / CTA gate by itself. ·
-     3 work (text/photo or audio) · 4 grid. */
+     3 work (text/photo or audio). */
   const student=$('#student').value!=='';
   const explicitLevel=
     ($('#assignment').value===''&&$('#target-level').value!=='')    /* no subject: the plain "target level" carousel was set */
     ||($('#lvl-override').checked&&$('#target-override').value!==''); /* subject: a specific (override) level was chosen */
   return[
-    $('#assignment').value!=='',
+    /* step 1 = subject + rubric ("Sujet et grille", 2026-12-09) */
+    $('#assignment').value!==''&&!!$('#rubric').value,
     /* 2026-12-06 lot D: in a batch session the student is deliberately
        UNKNOWN (the AI links it afterwards) — step 2 is "filled" without a
        student. Outside batch mode the old rule stands: an explicit student
        or an explicit target level. The INHERITED level never counts. */
     (typeof batchActive==='function'&&batchActive())||student||explicitLevel,
     KIND==='oral'?!!currentAudio:($('#written-text').value.trim()!==''||currenasgnFiles.length>0||!!currentCopyPdf),
-    !!$('#rubric').value,
   ];
 }
 function wizOpen(n,scroll){
-  if(n<0)n=0;if(n>4)n=4;   /* n=0 = every panel closed */
+  if(n<0)n=0;if(n>3)n=3;   /* n=0 = every panel closed */
   wizSaveStep(n);
   const p=n?$(WIZ_PANELS[n-1]):null;
   /* scroll-margin-top (CSS) clears the sticky header + sticky .wz-steps, so
@@ -2244,7 +2252,7 @@ function wizSync(){
     it.classList.toggle('done',filled[i]);
     const hd=it.querySelector('.acc-hd');if(hd)hd.setAttribute('aria-expanded',on?'true':'false');
     const hint=it.querySelector('[data-wz-hint]');
-    if(hint)hint.textContent=on?t('wz.of').replace('{a}',String(i+1)).replace('{b}','4'):'';
+    if(hint)hint.textContent=on?t('wz.of').replace('{a}',String(i+1)).replace('{b}','3'):'';
   });
   /* the CTA band is only useful once the 4 steps are filled — hidden while
      not (.cta-waiting). The run guards stay authoritative either way.
@@ -2301,13 +2309,9 @@ function wizInit(){
     }
     wizOpen(3,true);
   };
-  $('#work-panel .wz-next').onclick=()=>{
-    if(!wizFilled()[2]){
-      const c=$('#work-panel');c.classList.remove('req-flash');void c.offsetWidth;c.classList.add('req-flash');
-      toast(t(KIND==='oral'?'an.missingAudio':'an.missingWorkWritten'));return;
-    }
-    wizOpen(4,true);
-  };
+  /* 2026-12-09: step 3 is the LAST step ("Sujet et grille" absorbed the rubric
+     step) — its "Next step" button was removed from the HTML, so no handler.
+     The CTA band below the plan is the end of the journey. */
   $$('.wz-prev').forEach(b=>b.onclick=()=>wizOpen(+b.dataset.wzPrev,true));
   /* 2026-11-28 (round 4, tibo): the input/change/MutationObserver only
      REPAINT the .done badges + the CTA band — they NEVER open or close a
@@ -2846,14 +2850,12 @@ document.addEventListener('click',e=>{
      pdfInput:'copypdf-file',pdfLabel:'an.copyPdf',
      getPDF:()=>currentCopyPdf,setPDF:f=>currentCopyPdf=f,
    });
-  /* card 4 "evaluation settings": what to check in THIS work (text or PDF) */
-  renderMField($('#mfield-eval'),{
-    id:'eval',labelKey:'an.evalNotes',modes:['text','pdf'],
-    textId:'eval-notes',phKey:'ph.evalNotes',rows:3,
-    pdfInput:'evalpdf-file',pdfLabel:'an.evalPdf',
-    getPDF:()=>currentEvalPdf,setPDF:f=>currentEvalPdf=f,
-  });
-}
+   /* 2026-12-09 (tibo): the step-4 "evaluation instructions" field was REMOVED
+      — it was dead when a subject was selected (the backend always resolves
+      the eval notes from the subject row), and a subject is now required.
+      The subject's own eval notes (text/PDF) live in the subject editor and
+      are shown in the report's context card. */
+  }
 /* "Nouveau sujet" editor fields (assignment-edit modal). Same engine, same
    state store (asgnFiles) + rm flags as the old fileboxes: a new file
    REPLACES the stored one, × REMOVE marks rm_<slot> (edit mode only). */
@@ -2998,7 +3000,7 @@ function _reqFlash(cardSel, msgKey){
 /* ---------------- run analysis (SSE stream) ---------------- */
 $('#run').onclick=async()=>{
   const rubric=$('#rubric').value;
-  if(!rubric)return _reqFlash('#settings-panel','an.chooseRubric');
+  if(!rubric)return _reqFlash('#what-panel','an.chooseRubric');
   /* 2026-11-30 (tibo): the ad-hoc/Direct variant was REMOVED — a subject is now
      REQUIRED (the instruction + document come from the subject row). If none is
      selected, flash step 1 and ask the teacher to create/pick one. */
@@ -3024,8 +3026,9 @@ $('#run').onclick=async()=>{
   if(currentDocPdf)fd.append('doc_pdf',currentDocPdf);
   if(currentInstrPdf)fd.append('instruction_pdf',currentInstrPdf);
   if(currentCopyPdf)fd.append('written_pdf',currentCopyPdf);
-  fd.append('eval_notes',$('#eval-notes').value);
-  if(currentEvalPdf)fd.append('eval_notes_pdf',currentEvalPdf);
+  /* 2026-12-09: the inline eval_notes fields were removed — when a subject is
+     selected (required) the backend resolves the eval notes from the subject
+     row. The API still accepts the fields; they just stay empty. */
   currentInstrPhotos.forEach(f=>fd.append('instruction_photos',f));
   currentDocPhotos.forEach(f=>fd.append('doc_photos',f));
   if(KIND==='written')currenasgnFiles.forEach(f=>fd.append('images',f));
@@ -3074,7 +3077,7 @@ $('#run').onclick=async()=>{
         else if(ev==='result'){report=d;}
         else if(ev==='done'){
           elapsed=((Date.now()-(t0||RUNOBJ.t0||Date.now()))/1000).toFixed(0);
-          if(report){renderReport(report);showEvalNotesCard();showAssignmentContextCard();}
+          if(report){renderReport(report);showAssignmentContextCard();}
           $('#work').classList.add('hide');ok=true;
           finishRunClock(true);
         }
@@ -3107,16 +3110,11 @@ $('#run-chip').addEventListener('click',goEvaluate);
 $('#work-back').addEventListener('click',()=>{$('#nav').querySelector('button[data-view="history"]').click();});
 
 /* ---------------- report rendering ---------------- */
-function showEvalNotesCard(){
-  const R=$('#report');if(!R)return;
-  const notes=($('#eval-notes').value||'').trim();
-  if(!notes&&!currentEvalPdf)return;
-  let card=`<div class="card"><h2>${esc(t('rep.evalUsedFor'))}</h2>`;
-  if(notes)card+=`<pre style="white-space:pre-wrap;font-size:14px;margin:0 0 8px">${esc(notes)}</pre>`;
-  if(currentEvalPdf)card+=`<div><b>${t('rep.evalPdf')}</b> <span class="muted">${esc(currentEvalPdf.name)}</span></div>`;
-  card+=`</div>`;
-  R.insertAdjacentHTML('afterbegin',card);
-}
+/* 2026-12-09 (tibo): the inline eval-notes field was removed from the
+   evaluator (the subject is required, the backend resolves the eval notes
+   from the subject row). The subject's OWN eval notes (text + PDF) are now
+   shown in the context card (showAssignmentContextCard) — the old separate
+   "Evaluation instructions used" card is gone. */
 
 function showAssignmentContextCard(){
   const R=$('#report');if(!R)return;
@@ -3131,6 +3129,12 @@ function showAssignmentContextCard(){
     card+=`<div style="margin-bottom:10px"><span class="pill soft">📋 ${esc(asgnObj.name)}</span>
       ${asgnObj.target_level?`<span class="pill">${t('an.assignmentTarget')}: ${levelPill(asgnObj.target_level)}</span>`:''}
       <span class="muted">${t('an.savedMedia')}</span></div>`;
+  /* 2026-12-09: the subject's OWN eval notes (text / PDF) are shown here now —
+     the old inline evaluator field was dead (subject is required). */
+  if(asgnObj&&asgnObj.eval_notes)
+    card+=`<div style="margin-bottom:8px"><b>${esc(t('td.eval'))}</b><pre style="white-space:pre-wrap;font-size:14px;margin:4px 0 0">${esc(asgnObj.eval_notes)}</pre></div>`;
+  if(asgnObj&&asgnObj.eval_notes_pdf_name)
+    card+=`<div style="margin-bottom:8px"><b>${esc(t('td.eval'))} — PDF</b> <span class="muted">${esc(asgnObj.eval_notes_pdf_name)}</span></div>`;
   if(instr)card+=`<div style="margin-bottom:10px"><b>${t('hist.instruction')}</b><pre style="white-space:pre-wrap;font-size:14px;margin:4px 0 0">${esc(instr)}</pre></div>`;
   if(doctext)card+=`<div style="margin-bottom:8px"><b>${t('hist.doc')}</b> <span class="muted">(text)</span><details style="margin-top:4px"><summary style="cursor:pointer;color:var(--acc)">${t('hist.showDoc')} (${doctext.length})</summary><pre style="white-space:pre-wrap;font-size:14px;margin:6px 0 0">${esc(doctext)}</pre></details></div>`;
   if(currentDocAudio)card+=`<div style="margin-bottom:8px"><b>${t('hist.doc')} — audio</b> <span class="muted">${esc(currentDocAudio.name)} · ${t('an.transcribed')}</span></div>`;
@@ -3883,7 +3887,7 @@ $('#run-eval').onclick=async()=>{
      mode; this guard covers any stray activation (keyboard, deep link). */
   if(typeof batchActive==='function'&&batchActive())return;
   const rubric=$('#rubric').value;
-  if(!rubric)return _reqFlash('#settings-panel','an.chooseRubric');
+  if(!rubric)return _reqFlash('#what-panel','an.chooseRubric');
   /* 2026-11-30 (tibo): a subject is now REQUIRED (same as #run). */
   if(!selectedAssignment())return _reqFlash('#what-panel','an.pickSubject');
   if(KIND==='written'&&!$('#written-text').value.trim()&&!currenasgnFiles.length&&!currentCopyPdf)
@@ -3906,8 +3910,8 @@ $('#run-eval').onclick=async()=>{
   if(currentDocPdf)fd.append('doc_pdf',currentDocPdf);
   if(currentInstrPdf)fd.append('instruction_pdf',currentInstrPdf);
   if(currentCopyPdf)fd.append('written_pdf',currentCopyPdf);
-  fd.append('eval_notes',$('#eval-notes').value);
-  if(currentEvalPdf)fd.append('eval_notes_pdf',currentEvalPdf);
+  /* 2026-12-09: inline eval_notes fields removed (subject is required — the
+     backend resolves them from the subject row). */
   currentInstrPhotos.forEach(f=>fd.append('instruction_photos',f));
   currentDocPhotos.forEach(f=>fd.append('doc_photos',f));
   if(KIND==='written')currenasgnFiles.forEach(f=>fd.append('images',f));
@@ -3944,7 +3948,7 @@ $('#run-eval').onclick=async()=>{
         else if(ev==='result'){report=d;}
         else if(ev==='done'){
           if(report){
-            renderReport(report);showEvalNotesCard();showAssignmentContextCard();
+            renderReport(report);showAssignmentContextCard();
             toast(t('ai.evalReady'),5000);
             $('#report').scrollIntoView({behavior:'smooth',block:'start'});
           }

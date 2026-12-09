@@ -234,11 +234,11 @@
       <div class="acc-item" data-step="1">
         <button type="button" class="acc-hd" data-wz-hd="1" aria-expanded="true" aria-controls="what-panel">
           <span class="wz-num"><span>1</span></span>
-          <span class="wz-lab" data-i18n="wiz.s1">Assignment</span>
+          <span class="wz-lab" data-i18n="wiz.s1">Subject &amp; grid</span>
           <span class="wz-hint" data-wz-hint aria-hidden="true"></span>
           <span class="wz-chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
         </button>
-        <div class="acc-body" role="region" id="what-panel" aria-label="Assignment">
+        <div class="acc-body" role="region" id="what-panel" aria-label="Subject &amp; grid">
           <div class="acc-inner">
 
 
@@ -260,6 +260,17 @@
           </div>
         </div>
       </div>
+      <!-- 2026-12-09 (tibo): the RUBRIC moved from step 4 to step 1
+           ("Sujet et grille") — the grid and the target level belong to the
+           subject definition, so the 4-step wizard is now 3 steps. The old
+           step 4 "Evaluation instructions" field was REMOVED too: it was
+           dead when a subject was selected (the backend always resolves the
+           eval notes from the subject row), and since a subject is now
+           required, it could never be read. -->
+      <label for="rubric" data-i18n="an.rubric" data-i18n-suffix="1" style="font-size:13px;margin-top:14px">Rubric<span class="req" aria-hidden="true">*</span></label>
+      <select id="rubric" aria-required="true" style="max-width:560px"></select>
+      <div id="rubric-hint" class="muted hide" style="margin-top:4px;font-size:12.5px"></div>
+      <div class="muted" style="margin-top:4px" data-i18n="an.rubricNote">The rubric defines the criteria the AI will grade (and the report you'll review).</div>
       <div class="wz-nav"><button type="button" class="wz-next" data-wz-next="2"><span data-i18n="wz.next">Next step</span><span aria-hidden="true">→</span></button></div>
           </div>
         </div>
@@ -384,37 +395,11 @@
         </div>
         <div class="muted" style="margin-top:8px" data-i18n="an.audioNote">Audio is transcribed locally (offline Whisper) with timestamps before analysis.</div>
       </div>
-      <div class="wz-nav"><button type="button" class="wz-prev" data-wz-prev="2"><span aria-hidden="true">←</span><span data-i18n="wz.prev">Previous step</span></button><button type="button" class="wz-next" data-wz-next="4"><span data-i18n="wz.next">Next step</span><span aria-hidden="true">→</span></button></div>
+      <!-- 2026-12-09 (tibo): step 3 is now the LAST step (the old rubric step
+           was merged into step 1) — no "Next step" button: the CTA band below
+           the wizard plan is the end of the journey. -->
+      <div class="wz-nav"><button type="button" class="wz-prev" data-wz-prev="2"><span aria-hidden="true">←</span><span data-i18n="wz.prev">Previous step</span></button></div>
           </div>
-        </div>
-      </div>
-      <div class="acc-item" data-step="4">
-        <button type="button" class="acc-hd" data-wz-hd="4" aria-expanded="false" aria-controls="settings-panel">
-          <span class="wz-num"><span>4</span></span>
-          <span class="wz-lab" data-i18n="wiz.s4">Rubric</span>
-          <span class="wz-hint" data-wz-hint aria-hidden="true"></span>
-          <span class="wz-chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
-        </button>
-        <div class="acc-body" role="region" id="settings-panel" aria-label="Rubric">
-          <div class="acc-inner">
-
-
-      <h2><span data-i18n="an.4">Evaluation settings</span></h2>
-      <!-- the rubric is the single most impactful choice for the report: it
-           defines the whole output. It now leads the card (UX audit 2026-10-03
-           pt.1) instead of sitting beside a text area. -->
-      <label for="rubric" data-i18n="an.rubric" data-i18n-suffix="1" style="font-size:13px">Rubric<span class="req" aria-hidden="true">*</span></label>
-      <select id="rubric" aria-required="true" style="max-width:560px"></select>
-      <div id="rubric-hint" class="muted hide" style="margin-top:4px;font-size:12.5px"></div>
-      <div class="muted" style="margin-top:4px" data-i18n="an.rubricNote">The rubric defines the criteria the AI will grade (and the report you'll review).</div>
-      <!-- P1.1 options avancées: evaluation notes (long tail) behind a <details> -->
-      <details class="opts-panel" style="margin-top:12px">
-        <summary data-i18n="wiz.evalNotes">Evaluation instructions (optional)</summary>
-        <div class="mfield" id="mfield-eval" style="margin-top:12px"></div>
-        <div class="muted" style="margin-top:4px" data-i18n="an.evalNotesHelp">Tell the model what to check in this specific work &mdash; each point is verified one by one with cited evidence.</div>
-      </details>
-      <div class="wz-nav"><button type="button" class="wz-prev" data-wz-prev="3"><span aria-hidden="true">←</span><span data-i18n="wz.prev">Previous step</span></button></div>
-              </div>
         </div>
       </div>
     </div>
