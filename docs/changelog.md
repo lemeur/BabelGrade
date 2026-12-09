@@ -76,6 +76,23 @@ null, 422 inconnu+non-string, probes ok/ko, `/api/health` suit le profil actif,
 fichier corrompu → built-in, env gagne. ALL PASS ×3 (le 1ᵉʳ run d'origine
 était un flaky du thread du mock, pas de la feature).
 
+### Sélecteur de modèle (vue Jobs) — même lot, livré le 2026-12-09
+Un 2ᵉ `<select id="jobs-llm-model">` à côté du sélecteur de serveur, peuplé
+par la probe `/v1/models` du serveur **actif**. Le choix est un override de
+modèle **global** persisté en `db.settings` (key `llm_model`) — s'applique au
+profil actif quel qu'il soit (il survit au changement de serveur). Chaîne de
+résolution du modèle : env `BABELGRADE_LLM_MODEL` > override en-app >
+modèle du profil. Backend : `llm_servers.model_override()` / `set_model()`,
+`POST /api/jobs/llm-servers/model` (clear par `null`) + `POST
+/api/jobs/llm-servers/probe` (sonde le serveur actif — le fallback builtin
+n'a pas d'id, la variante `{profile_id}` ne le couvrait pas). UI :
+`loadJobsLLM()` remplit le 2ᵉ sélecteur et le listener `change` poste
+`/api/jobs/llm-servers/model` puis recharg. Clés i18n `jobs.model`,
+`jobs.model.builtin`, `jobs.model.env`, `jobs.model.profile` ×4. Tests :
+`tests/test_llm_server_profiles.py` +10 checks (28/28, override set/clear/
+persist/gain-env/422) + `tests/test_llm_model_selector_ui.py` (nouveau live,
+12 checks, UI pure sans job LLM, dans CANONICAL).
+
 ### Maintenance collatérale
 `tests/test_p2_mock_llm_e2e.py` : l'assertion préexistante `max_workers == 3`
 était obsolète (le défaut est 2 depuis le commit `3282cbe`, 2026-12-07,

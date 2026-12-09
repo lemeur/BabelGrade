@@ -31,6 +31,7 @@ def list_llm_servers():
     active = llm_servers.resolve()
     return {"servers": llm_servers.list_profiles(),
             "default": active,
+            "model_override": llm_servers.model_override(),
             "env_overridden": active["source"] == "env",
             "profile_file": str(llm_servers.PROFILE_FILE)}
 
@@ -49,6 +50,26 @@ def set_llm_server(payload: dict):
     except ValueError as e:
         raise HTTPException(422, str(e))
     return {"default": llm_servers.resolve()}
+
+
+@router.post("/api/jobs/llm-servers/model")
+def set_llm_model(payload: dict):
+    """Set the GLOBAL model override for the active LLM server (persisted in
+    db.settings, applies whichever profile is selected). {"model": "<id>"} or
+    {"model": null} to follow the profile's own model again. Free text — the
+    UI feeds it from the server's /v1/models list."""
+    model = (payload or {}).get("model")
+    if model is not None and not isinstance(model, str):
+        raise HTTPException(422, "model must be a string or null")
+    return llm_servers.set_model(model or None)
+
+@router.post("/api/jobs/llm-servers/probe")
+def probe_active_llm_server():
+    """GET /v1/models on the ACTIVE server — the UI feeds the model
+    selector from this list. (The {profile_id} variant below needs an
+    explicit id; the active server has none in the built-in fallback.)"""
+    return llm_servers.health()
+
 
 @router.post("/api/jobs/llm-servers/{profile_id}/probe")
 def probe_llm_server(profile_id: str):

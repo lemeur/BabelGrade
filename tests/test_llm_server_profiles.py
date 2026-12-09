@@ -155,6 +155,73 @@ with TestClient(app) as client:
     del os.environ["BABELGRADE_LLM_BASE"]
     del os.environ["BABELGRADE_LLM_MODEL"]
 
+    # ---------------------------------------------------------- model override
+    # the "no profiles" section left the throwaway file corrupt — restore it
+    # (distinct mtime so the read-cache reloads) so the override checks run
+    # against the mock/bad profiles again.
+    write_profile_file({
+        "mock": {"name": "Mock LLM", "base_url": mock.base_url,
+                 "model": "mock-llm", "api_key": ""},
+        "bad": {"name": "Unreachable", "base_url": BAD_BASE,
+                "model": "nope", "api_key": ""},
+    }, "mock", time.time() + 3000)
+
+    r = client.get("/api/jobs/llm-servers")
+    check("GET: model_override is null at start",
+          r.status_code == 200 and r.json()["model_override"] is None,
+          r.text[:200])
+
+    r = client.post("/api/jobs/llm-servers/model", json={"model": " "})
+    check("POST model: whitespace -> treated as clear",
+          r.status_code == 200 and r.json()["model_override"] is None
+          and r.json()["default"]["model"] == "mock-llm", r.text[:200])
+
+    r = client.post("/api/jobs/llm-servers/model", json={"model": 42})
+    check("POST model: non-string -> 422", r.status_code == 422,
+          str(r.status_code))
+
+    r = client.post("/api/jobs/llm-servers/model",
+                    json={"model": "mock-llm-v2"})
+    check("POST model: sets the global override",
+          r.status_code == 200 and r.json()["model_override"]
+          == "mock-llm-v2"
+          and r.json()["default"]["model"] == "mock-llm-v2", r.text[:200])
+
+    r = client.get("/api/jobs/llm-servers")
+    check("GET: override persisted + effective model on the active profile",
+          r.json()["model_override"] == "mock-llm-v2"
+          and r.json()["default"]["model"] == "mock-llm-v2"
+          and r.json()["default"]["id"] == "mock", r.text[:200])
+
+    # the override is GLOBAL: survives switching the active profile
+    r = client.post("/api/jobs/llm-servers", json={"default": "bad"})
+    check("POST switch profile keeps the model override",
+          r.status_code == 200 and r.json()["default"]["id"] == "bad"
+          and r.json()["default"]["model"] == "mock-llm-v2", r.text[:200])
+    r = client.post("/api/jobs/llm-servers", json={"default": None})
+    check("POST null profile back to mock, override still active",
+          r.status_code == 200 and r.json()["default"]["id"] == "mock"
+          and r.json()["default"]["model"] == "mock-llm-v2", r.text[:200])
+
+    # env BABELGRADE_LLM_MODEL beats the stored override
+    os.environ["BABELGRADE_LLM_BASE"] = mock.base_url
+    os.environ["BABELGRADE_LLM_MODEL"] = "env-model"
+    r = client.get("/api/jobs/llm-servers")
+    check("env BABELGRADE_LLM_MODEL wins over the stored override",
+          r.json()["default"]["source"] == "env"
+          and r.json()["default"]["model"] == "env-model"
+          and r.json()["model_override"] == "mock-llm-v2", r.text[:200])
+    del os.environ["BABELGRADE_LLM_BASE"]
+    del os.environ["BABELGRADE_LLM_MODEL"]
+    r = client.get("/api/jobs/llm-servers")
+    check("env removed: stored override applies again",
+          r.json()["default"]["model"] == "mock-llm-v2", r.text[:200])
+
+    r = client.post("/api/jobs/llm-servers/model", json={"model": None})
+    check("POST model null: override cleared, profile model back",
+          r.status_code == 200 and r.json()["model_override"] is None
+          and r.json()["default"]["model"] == "mock-llm", r.text[:200])
+
 mock.stop()
 
 passed = sum(1 for _, ok in RESULTS if ok)

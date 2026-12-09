@@ -4212,19 +4212,50 @@ async function loadJobs(){
   }catch(e){}
 }
 async function loadJobsLLM(){
-  const sel=$('#jobs-llm-server');
+  const sel=$('#jobs-llm-server'), msel=$('#jobs-llm-model');
   if(!sel)return;
   let data;
   try{data=await api('/api/jobs/llm-servers');}catch(e){return;}
   const servers=data.servers||[];
   const active=data.default||{};
+  const override=data.model_override||'';
+  const fillModels=async()=>{
+    if(!msel)return;
+    msel.innerHTML='';
+    let ids=[];
+    try{
+      const p=await api(active.id?'/api/jobs/llm-servers/'+encodeURIComponent(active.id)+'/probe':'/api/jobs/llm-servers/probe',{method:'POST'});
+      ids=(p&&p.models)||[];
+    }catch(e){ids=[];}
+    if(!ids.length){
+      const o=document.createElement('option');
+      o.value=active.model||'';
+      o.textContent=active.model||t('jobs.model.builtin');
+      msel.appendChild(o);
+      msel.title=(active.base_url||'');
+      return;
+    }
+    ids.forEach(id=>{
+      const o=document.createElement('option');
+      o.value=id;o.textContent=id;msel.appendChild(o);
+    });
+    // the effective active model (override or profile model) may not be in
+    // the served list — make sure it is selectable.
+    if(active.model&&![...msel.options].some(o=>o.value===active.model)){
+      const o=document.createElement('option');
+      o.value=active.model;o.textContent=active.model+' (∅)';msel.appendChild(o);
+    }
+    msel.value=active.model||'';
+  };
   sel.innerHTML='';
   if(!servers.length){
     sel.innerHTML=`<option value="">${esc(active.name||t('jobs.llm.builtin'))}</option>`;
     sel.disabled=true;sel.title=active.base_url||'';
+    if(msel){msel.innerHTML='';msel.disabled=true;}
     return;
   }
   sel.disabled=data.env_overridden===true;
+  if(msel)msel.disabled=data.env_overridden===true;
   servers.forEach(s=>{
     const o=document.createElement('option');
     o.value=s.id;
@@ -4237,7 +4268,9 @@ async function loadJobsLLM(){
   sel.value=(servers.find(s=>s.is_active)||{}).id||active.id||'';
   if(data.env_overridden){
     sel.title=t('jobs.llm.env')+' ('+(active.base_url||'')+')';
+    if(msel)msel.title=t('jobs.model.env');
   }
+  await fillModels();
 }
 function renderJobs(){
   const c=JOBS.counts||{};
@@ -4483,6 +4516,15 @@ $('#jobs-llm-server').addEventListener('change',async e=>{
     toast('✓ '+t('jobs.llm')+': '+esc(sel.options[sel.selectedIndex].textContent.replace('✓ ','')),3000);
     await loadJobsLLM();
   }catch(err){toast(t('jobs.llm')+' — '+err.message,5000);}
+});
+$('#jobs-llm-model').addEventListener('change',async e=>{
+  const sel=e.target;
+  try{
+    await api('/api/jobs/llm-servers/model',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({model:sel.value||null})});
+    toast('✓ '+t('jobs.model')+': '+esc(sel.value||t('jobs.model.profile')),3000);
+    await loadJobsLLM();
+  }catch(err){toast(t('jobs.model')+' — '+err.message,5000);}
 });
 
 

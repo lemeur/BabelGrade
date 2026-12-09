@@ -50,6 +50,10 @@ PROFILE_FILE = Path(__file__).resolve().parent.parent / "data" / "llm_servers.js
 # db.settings key holding the active profile id ("" = follow the file).
 SETTING_KEY = "llm_server"
 
+# db.settings key holding a GLOBAL model override (applies to the active
+# server whatever profile it is; env BABELGRADE_LLM_MODEL still wins).
+MODEL_SETTING_KEY = "llm_model"
+
 # profile ids: short, URL-safe, unique per deployment
 _VALID_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 
@@ -130,6 +134,16 @@ def file_default() -> str | None:
     return _load_raw()[1]
 
 
+def _stored_setting(key: str) -> str | None:
+    """Read a db.settings value, returning None on any DB error so a caller
+    never blocks on the DB for a pure preference lookup."""
+    try:
+        v = db.get_setting(key)
+    except Exception:
+        return None
+    return v or None
+
+
 def resolve() -> dict:
     """The active LLM server as {id, name, base_url, model, api_key, source}.
 
@@ -144,22 +158,54 @@ def resolve() -> dict:
                 "model": os.environ.get("BABELGRADE_LLM_MODEL") or MODEL,
                 "api_key": os.environ.get("BABELGRADE_LLM_API_KEY") or API_KEY,
                 "source": "env"}
+    # A GLOBAL model override (db.settings, set from the Jobs-view model
+    # selector) applies to whichever profile is active. An explicit
+    # BABELGRADE_LLM_MODEL (only reachable here when BASE is NOT pinned —
+    # see the env branch above) still wins over the override.
+    model_override = None
+    if not os.environ.get("BABELGRADE_LLM_MODEL"):
+        model_override = _stored_setting(MODEL_SETTING_KEY)
     servers, file_default = _load_raw()
     if servers:
         chosen = None
-        try:
-            stored = db.get_setting(SETTING_KEY)
-        except Exception:
-            stored = None
+        stored = _stored_setting(SETTING_KEY)
         if stored and stored in servers:
             chosen, source = stored, "setting"
         else:
             chosen = file_default if file_default in servers else next(iter(servers))
             source = "file-default" if chosen == file_default else "first"
-        prof = servers[chosen]
+        prof = dict(servers[chosen])
+        if model_override:
+            prof["model"] = model_override
         return {**prof, "source": source}
     return {"id": None, "name": "Built-in default", "base_url": BASE_URL,
-            "model": MODEL, "api_key": API_KEY, "source": "builtin"}
+            "model": model_override or MODEL, "api_key": API_KEY,
+            "source": "builtin"}
+
+
+def model_override() -> str | None:
+    """The stored GLOBAL model override (None = use the profile's model)."""
+    return _stored_setting(MODEL_SETTING_KEY)
+
+
+def set_model(model: str | None) -> dict:
+    """Persist (or clear with None) the GLOBAL model override for the
+    active server. ``model`` is a free-text model id (the UI feeds it from
+    the server's /v1/models list, but any id the endpoint accepts is fine).
+    Returns the current override + the effective resolve() for the UI to
+    refresh from."""
+    if model is not None:
+        model = str(model).strip()
+        if not model:
+            model = None
+    if model:
+        db.set_setting(MODEL_SETTING_KEY, model)
+    else:
+        with db._LOCK:
+            db._conn().execute(
+                "DELETE FROM settings WHERE key=?", (MODEL_SETTING_KEY,))
+            db._conn().commit()
+    return {"model_override": model, "default": resolve()}
 
 
 def set_default(profile_id: str | None) -> dict:
