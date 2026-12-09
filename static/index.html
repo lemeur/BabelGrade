@@ -696,12 +696,14 @@
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
         <h2 style="margin:0" data-i18n="jobs.title">Processing queue</h2>
         <span id="jobs-counts" class="muted" style="font-size:13px"></span>
-        <span style="margin-left:auto;display:flex;gap:8px;align-items:center">
+        <span style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <label style="font-size:13px" data-i18n="jobs.workers">Simultaneous jobs</label>
           <select id="jobs-max-workers" style="padding:4px 8px">
             <option value="1">1</option><option value="2">2</option>
             <option value="3">3</option><option value="4">4</option>
           </select>
+          <label style="font-size:13px" data-i18n="jobs.llm">LLM server</label>
+          <select id="jobs-llm-server" style="padding:4px 8px;max-width:260px"></select>
         </span>
       </div>
       <p class="muted" data-i18n="jobs.help" style="margin:8px 0 12px">Long processing (Whisper transcription, document extraction, AI analysis) runs as background jobs. Click a running or queued job to follow its live progress.</p>

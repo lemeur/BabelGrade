@@ -5,7 +5,7 @@ from routes_analyze (the module that owns the shared _job_events helper).
 """
 from fastapi import APIRouter, HTTPException
 
-from . import db, jobs
+from . import db, jobs, llm_servers
 from .routes_analyze import _job_events
 
 router = APIRouter()
@@ -21,6 +21,40 @@ def list_jobs(status: str = "", limit: int = 100):
     return {"jobs": db.job_list(status=status, limit=min(max(limit, 1), 500)),
             "counts": db.job_counts(),
             "max_workers": jobs.max_workers()}
+
+@router.get("/api/jobs/llm-servers")
+def list_llm_servers():
+    """Defined LLM server profiles + which one the workers currently use.
+
+    (Declared BEFORE /api/jobs/{job_id} — the path would otherwise match the
+    int converter and 422.)"""
+    active = llm_servers.resolve()
+    return {"servers": llm_servers.list_profiles(),
+            "default": active,
+            "env_overridden": active["source"] == "env",
+            "profile_file": str(llm_servers.PROFILE_FILE)}
+
+
+@router.post("/api/jobs/llm-servers")
+def set_llm_server(payload: dict):
+    """Set the in-app default LLM server for the workers (persisted in
+    db.settings; takes effect for the NEXT job — running jobs keep the
+    server they started on). {"default": "<profile_id>"} or {"default": null}
+    to follow the profile file's default again."""
+    pid = (payload or {}).get("default")
+    if pid is not None and not isinstance(pid, str):
+        raise HTTPException(422, "default must be a profile id or null")
+    try:
+        llm_servers.set_default(pid or None)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {"default": llm_servers.resolve()}
+
+@router.post("/api/jobs/llm-servers/{profile_id}/probe")
+def probe_llm_server(profile_id: str):
+    """GET /v1/models on one profile (or the active server) — a reachability
+    check for the Jobs view without enqueuing a real job."""
+    return llm_servers.health(profile_id)
 
 @router.get("/api/jobs/{job_id}")
 def get_job(job_id: int):

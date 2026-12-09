@@ -31,12 +31,39 @@ _MAX_RETRIES = 3
 logger = logging.getLogger("elt.llm")
 
 
+def _active_server() -> tuple[str, str, str]:
+    """Resolve the active LLM backend at call time -> (base_url, model, api_key).
+
+    Priority (see ``llm_servers`` for the full chain):
+      1. explicit ``BABELGRADE_LLM_*`` env vars — authoritative, so hermetic
+         test suites that pin ``BABELGRADE_LLM_BASE`` to a mock are unaffected
+         by a local ``data/llm_servers.json``;
+      2. the in-app default (db setting) > the file's ``default`` > first
+         profile;
+      3. the built-in module defaults (``BASE_URL``/``MODEL``/``API_KEY``).
+
+    ``llm_servers`` is imported lazily so there is no import cycle (it imports
+    the module-level defaults from here)."""
+    env_base = os.environ.get("BABELGRADE_LLM_BASE")
+    if env_base:
+        return (env_base,
+                os.environ.get("BABELGRADE_LLM_MODEL") or MODEL,
+                os.environ.get("BABELGRADE_LLM_API_KEY") or API_KEY)
+    try:
+        from . import llm_servers
+        srv = llm_servers.resolve()
+        return (srv["base_url"], srv["model"], srv["api_key"])
+    except Exception:
+        return (BASE_URL, MODEL, API_KEY)
+
+
 def _post(path: str, body: dict, timeout: int = _TIMEOUT) -> dict:
+    base, _model, key = _active_server()
     headers = {"Content-Type": "application/json"}
-    if API_KEY:
-        headers["Authorization"] = f"Bearer {API_KEY}"
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(
-        BASE_URL + path, data=json.dumps(body).encode(), headers=headers,
+        base + path, data=json.dumps(body).encode(), headers=headers,
         method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode())
@@ -44,11 +71,12 @@ def _post(path: str, body: dict, timeout: int = _TIMEOUT) -> dict:
 
 def _post_stream(path: str, body: dict, timeout: int = _TIMEOUT):
     """Yield raw SSE lines. Caller closes the response."""
+    base, _model, key = _active_server()
     headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
-    if API_KEY:
-        headers["Authorization"] = f"Bearer {API_KEY}"
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(
-        BASE_URL + path, data=json.dumps(body).encode(), headers=headers, method="POST")
+        base + path, data=json.dumps(body).encode(), headers=headers, method="POST")
     return urllib.request.urlopen(req, timeout=timeout)
 
 
@@ -96,8 +124,9 @@ def chat(messages: list[dict], *, temperature: float = 0.1,
     token cap on extended reasoning.
     context: optional "job 395 analyze" tag for logging (A, 2026-12-07).
     """
-    body = {"model": MODEL, "messages": messages, "temperature": temperature,
-            "max_tokens": max_tokens, "stream": False}
+    _base, active_model, _key = _active_server()
+    body = {"model": active_model, "messages": messages,
+            "temperature": temperature, "max_tokens": max_tokens, "stream": False}
     if thinking_budget is not None:
         body["thinking_budget"] = thinking_budget
     ctx = context or ""
@@ -129,7 +158,7 @@ def chat(messages: list[dict], *, temperature: float = 0.1,
                 logger.error("%s LLM timed out after %.1fs (attempt %d/%d; "
                              "model=%s base=%s timeout=%ds)",
                              ctx, dt, attempt + 1, _MAX_RETRIES,
-                             MODEL, BASE_URL, timeout)
+                             active_model, _base, timeout)
             else:
                 logger.error("%s LLM error after %.1fs (attempt %d/%d): %s",
                              ctx, dt, attempt + 1, _MAX_RETRIES, e)
@@ -150,8 +179,9 @@ def stream_chat(messages: list[dict], *, temperature: float = 0.1,
     (True when finish_reason == "length").
     context: optional "job 395 analyze" tag for logging (A, 2026-12-07).
     """
-    body = {"model": MODEL, "messages": messages, "temperature": temperature,
-            "max_tokens": max_tokens, "stream": True}
+    _base, active_model, _key = _active_server()
+    body = {"model": active_model, "messages": messages,
+            "temperature": temperature, "max_tokens": max_tokens, "stream": True}
     if thinking_budget is not None:
         body["thinking_budget"] = thinking_budget
     ctx = context or ""
@@ -167,7 +197,7 @@ def stream_chat(messages: list[dict], *, temperature: float = 0.1,
         if "timed out" in msg:
             logger.error("%s LLM stream connect timed out after %.1fs "
                          "(model=%s base=%s timeout=%ds)",
-                         ctx, dt, MODEL, BASE_URL, timeout)
+                         ctx, dt, active_model, _base, timeout)
             if truncated is not None:
                 truncated["truncated"] = False
             # RICH ERROR (A, c3): the raw urllib "timed out" is stored in
@@ -175,7 +205,7 @@ def stream_chat(messages: list[dict], *, temperature: float = 0.1,
             # context so the UI row + app.log both explain WHAT happened.
             raise RuntimeError(
                 f"LLM stream timed out waiting for a response after "
-                f"{dt:.0f}s (model={MODEL} {BASE_URL}; no tokens received; "
+                f"{dt:.0f}s (model={active_model} {_base}; no tokens received; "
                 f"timeout={timeout}s)") from e
         logger.error("%s LLM stream connect failed after %.1fs: %s",
                      ctx, dt, e)
@@ -213,13 +243,14 @@ def stream_chat(messages: list[dict], *, temperature: float = 0.1,
             logger.error("%s LLM stream timed out after %.1fs "
                          "(%d chunks, %d chars received before failure; "
                          "model=%s base=%s timeout=%ds)",
-                         ctx, dt, n_pieces, n_chars, MODEL, BASE_URL, timeout)
+                         ctx, dt, n_pieces, n_chars, active_model, _base,
+                         timeout)
             if truncated is not None:
                 truncated["truncated"] = False
             raise RuntimeError(
                 f"LLM stream timed out after {dt:.0f}s mid-generation "
                 f"(received {n_chars} chars in {n_pieces} chunks before "
-                f"the timeout; model={MODEL}; timeout={timeout}s) — the "
+                f"the timeout; model={active_model}; timeout={timeout}s) — the "
                 f"model may be under load or slow") from e
         logger.error("%s LLM stream error after %.1fs "
                      "(%d chunks, %d chars received): %s",
@@ -237,10 +268,25 @@ def stream_chat(messages: list[dict], *, temperature: float = 0.1,
 
 
 def health() -> dict:
+    """Probe the ACTIVE server's /v1/models. Also reports, when a profile
+    file is in use, which profile the active server came from (so the UI
+    can show it next to the health dot)."""
+    base, active_model, _key = _active_server()
     try:
-        with urllib.request.urlopen(BASE_URL.rstrip("/v1") + "/v1/models", timeout=8) as r:
+        with urllib.request.urlopen(base.removesuffix("/v1") + "/v1/models",
+                                    timeout=8) as r:
             models = json.load(r).get("data", [])
-        return {"ok": True, "model": MODEL,
-                "models": [m.get("id") for m in models], "base_url": BASE_URL}
+        out = {"ok": True, "model": active_model,
+               "models": [m.get("id") for m in models], "base_url": base}
+        try:
+            from . import llm_servers
+            srv = llm_servers.resolve()
+            if srv.get("id"):
+                out["profile"] = srv["id"]
+                out["profile_source"] = srv.get("source")
+        except Exception:
+            pass
+        return out
     except Exception as e:
-        return {"ok": False, "error": str(e), "base_url": BASE_URL}
+        return {"ok": False, "error": str(e), "base_url": base,
+                "model": active_model}

@@ -4208,7 +4208,36 @@ async function loadJobs(){
     JOBS.list=r.jobs;JOBS.counts=r.counts;
     $('#jobs-max-workers').value=String(r.max_workers||1);
     renderJobs();
+    loadJobsLLM();
   }catch(e){}
+}
+async function loadJobsLLM(){
+  const sel=$('#jobs-llm-server');
+  if(!sel)return;
+  let data;
+  try{data=await api('/api/jobs/llm-servers');}catch(e){return;}
+  const servers=data.servers||[];
+  const active=data.default||{};
+  sel.innerHTML='';
+  if(!servers.length){
+    sel.innerHTML=`<option value="">${esc(active.name||t('jobs.llm.builtin'))}</option>`;
+    sel.disabled=true;sel.title=active.base_url||'';
+    return;
+  }
+  sel.disabled=data.env_overridden===true;
+  servers.forEach(s=>{
+    const o=document.createElement('option');
+    o.value=s.id;
+    o.textContent=(s.is_active?'✓ ':'')+s.name;
+    o.title=s.base_url+' · '+s.model;
+    sel.appendChild(o);
+  });
+  // prefer the in-app default (source==='setting' or file-default); the API
+  // reports the EFFECTIVE active server, so select its id when it exists.
+  sel.value=(servers.find(s=>s.is_active)||{}).id||active.id||'';
+  if(data.env_overridden){
+    sel.title=t('jobs.llm.env')+' ('+(active.base_url||'')+')';
+  }
 }
 function renderJobs(){
   const c=JOBS.counts||{};
@@ -4445,6 +4474,15 @@ $('#jobs-max-workers').addEventListener('change',async e=>{
     body:JSON.stringify({max_workers:+e.target.value})});
     toast('✓ '+t('jobs.workers')+': '+e.target.value,3000);}
   catch(err){toast('Settings: '+err.message,5000);}
+});
+$('#jobs-llm-server').addEventListener('change',async e=>{
+  const sel=e.target;
+  try{
+    await api('/api/jobs/llm-servers',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({default:sel.value||null})});
+    toast('✓ '+t('jobs.llm')+': '+esc(sel.options[sel.selectedIndex].textContent.replace('✓ ','')),3000);
+    await loadJobsLLM();
+  }catch(err){toast(t('jobs.llm')+' — '+err.message,5000);}
 });
 
 

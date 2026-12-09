@@ -8,6 +8,80 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-09 — Serveurs LLM nommés pour les workers
+
+Tibo pouvait n'en avoir qu'un : le endpoint LLM était figé par
+`BABELGRADE_LLM_BASE`/`MODEL`/`API_KEY` (SGLang local). Nouveau : on définit
+des **profils de serveurs LLM** commutables, et les workers (jobs async)
+utilisent celui choisi. Les valeurs locales (SGLang qwen3.8-27B local +
+Halogen qwen4-35B distant) vivent dans `data/llm_servers.json`, **gitignoré**
+(le repo ne shippe que `data/llm_servers.json.example`, template à
+placeholders).
+
+### Résolution (`app/llm_servers.py`, nouveau)
+Chaîne, résolue **à chaque appel LLM** (donc commutable à la volée, sans
+restart) :
+1. `BABELGRADE_LLM_*` env — **authoritative** ; les suites hermétiques qui
+   pinent le mock ne sont pas affectées par le fichier local ;
+2. le défaut en-app (`db.settings` key `llm_server`, set via la vue Jobs) ;
+3. le `default` du fichier ;
+4. le 1ᵉʳ profil ;
+5. les défauts built-in `llm_client`.
+
+Fichier relancé à chaque résolution (cache clé mtime, l'edite par le teacher
+entre deux jobs est repris sans restart). Fichier absent/corrompu → dégrade
+proprement aux built-in. Les `api_key` ne rentrent jamais dans les réponses
+API/UI (uniquement le booléen `has_api_key`).
+
+### Branchement (`app/llm_client.py`)
+`chat` / `stream_chat` / `health` résolvent le serveur actif à l'appel
+(`_active_server()`). Env d'abord, sinon `llm_servers.resolve()` (import
+lazy, pas de cycle). Les logs app.log `model=`/`base=` et le corps `model`
+suivent le serveur actif.
+
+**Bug évité (le live test l'a révélé) :** `base.rstrip("/v1")` — `rstrip`
+traite un *ensemble de caractères*, donc une base URL dont le port se
+termine par un des caractères de l'ensemble (ex. un port 873**1**) perdait ce
+caractère final avant `/v1` (port tronqué, « Connection refused »). Le SGLang
+(`…:8078/v1`) passait par chance. Remplacé par `removesuffix("/v1")`
+(2 call sites).
+
+### API (`app/routes_jobs.py`)
+- `GET /api/jobs/llm-servers` — liste des profils + lequel est actif +
+  `env_overridden`. Déclaré **avant** `/api/jobs/{job_id}` (sinon le
+  convertisseur int avale la route).
+- `POST /api/jobs/llm-servers` `{"default":"<id>"|null}` — set/clear le
+  défaut en-app (persisté). 422 si id inconnu / non-string / pas de profils.
+- `POST /api/jobs/llm-servers/{id}/probe` — sonde `/v1/models` d'un profil
+  (reachability check sans enqueuer un vrai job).
+- `/api/health` rapporte désormais le `profile` actif + `profile_source`.
+
+### UI (vue Jobs, `static/index.html` + `app.js` + i18n 4-lang)
+Un `<select id="jobs-llm-server">` à côté de « Tâches simultanées ». Peuplé
+par `loadJobsLLM()` (appelé depuis `loadJobs`) ; le change poste sur
+`/api/jobs/llm-servers`. Désactivé + titre informatif si un override env est
+actif. Clés `jobs.llm`, `jobs.llm.builtin`, `jobs.llm.env` ×4 (EN/FR/ES/DE).
+
+### Git (` .gitignore`)
+`data/` → `data/*` (on ignore le **contenu**, pas le dossier, sinon
+git n'autorise aucune ré-inclusion) + `!data/.gitkeep` +
+`!data/llm_servers.json.example`. Vérifié `git check-ignore` : le vrai
+`.json` est ignoré, le template + `.gitkeep` sont trackés.
+
+### Test `tests/test_llm_server_profiles.py` (nouveau, hermetic, 18 checks)
+Pointe `llm_servers.PROFILE_FILE` vers un fichier throwaway (NE JAMAIS
+toucher le `data/llm_servers.json` local) + DB temp + mock LLM in-process.
+Couvre : GET (liste, `is_active`, pas de fuite `api_key`), POST switch/restore/
+null, 422 inconnu+non-string, probes ok/ko, `/api/health` suit le profil actif,
+fichier corrompu → built-in, env gagne. ALL PASS ×3 (le 1ᵉʳ run d'origine
+était un flaky du thread du mock, pas de la feature).
+
+### Maintenance collatérale
+`tests/test_p2_mock_llm_e2e.py` : l'assertion préexistante `max_workers == 3`
+était obsolète (le défaut est 2 depuis le commit `3282cbe`, 2026-12-07,
+« workers 2 »). Corrigée 3→2 — sans rapport avec cette feature.
+
+
 ## 2026-12-08 — Crop de la lightbox au tactile (iPhone)
 
 Retour terrain de tibo (08/12, app testée sur un iPhone) : le cadre de crop (✂)
