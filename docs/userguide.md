@@ -341,11 +341,23 @@ rechargement de la page.
 associé ensuite.
 
 **3 — Appairer.** Chaque travail rangé sans élève reste visible dans
-**Évaluations** avec une pastille **« En attente d'appairage »** 👤? et, quand
-l'IA a lu un nom, sa proposition (ex. « L'IA propose *Camille* (0,90) — nom lu
-sur la copie »). **✓ Confirmer** l'accepte ; **↪ Changer** ouvre la liste de la
-classe pour choisir l'élève. Le choix est enregistré **enseignant** (il prévaut
-sur la proposition IA).
+**Évaluations** avec une pastille **« En attente d'appairage »** 👤? et le
+résultat de l'IA. **✓ Confirmer** l'accepte ; **↪ Changer** ouvre la modale de
+la classe — une **saisie avec auto-complétion** (tapez le nom, la liste de la
+classe se propose) — pour choisir l'élève. Le choix est enregistré
+**enseignant** (il prévaut sur la proposition IA). Trois situations :
+
+- **L'IA a proposé un élève de la classe** → « L'IA propose *Camille* (90 %) —
+  nom lu sur la copie ». **✓ Confirmer** l'accepte d'un clic, ou **↪ Changer**
+  ouvre la modale (le nom est pré-rempli, vous pouvez en choisir un autre) ;
+- **L'IA a lu un nom absent de la classe** → « *Lucie* identifié(e), mais
+  absent(e) de la classe ». La modale propose **« Ajouter cet élève à la
+  classe »** (nom pré-rempli) : l'élève est créé dans la classe et le travail
+  lui est associé ; la liste reste disponible si vous préférez choisir un
+  autre élève ;
+- **L'IA n'a pas identifié d'élève** → « Élève non identifié(e) ». La modale
+  s'ouvre avec un champ vide : saisissez le nom (auto-complétion sur la liste
+  de la classe) puis confirmez.
 
 ![Pool en attente — confirmer / changer l'élève](assets/ug-batch-match-annot.png)
 
