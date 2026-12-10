@@ -8,6 +8,78 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-10 — Reprise après context-overflow : verdissement e2e + fix Annoter word-chips
+
+La session du 2026-12-09 (wizard 4→3) est morte **après** avoir commité le front
+(`26f31b0`) mais **avant** de re-lancer `make e2e` (qui avait tourné à 23:12 sur
+le code pré-commit → 7 échecs, dont 5 déjà corrigés par `26f31b0`). Cette reprise
+a re-qualifié chaque échec et verdis les 3 restants + corrigé un bug réel Annoter.
+
+### Bug Annoter : les chips word-selection suivaient un RANGE logique, pas les mots
+`tests/test_word_selection.py` échouait (`0->8` chips pour 3 lignes couvertes).
+Cause : quand l'ordre logique des lignes OCR ≠ l'ordre de lecture par box-y
+(copies manuscrites dont le LLM a numéroté les lignes autrement que dans le sens
+de lecture), la dérivation serveur `start_line..end_line =
+[lineOf[first_word] .. lineOf[last_word]]` donne un **intervalle logique
+contigu** qui sur-couvre les lignes intermédiaires et **manque** les lignes
+réellement touchées (le mot de la dernière ligne ne se trouve pas dans
+l'intervalle). Le test était calibré sur une copie 1-page propre où logique ==
+lecture ; le picker dynamique retient désormais une copie 2-pages non monotone.
+
+Fix `static/ui-annoter.js` (front uniquement, servie à chaud, pas de restart) :
+- `anWordCoveredSet(span)` — l'ensemble EXACT des lignes stockées couvertes par
+  un span word, via `ANNOT._wlineOf` (le miroir byte-identique de
+  `_page_words()` côté serveur). Renvoie `null` si le span n'est pas word-based
+  (copies texte / legacy) → les appelants retombent sur l'ancien range.
+- `annCoversLine(ann, lineI)` — helper partagé : word-based → membership dans
+  le set ; sinon range contigu.
+- Le rendu chips (`annsL`), le highlight `.an-hl` (`annLines`) et le crop photo
+  / highlight des boîtes (`.ph-box` + `anCropPhoto`) utilisent désormais
+  l'ensemble exact. `anCropPhoto` a basculé de `(lo,hi)` à `(covered:Set)`
+  (variable `boxes` locale pour éviter l'ombre du param).
+- Le serveur (routes_annotate) est **inchangé** : il garde
+  `start_line/end_line` (compat + le quote verbatim), seul le client corrige le
+  rendu. Invariant 1 de la ref `annoter-v5-word-selection` (byte-identical
+  tokenization) intact.
+
+### Tests e2e rendus auto-suffisants / déterministes
+- **3 `*_split_equivalence`** prenaient le monolithe pré-découpage P2.8 dans
+  un snapshot `/tmp/old_*.js` **perdu à chaque reboot** → rouge garanti sur
+  `make e2e`. Nouveau `tests/_pre_split.py` : `git_blob(commit, path)` tire le
+  monolithe du commit pinné pré-découpage (`0e95565^:static/app.js`,
+  `88666ff^:static/ui-i18n.js`, `4066dfb^:static/ui-evaluator.js`) — immuable,
+  reproductible, zéro /tmp. `_pre_split.py` porte un underscore → non détecté
+  comme suite live par le self-check de `run_e2e.py` (reste 53/53). Vérifié
+  SANS le /tmp : 10/10, 6/6, 9/9.
+- **`test_llm_model_selector_ui`** était flaky : le `<select>` modèle est
+  statique (visible à l'entrée de la vue) mais son peuplement attend le POST
+  `/probe` du serveur LLM **actif** (la box distante, latence parfois >1 s).
+  Le test lisait `state0` juste après « visible » → select vide. Corrigé par
+  `wait_for_function` sur `options.length>=1` à l'init + sur la valeur du modèle
+  après chaque switch de serveur (deterministic, `arg=` keyword-only).
+- **`scripts/ug_capture.py`** : (1) `annotate()` saigne désormais les badges
+  dont la box est `None` (élément hors viewport au re-shoot) au lieu de crasher
+  sur le `unpack NoneType` (ce qui faisait tomber TOUTES les captures
+  postérieures) ; (2) le shot `evaluator-work` ouvre l'étape 3 (avant : seule
+  l'étape 1 était ouverte, `#mfield-copy` en `display:none` → badges flottants)
+  **et** pré-remplit élève + 1 ligne de texte synthétique pour que le bandeau
+  CTA (`.cta-waiting`) se révèle (données synthétiques — RULE OF CONTENT).
+
+### Captures userguide régénérées
+`docs/userguide.md` §3 (3 étapes, légende 6 badges top dont « Grille », légende
+work 3 badges sans grille) + `scripts/ug_capture.py` bloques évaluateur
+métrisés. Seules les 4 images évaluateur (`ug-evaluator-{top,work}[-annot].png`)
+ont un contenu légitimement changé ; les autres ont été restaurées au commit
+(`git checkout --`) car le re-shoot global n'en modifie le contenu que par le
+bruit pixel de re-capture.
+
+PITFALL restant (hors ce lot) : le re-shoot `report-ai`/`report-ai-feedback`/
+`report-oral` de `ug_capture.py` perd ses badges quand le scroll cible (800/1300/
+700) ne tombe pas sur le bon élément — les `.att-ess`/`.att-table` renvoient
+`None` et le guard les saigne. Pré-existe le crash du 2026-12-10 07:11 ; à
+durcir en `scrollIntoView({block:'center'})` + `wait` par badge plutôt que
+`scroll=<px>`.
+
 ## 2026-12-09 — Évaluateur : 4 → 3 étapes (« Sujet et grille »)
 
 Tibo a simplifié le parcours de configuration de l'évaluateur en **3 étapes**

@@ -69,23 +69,30 @@ saisis.
 
 ## 3. L'Évaluateur (le formulaire)
 
-L'Évaluateur est un formulaire en **4 blocs**, du haut vers le bas.
+L'Évaluateur est un formulaire en **3 étapes**, du haut vers le bas. Chaque
+étape s'ouvre en accordéon ; les étapes déjà remplies se marquent d'un ✓.
 
-![Évaluateur — blocs 1 et 2](assets/ug-evaluator-top-annot.png)
+![Évaluateur — étapes 1 et 2](assets/ug-evaluator-top-annot.png)
 
 **Légende** — 1. L'indicateur des étapes déjà remplies · 2. *Sujet* (choisissez
-le sujet enregistré, ou sur un nouveau sujet) · 3. *Niveau cible*
-du devoir · 4. *Niveau spécifique et aménagements* (changer le niveau
-pour cet élève, préciser les aménagements) · 5. *Élève*.
+le sujet enregistré, ou créez-en un nouveau) · 3. *Grille d'évaluation*
+(LVA/LVB, Bac, BTS…) — elle est **suggérée automatiquement** depuis le type
+du sujet (compréhension/expression × écrit/oral) · 4. *Niveau cible*
+(hérité du sujet) · 5. *Niveau spécifique et aménagements* (changer le niveau
+pour cet élève, préciser les aménagements) · 6. *Élève*.
 
-![Évaluateur — blocs 3 et 4 + boutons](assets/ug-evaluator-work-annot.png)
+![Évaluateur — étape 3 + boutons](assets/ug-evaluator-work-annot.png)
 
 **Légende** — 1. *Travail de l'élève* : photo(s) de la copie manuscrite, du PDF 
-rendu par l'élève ou encore du texte collé · 2. *Grille d'évaluation* (LVA/LVB, Bac, BTS…) · 
-3. **✦ Analyser avec l'IA** · 4. **✍️ Évaluer d'abord**.
+rendu par l'élève ou encore du texte collé · 2. **✦ Analyser avec l'IA** · 
+3. **✍️ Évaluer d'abord**.
 
 Ce qu'il faut retenir :
 
+- **L'étape 1 « Sujet et grille »** : la grille est choisie **avec** le sujet,
+  c'est ici qu'on fixe aussi le niveau ciblé. C'est **le choix le plus
+  important** : il fixe la forme du rapport (attestation LVA/LVB, Bac, BTS…).
+  Le type du sujet suggère la bonne grille ; vous pouvez la changer.
 - **Photo(s) de la copie** : plusieurs pages possibles à ordonner dans l'ordre de lecture ; l'IA les lit
   directement, pas de saisie manuelle. Nous vous conseillons fortement de les retourner en utilisant le
   bouton ↻ dans l'interface de BabelGrade pour une lecture directe de haut en bas. L'IA de BabelGrade
@@ -93,10 +100,8 @@ Ce qu'il faut retenir :
 - **PDF du travail** : si le PDF contient du texte, il complète le texte saisi ;
   s'il est scanné, ses pages sont lues par l'IA.
 - **Le contexte du sujet** (consigne, document source, consignes d'évaluation)
-  est pré-rempli quand vous choisissez un sujet.
-- **La grille est le choix le plus important** : elle fixe la forme du rapport
-  (attestation LVA/LVB, Bac, BTS…). Le type du sujet (compréhension/expression ×
-  écrit/oral) suggère la bonne grille.
+  est pré-rempli quand vous choisissez un sujet — il figure aussi dans le
+  rapport, sous la carte « Contexte du sujet ».
 - **L'élève** : créez-le sur place s'il n'existe pas encore. Changer d'élève
   vide automatiquement son travail (photos, texte, audio).
 - Sur **mobile**, « Évaluer d'abord » passe en mode **un critère à l'écran**,

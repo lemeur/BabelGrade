@@ -53,6 +53,18 @@ with sync_playwright() as pw:
     # no page errors so far
     check("no page errors after open", not errors, "; ".join(errors[:3]))
 
+    # Both <select>s are STATIC HTML (visible immediately on entry), but the
+    # model selector is only populated once loadJobsLLM() runs its POST /probe
+    # of the ACTIVE server. That probe hits the remote LLM box, whose latency
+    # varies (sometimes >1s) — so waiting for the element to be "visible" is
+    # NOT enough. Wait until the model selector actually has >=1 option.
+    # (2026-12-10: without this the initial-state checks read an empty
+    # selector -> flaky failures on the first run of the suite.)
+    pg.wait_for_function(
+        "() => document.querySelector('#jobs-llm-model').options.length >= 1",
+        timeout=30000,
+    )
+
     # capture the initial state of both selectors
     state0 = pg.evaluate("""() => {
       const s = document.querySelector('#jobs-llm-server');
@@ -97,7 +109,18 @@ with sync_playwright() as pw:
     if other_servers:
         target_server = other_servers[0]
         pg.select_option("#jobs-llm-server", target_server)
-        pg.wait_for_timeout(300)
+        # The change handler re-runs loadJobsLLM(): it clears the model
+        # selector (msel.innerHTML='') then re-probes the NEW server, which
+        # can take >300ms on the remote box. Read the target model from the
+        # API and wait for the UI to settle on exactly that value, so the
+        # state1 read below is deterministic (no stale-options / mid-reprobe
+        # race, same family as the initial-populate fix above).
+        data1 = api.get(BASE + "/api/jobs/llm-servers").json()
+        new_model = data1["default"]["model"]
+        pg.wait_for_function(
+            "(v) => document.querySelector('#jobs-llm-model').value === v",
+            arg=new_model, timeout=30000,
+        )
         state1 = pg.evaluate("""() => ({
           server_value: document.querySelector('#jobs-llm-server').value,
           model_options: [...document.querySelector('#jobs-llm-model')
@@ -106,16 +129,21 @@ with sync_playwright() as pw:
         check("switching server updates the active id",
               state1["server_value"] == target_server,
               f"ui={state1['server_value']} expected={target_server}")
-        data1 = api.get(BASE + "/api/jobs/llm-servers").json()
         check("API reflects the new active server",
               data1["default"]["id"] == target_server,
               f"api={data1['default']['id']}")
         check("model selector re-populated after server switch",
               len(state1["model_options"]) >= 1,
               str(state1["model_options"]))
-        # switch back to the original server
+        # switch back to the original server; wait for the re-probe to
+        # settle on the original model so the `alt` block below (which picks
+        # from state0's original-server model list) is deterministic.
         pg.select_option("#jobs-llm-server", state0["server_value"])
-        pg.wait_for_timeout(300)
+        orig_model = api.get(BASE + "/api/jobs/llm-servers").json()["default"]["model"]
+        pg.wait_for_function(
+            "(v) => document.querySelector('#jobs-llm-model').value === v",
+            arg=orig_model, timeout=30000,
+        )
 
     # switch to a different model if available
     if alt:

@@ -108,7 +108,17 @@ def annotate(name, shots, boxes):
 
     r = int(14 * DSF * 0.72)
     for n in sorted(boxes):
-        label, (x, y, w, h), mode = boxes[n]
+        label, box, mode = boxes[n]
+        if not box:
+            # Element not in the DOM / out of the captured viewport on this
+            # re-shoot (e.g. an attestation card below the scroll line). Skip
+            # the badge rather than crash the whole capture (2026-12-10: the
+            # report-ai re-shoot returned a None box for .att-ess and the
+            # unpack below raised, aborting every later shot).
+            print(f"    [annotate {name}] skip badge {n}: no box rect "
+                  f"({label!r})")
+            continue
+        x, y, w, h = box
         ty = px(y + h * 0.35)
         if mode == "on":
             cx = int(px(x + w * 0.5))
@@ -510,16 +520,18 @@ def main():
         pg.evaluate("pieClose()")
         pg.wait_for_timeout(500)
 
-        # ---- 3. evaluator, subject mode (top)
+        # ---- 3. evaluator, subject+grid mode (top)
         pg.evaluate("goEvaluateSub('subject')")
         pg.wait_for_timeout(900)
         pg.evaluate("(() => { const s = document.getElementById('assignment'); "
                     "[...s.options].forEach(o => { if (o.textContent.includes('CommonWealth')) s.value = o.value; }); "
                     "s.dispatchEvent(new Event('change')); })()")
         pg.wait_for_timeout(700)
-        # docs shot: expand panels 1+2 (Sujet + Élève & niveau) so the subject
-        # row and the inherited level-target row are both visible in one frame.
-        # Keep panels 3+4 collapsed to stay within the 900px viewport.
+        # docs shot: expand panels 1+2 (Sujet & grille + Élève & niveau) so the
+        # subject row, its grid + the inherited level-target row are all visible
+        # in one frame. 2026-12-09: the rubric now lives in step 1 ("Sujet et
+        # grille"), so step 1 shows subject + grid together. Keep step 3
+        # collapsed to stay within the 900px viewport.
         pg.evaluate("""() => { const s = document.createElement('style');
           s.id='ug-all-open';
           s.textContent='#view-analyze .acc-item:nth-child(1) .acc-body,'+
@@ -529,38 +541,59 @@ def main():
         boxes = get_boxes(pg, [
             "(() => { const e = document.querySelector('#view-analyze .wz-steps'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
             "(() => { const r = document.getElementById('assignment').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()",
+            "(() => { const r = document.getElementById('rubric').getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
             "(() => { const e = document.getElementById('lvl-inherit-lab'); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
             "(() => { const e = document.getElementById('who-opts'); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
             "(() => { const r = document.getElementById('student').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()",
         ])
         labels = {1: "Assistant (étapes remplies)", 2: "Sujet",
-                  3: "Niveau cible (hérité du sujet)",
-                  4: "Niveau spécifique et aménagements", 5: "Élève"}
+                  3: "Grille d'évaluation (suggérée depuis le sujet)",
+                  4: "Niveau cible (hérité du sujet)",
+                  5: "Niveau spécifique et aménagements", 6: "Élève"}
         annotate("evaluator-top", [(path, w, h)],
-                 {k: (labels[k], boxes[k - 1], "left") for k in range(1, 6) if boxes[k - 1]})
-        shots_log.append(("evaluator-top", "Évaluateur blocs 1-2"))
+                 {k: (labels[k], boxes[k - 1], "left") for k in range(1, 7) if boxes[k - 1]})
+        shots_log.append(("evaluator-top", "Évaluateur étapes 1-2 (Sujet & grille + Élève)"))
         # restore the accordion (single open panel) for the following shots
         pg.evaluate("() => { const s = document.getElementById('ug-all-open'); if(s) s.remove(); wizOpen(1, false); }")
         pg.wait_for_timeout(300)
 
-        # ---- 4. evaluator, work + rubric + CTAs (scrolled)
+        # ---- 4. evaluator, work + CTAs (scrolled)
+        # 2026-12-09: step 3 "Travail" is now the LAST step (the old rubric
+        # step is gone — the grid moved into step 1). This shot shows step 3
+        # (student work) + the CTA band. Step 3 must be OPEN: the restore above
+        # left only step 1 open, and a collapsed step's #mfield-copy panel is
+        # display:none (null rect) so its badge would float in the void.
+        #
+        # 2026-12-10: the CTA band is .cta-waiting (hidden) until wizFilled()
+        # reports ALL 3 steps filled — step 1 (subject+grid) is set by the
+        # top shot, but steps 2 (student) and 3 (work) are empty, so #run /
+        # #run-eval stayed display:none and their badges floated in the void.
+        # Pre-fill student + a line of pasted text here (docs state, synthetic
+        # data only — RULE OF CONTENT) so the band shows up under the panel.
+        pg.evaluate("() => { const s = document.getElementById('ug-all-open'); if(s) s.remove(); wizOpen(3, false); }")
+        pg.evaluate("""() => {
+          const st=document.getElementById('student');
+          if(st.options.length>1)st.selectedIndex=1; st.dispatchEvent(new Event('change',{bubbles:true}));
+          const w=document.getElementById('written-text');
+          if(w&&!w.value){w.value='Texte de démonstration (données synthétiques, pas de copie réelle).';
+            w.dispatchEvent(new Event('input',{bubbles:true}));}
+        }""")
+        pg.wait_for_timeout(500)
         pg.evaluate("document.querySelector('#view-analyze .card.an-actions')?.scrollIntoView({block:'end'})")
         pg.wait_for_timeout(300)
         path, w, h = shoot(pg, "evaluator-work", 1280, 900)
         boxes = get_boxes(pg, [
             "(() => { const e = document.querySelector('#mfield-copy'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
-            "(() => { const r = document.getElementById('rubric').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()",
-            "(() => { const r = document.getElementById('run').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()",
-            "(() => { const r = document.getElementById('run-eval').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()",
+            "(() => { const r = document.getElementById('run').getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
+            "(() => { const r = document.getElementById('run-eval').getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
         ])
-        labels = {1: "Travail de l'élève (photo / PDF / texte)", 2: "Grille d'évaluation",
-                  3: "Lancer l'analyse IA", 4: "Évaluer d'abord"}
+        labels = {1: "Travail de l'élève (photo / PDF / texte)",
+                  2: "Lancer l'analyse IA", 3: "Évaluer d'abord"}
         annotate("evaluator-work", [(path, w, h)],
                  {1: (labels[1], boxes[0], "left"),
                   2: (labels[2], boxes[1], "left"),
-                  3: (labels[3], boxes[2], "left"),
-                  4: (labels[4], boxes[3], "right")})
-        shots_log.append(("evaluator-work", "Évaluateur blocs 3-4 + CTA"))
+                  3: (labels[3], boxes[2], "right")})
+        shots_log.append(("evaluator-work", "Évaluateur étape 3 (Travail) + CTA"))
 
         # ---- 5. AI report (660) — attestation + note /20
         pg.goto(BASE + "/#history/660", wait_until="networkidle")

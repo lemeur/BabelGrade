@@ -8,14 +8,16 @@ attRecompute, copyTextCardHtml, fmtTs, copyTextPoll, toast, reportPrintCtx,
 attPaintReport, paintAiBanner, paintAiCell, printSheet) are the unchanged
 app globals.
 
-PRE-REQUIREMENT (local harness, not part of the CI net):
-    git show HEAD:static/app.js > /tmp/old_app.js
-Run:  /tmp/bg_venv/bin/python tests/test_report_split_equivalence.py
+SELF-CONTAINED: the old monolith is extracted at runtime from the pinned
+pre-split git commit (0e95565^:static/app.js) via tests/_pre_split.py — no
+/tmp snapshot, reproducible on every reboot.
+Run:  /home/tibo/.cache/pwvenv/bin/python tests/test_report_split_equivalence.py
 (Playwright live suite — server up on :8090, tests/.credentials present.)
 """
 import sys, json
 sys.path.insert(0, "/home/tibo/babelgrade/tests")
 import _testpw as TESTPW
+import _pre_split
 from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:8090"
@@ -164,9 +166,10 @@ with sync_playwright() as pw:
     pg.wait_for_selector("#user-chip-wrap:not(.hide)", timeout=20000)
     check("boot: pas d'erreurs JS", not errs, errs[:3])
 
-    # inject the OLD renderReport (verbatim from git HEAD) as oldRenderReport.
-    # Pass the source as an evaluate ARG (no JSON-into-source acrobatics).
-    old_src = open("/tmp/old_app.js", encoding="utf-8").read()
+    # inject the OLD renderReport (verbatim from the pinned pre-split commit)
+    # as oldRenderReport. Pass the source as an evaluate ARG (no
+    # JSON-into-source acrobatics).
+    old_src = _pre_split.git_blob("0e95565^", "static/app.js")
     i = old_src.index("function renderReport(d, targetSel='#report'){")
     j = old_src.index("\n}", i) + 2   # closing '}' line of the function
     old_fn = old_src[i:j]
