@@ -410,17 +410,17 @@ button.btn.ai:disabled{opacity:.55;cursor:default}
 .match-suggest .mconf{font-weight:700;color:#7c3aed}
 .match-btns{display:flex;gap:5px;margin-top:5px;flex-wrap:wrap}
 .match-btns .btn{padding:2px 9px;font-size:12px;line-height:1.5}
-#match-modal-list{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;
-  margin-bottom:12px;background:#fff}
-#match-modal-list .mmrow{display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;
-  border-bottom:1px solid var(--line);font-size:14px}
-#match-modal-list .mmrow:last-child{border-bottom:0}
-#match-modal-list .mmrow:hover{background:var(--acc-soft)}
-#match-modal-list .mmrow input{accent-color:var(--acc);width:16px;height:16px;margin:0}
-#match-modal-list .mmrow .mmname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-#match-modal-list .mmrow .mmclass{font-size:12px;color:var(--muted)}
-#match-modal-list .mmrow.ai-sug{background:#f5f3ff}
-#match-modal-empty{padding:18px;text-align:center}
+/* 2026-12-10 (tibo): "student identified but not in the class" pool line */
+.match-unknown{display:block;font-size:12px;color:#8a5a00;margin-top:3px;max-width:38ch}
+/* 2026-12-10: pick-the-student modal — AI-result banner (suggested / unknown
+   / not identified) + the "Add this student" row + the searchable input */
+.match-ai-banner{border:1px solid var(--line);background:#f8f6fd;border-radius:10px;
+  padding:9px 12px;font-size:13px;line-height:1.45;margin-top:2px}
+.match-add-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#match-stu-input{border:1px solid var(--line);border-radius:9px;padding:8px 10px;
+  font-size:14px;background:#fff;width:100%;box-sizing:border-box}
+#match-stu-input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+#match-modal-empty{padding:2px 0;font-size:13px}
 .opts-panel{border-left:4px solid #94a3b8}
 /* collapsible "other input formats" (UX audit 2026-10-03 pt.1): photo/PDF/audio
    drop zones stay out of the way until the teacher actually needs them */

@@ -190,7 +190,45 @@ record("7. LLM error: no raise, audit method=error, student untouched",
        and g7["student_id"] is None and g7["student_match"]["method"] == "error",
        str(g7["student_match"]))
 
-# ---------------------------------------------------------------- 8. chain
+# ---------------------------------------------------------------- 8. unknown
+# 2026-12-10 (tibo): the AI reads a CLEAR name on the work that is NOT in the
+# class roster -> status "unknown", raw name persisted, student untouched.
+sub8 = db.create_submission(kind="written", source_type="pending",
+                            payload_path="", title="copy 8",
+                            student_id=None, assignment_id=asg,
+                            classroom="26/27-LS")
+db.set_submission_ocr(sub8, ocr_for(["Lucie Dupont", "The story begins..."]))
+matching.llm_client.chat = lambda *a, **k: {"content": json.dumps({
+    "student": "Lucie Dupont", "confidence": 0.9,
+    "evidence": "le nom Lucie Dupont figure en 1re ligne de la copie",
+    "alternatives": []}), "truncated": False}
+res8 = asyncio.run(matching.run_student_match(sub8))
+g8 = db.get_submission(sub8)
+record("8. unknown: status unknown + raw name persisted, NOT linked",
+       g8["student_id"] is None
+       and g8["student_match"]["status"] == "unknown"
+       and g8["student_match"]["candidate_name"] == "Lucie Dupont"
+       and g8["student_match"]["suggested_student_id"] is None
+       and g8["student_match"]["method"] == "llm", str(g8["student_match"]))
+# low-confidence off-roster name -> stays "unmatched" (no raw name surfaced)
+sub8b = db.create_submission(kind="written", source_type="pending",
+                            payload_path="", title="copy 8b",
+                            student_id=None, assignment_id=asg,
+                            classroom="26/27-LS")
+db.set_submission_ocr(sub8b, ocr_for(["Lucie ?", "The story begins..."]))
+matching.llm_client.chat = lambda *a, **k: {"content": json.dumps({
+    "student": "Lucie Dupont", "confidence": 0.3,
+    "evidence": "prénom partiellement lisible", "alternatives": []}),
+    "truncated": False}
+res8b = asyncio.run(matching.run_student_match(sub8b))
+g8b = db.get_submission(sub8b)
+record("8b. unknown low confidence: status unmatched, no name surfaced",
+       g8b["student_id"] is None
+       and g8b["student_match"]["status"] == "unmatched"
+       and not g8b["student_match"].get("candidate_name"),
+       str(g8b["student_match"]))
+
+# ---------------------------------------------------------------- 9. chain
 fresh = db.create_submission(kind="written", source_type="pending",
                              payload_path="", title="copy 8",
                              student_id=None, assignment_id=asg,

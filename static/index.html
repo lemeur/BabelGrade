@@ -585,10 +585,16 @@
   </div>
 
   <!-- 2026-12-06 lot E: pick-the-student modal for an awaiting-matching work.
-       The class list (radio rows) is filled by openMatchModal(sub) from the
-       STUDENTS cache filtered to the work's classroom; the AI suggestion (if
-       any) is pre-highlighted. Confirming calls PUT /api/submissions/{id}/match
-       (matched_by:"teacher") then reloads the list. -->
+       2026-12-10 (tibo): the class list became a SEARCHABLE input (datalist
+       autocomplete from the class roster) instead of a radio list, and the
+       AI result drives the banner:
+       * status "suggested" -> banner "AI suggests {n} ({c})" + input pre-filled;
+       * status "unknown"   -> banner "{n} identified but not in the class" +
+         name pre-filled + an "Add this student" button (creates the student
+         in the class, then binds the work to them);
+       * status "unmatched" -> banner "student not identified" + empty input.
+       Confirming calls PUT /api/submissions/{id}/match (matched_by:"teacher")
+       then reloads the list. -->
   <div id="match-overlay" class="modal-overlay hide">
     <div class="modal-box" role="dialog" aria-modal="true" style="max-width:460px">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
@@ -596,9 +602,16 @@
         <button class="btn sm ghost" id="match-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
       </div>
       <p class="muted" data-i18n="hist.matchModalHelp" style="margin:6px 0 10px">Confirm who did this work.</p>
-      <label style="display:block;font-size:13px;margin-bottom:6px" data-i18n="hist.matchStudents">Class list</label>
-      <div id="match-modal-list"></div>
-      <div style="display:flex;justify-content:flex-end;gap:8px">
+      <div id="match-ai-banner" class="match-ai-banner hide"></div>
+      <div id="match-add-row" class="match-add-row hide" style="margin-top:8px">
+        <button class="btn sm" id="match-add-stu" data-i18n="hist.matchAddIdentified">Add this student to the class</button>
+        <span class="muted" style="font-size:12px" data-i18n="hist.matchAddNote">Creates the student in the class and links this work to them.</span>
+      </div>
+      <label style="display:block;font-size:13px;margin:10px 0 6px" for="match-stu-input" data-i18n="hist.matchStudents">Class list</label>
+      <input type="text" id="match-stu-input" list="match-stu-list" data-i18n-ph="ph.matchStudent" placeholder="Type the student's name" style="width:100%">
+      <datalist id="match-stu-list"></datalist>
+      <p id="match-modal-empty" class="muted hide" style="margin:8px 0 0;font-size:13px" data-i18n="hist.matchEmpty"></p>
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
         <button class="btn" id="match-confirm" disabled data-i18n="hist.matchConfirm">Confirm</button>
       </div>
     </div>

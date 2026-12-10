@@ -65,30 +65,37 @@ async function loadHistory(){
     else if(r.analysis_id&&r.ai_mode)out+=`<span class="hist-badge-ai" title="${esc(t('hist.ai'))}">🤖</span>`;
     return out;
   };
-  /* 2026-12-06 lot E: awaiting-matching badge + AI suggestion + the
-     ✓ Confirm / ↪ Change controls. Shown ONLY on a work without a student yet
-     (r.unmatched) AND carrying a matching audit. Confirming a suggestion calls
-     the same PUT /match as "Change" (the whole row is one action); "Change"
-     opens the pick-the-student modal. Rendered in the Level cell (desktop) and
-     the card top (mobile) so the teacher sees it in both layouts. */
+  /* 2026-12-06 lot E: awaiting-matching badge + AI result + controls. Shown
+     ONLY on a work without a student yet (r.unmatched). Three states:
+     "suggested" (AI picked a roster student) -> proposal line + ✓ Confirm /
+     ↪ Change; "unknown" (2026-12-10: AI read a name NOT in the class) ->
+     "{n} identified, not in the class" + ↪ Resolve (opens the modal with the
+     name pre-filled + an "Add this student" button); "unmatched" -> "student
+     not identified" + ↪ Change. Both Change/Resolve open the SAME
+     pick-the-student modal (searchable datalist input — tibo 2026-12-10).
+     Rendered in the Level cell (desktop) and the card top (mobile). */
   const matchBlock=r=>{
     if(!r.unmatched||r.student_id||r.student_id===0)return'';
-    const m=r.student_match;
-    let sug='';
-    if(m&&m.status==='suggested'){
-      const id=m.suggested_student_id;
-      const st=(typeof STUDENTS!=='undefined')?STUDENTS.find(x=>String(x.id)===String(id)):null;
+    const m=r.student_match||{};
+    let line='';
+    if(m.status==='suggested'){
+      const st=(typeof STUDENTS!=='undefined')?STUDENTS.find(x=>String(x.id)===String(m.suggested_student_id)):null;
       const nm=st?st.name:(m.candidate_name||'');
       if(nm){
         const conf=Math.round((m.confidence||0)*100);
         const ev=m.evidence||'';
-        sug=`<span class="match-suggest">🤖 ${esc(t('hist.matchSuggest').replace('{n}',esc(nm)).replace('{c}',conf+'%').replace('{ev}',esc(ev)))}</span>`;
+        line=`<span class="match-suggest">🤖 ${esc(t('hist.matchSuggest').replace('{n}',esc(nm)).replace('{c}',conf+'%').replace('{ev}',esc(ev)))}</span>`;
       }
+    } else if(m.status==='unknown'&&m.candidate_name){
+      line=`<span class="match-unknown">🔎 ${esc(t('hist.matchUnknown').replace('{n}',esc(m.candidate_name)))}</span>`;
+    } else {
+      line=`<span class="match-unknown muted">${esc(t('hist.matchUnidentified'))}</span>`;
     }
+    const canConfirm=m.status==='suggested'&&m.suggested_student_id;
     return `<span class="match-await" title="${esc(t('hist.matchNoneHelp'))}">👤? ${esc(t('hist.matchAwait'))}</span>`
-      +sug
+      +line
       +`<div class="match-btns">`
-      +(m&&m.status==='suggested'
+      +(canConfirm
         ?`<button class="btn sm" data-match-confirm="${r.id}" title="${esc(t('hist.matchConfirm'))}">✓ ${esc(t('hist.matchConfirm'))}</button>`
         :`<button class="btn sm ghost" data-match-change="${r.id}" title="${esc(t('hist.matchChange'))}">↪ ${esc(t('hist.matchChange'))}</button>`)
       +`</div>`;
@@ -198,25 +205,68 @@ function _closeHistDetail(){
     history.replaceState(null,'','#history');
   }
 }
-/* ---------------- 2026-12-06 lot E: awaiting-matching controls -----------
-   ✓ Confirm / ↪ Change on a work without a student. Both resolve to the same
-   backend call (PUT /api/submissions/{id}/match, matched_by:"teacher"); the
-   difference is HOW the student is chosen — Confirm applies the AI suggestion
-   straight, Change opens the pick-the-student modal (the AI suggestion is
-   pre-highlighted when present). The submission is re-fetched on demand so the
-   audit shown is authoritative + owner-scoped (never a stale list copy). */
-let _match={sub:null,cls:'',sug:null,sel:null};
+/* ---------------- 2026-12-06 lot E / 2026-12-10: awaiting-matching controls
+   ✓ Confirm applies the AI suggestion directly (no modal); ↪ Change opens the
+   pick-the-student modal — now a SEARCHABLE input (datalist autocomplete over
+   the class roster, tibo 2026-12-10: "saisie avec auto-complétion"). The AI
+   result drives the banner: "suggested" -> "AI suggests {n} ({c}) — {ev}" +
+   input pre-filled (the teacher can still pick another student); "unknown"
+   -> "{n} identified but not in the class" + input pre-filled + an "Add this
+   student" button (creates the student in the class, then binds in one
+   teacher action); "unmatched" -> "student not identified" + empty input.
+   Confirming binds via PUT /match (matched_by:"teacher"). The submission is
+   re-fetched on demand so the audit shown is authoritative + owner-scoped. */
+let _match={sub:null,cls:'',m:null,sel:null};
 function _matchClose(){
-  _match={sub:null,cls:'',sug:null,sel:null};
+  _match={sub:null,cls:'',m:null,sel:null};
   const o=$('#match-overlay');if(o)o.classList.add('hide');
-  const l=$('#match-modal-list');if(l)l.innerHTML='';
+  const i=$('#match-stu-input');if(i)i.value='';
+  const dl=$('#match-stu-list');if(dl)dl.innerHTML='';
+  const b=$('#match-ai-banner');if(b){b.classList.add('hide');b.innerHTML='';}
+  const ar=$('#match-add-row');if(ar)ar.classList.add('hide');
   const c=$('#match-confirm');if(c)c.disabled=true;
+  const e=$('#match-modal-empty');if(e){e.classList.add('hide');e.textContent='';}
+}
+/* Name match helper: exact (case/whitespace-insensitive), then
+   accent-insensitive (mirrors the backend matcher's _norm). */
+function _matchByName(list,name){
+  const q=(name||'').trim();
+  if(!q)return null;
+  const norm=s=>{try{return s.normalize('NFKD').replace(/\p{M}/gu,'');}catch(_){return s;}};
+  const lq=q.toLowerCase(),lqn=norm(q).toLowerCase();
+  for(const s of list){
+    const sn=s.name||'';
+    if(sn.toLowerCase()===lq||norm(sn).toLowerCase()===lqn)return s;
+  }
+  return null;
+}
+function _matchPaintBanner(){
+  const b=$('#match-ai-banner');if(!b)return;
+  const m=_match.m||{};
+  if(m.status==='suggested'){
+    const st=(typeof STUDENTS!=='undefined')?STUDENTS.find(x=>String(x.id)===String(m.suggested_student_id)):null;
+    const nm=st?st.name:(m.candidate_name||'');
+    if(nm){
+      const conf=Math.round((m.confidence||0)*100);
+      b.innerHTML=`🤖 ${esc(t('hist.matchSuggest').replace('{n}',esc(nm)).replace('{c}',conf+'%').replace('{ev}',esc(m.evidence||'')))}<br>`
+        +`<span class="muted" style="font-size:12px">${esc(t('hist.matchChangeNote'))}</span>`;
+      b.classList.remove('hide');
+      return;
+    }
+  }
+  if(m.status==='unknown'&&m.candidate_name){
+    b.innerHTML=`🔎 ${esc(t('hist.matchUnknown').replace('{n}',esc(m.candidate_name)))}`;
+    b.classList.remove('hide');
+    const ar=$('#match-add-row');if(ar)ar.classList.remove('hide');
+    return;
+  }
+  b.innerHTML=`⚪ ${esc(t('hist.matchUnidentified'))}`;
+  b.classList.remove('hide');
 }
 async function _matchLoad(subId){
   const s=await api('/api/submissions/'+subId);
   const m=s.student_match||{};
-  _match={sub:subId,cls:s.classroom||'',
-    sug:(m.suggested_student_id||null),sel:null};
+  _match={sub:subId,cls:s.classroom||'',m:m,sel:null};
   /* 2026-12-06 lot E: refresh the roster — the boot-time STUDENTS cache can
      predate students the teacher just added (e.g. a fresh class import), and
      the class filter must run against the CURRENT roster, not a stale one. */
@@ -224,27 +274,46 @@ async function _matchLoad(subId){
   const list=(typeof STUDENTS!=='undefined')?STUDENTS:[];
   const inCls=list.filter(x=>x.classroom===_match.cls);
   const all=inCls.length?inCls:list;   /* fall back to the full roster */
-  const L=$('#match-modal-list');
-  if(!all.length){L.innerHTML=`<div id="match-modal-empty" class="muted">${esc(t('hist.matchEmpty'))}</div>`;return;}
-  L.innerHTML=all.map(x=>{
-    const sug=_match.sug!=null&&String(x.id)===String(_match.sug);
-    return `<label class="mmrow${sug?' ai-sug':''}">`
-      +`<input type="radio" name="match-stu" value="${x.id}"${sug?' checked':''}>`
-      +`<span class="mmname">${esc(x.name)}</span>`
-      +`${sug?`<span class="mmclass" title="${esc(t('hist.matchSuggest'))}">🤖</span>`
-             :`<span class="mmclass">${esc(x.classroom||'')}</span>`}`
-      +`</label>`;}).join('');
-  L.querySelectorAll('input[name="match-stu"]').forEach(r=>{
-    r.onchange=()=>{_match.sel=r.value;const c=$('#match-confirm');c.disabled=!r.value;};});
-  const first=L.querySelector('input[name="match-stu"]');
-  if(first&&first.checked)_match.sel=first.value;
+  $('#match-stu-list').innerHTML=all.map(x=>`<option value="${esc(x.name)}">`).join('');
+  const em=$('#match-modal-empty');
+  _match._emptyRoster=!all.length;
+  em.textContent=t('hist.matchEmpty');
+  em.classList.toggle('hide',!!all.length);
+  const input=$('#match-stu-input');
+  input.value='';
+  /* pre-fill from the AI result: the raw "unknown" name OR the suggested
+     roster student (the teacher may still pick someone else). */
+  if(m.status==='unknown'&&m.candidate_name)input.value=m.candidate_name;
+  else if(m.suggested_student_id){
+    const st=all.find(x=>String(x.id)===String(m.suggested_student_id))
+      ||list.find(x=>String(x.id)===String(m.suggested_student_id));
+    if(st)input.value=st.name;
+  }
+  _matchPaintBanner();
+  _matchSyncSel(all);
+  if(input.value)input.focus();
+}
+/* The input value is the SELECTION: Confirm is enabled only when it resolves
+   to a known student of the class. Free text (or the "unknown" name) leaves
+   it disabled — the "unknown" name routes to "Add this student". */
+function _matchSyncSel(all){
+  all=all||((typeof STUDENTS!=='undefined')?STUDENTS.filter(x=>x.classroom===_match.cls):[]);
+  const v=(($('#match-stu-input')||{}).value||'').trim();
+  const st=_matchByName(all,v);
+  _match.sel=st?st.id:null;
+  $('#match-confirm').disabled=!st;
+  const em=$('#match-modal-empty');
+  if(v&&!st&&!( _match.m&&_match.m.status==='unknown')){
+    em.textContent=t('hist.matchNotInClass');
+    em.classList.remove('hide');
+  } else em.classList.toggle('hide',!!_match._emptyRoster);
 }
 async function matchApply(studentId){
-  const subId=_match.sub;_matchClose();
+  const subId=_match.sub,cls=_match.cls;_matchClose();
   try{
     await api('/api/submissions/'+subId+'/match',{method:'PUT',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({student_id:Number(studentId),classroom:_match.cls||undefined})});
+      body:JSON.stringify({student_id:Number(studentId),classroom:cls||undefined})});
     toast('✓ '+t('hist.matchBindOk'));
   }catch{
     toast(t('hist.matchBindErr'),6000);
@@ -253,31 +322,51 @@ async function matchApply(studentId){
   if(HIST_SEL&&String(HIST_SEL._sub)===String(subId))_closeHistDetail();
   loadHistory();
 }
+/* 2026-12-10: "Add this student to the class" — creates the student from the
+   pre-filled name (the AI's off-roster reading) in the filed class, then
+   binds the work to the NEW student in one teacher action. */
+async function matchAddIdentified(){
+  const name=(($('#match-stu-input')||{}).value||'').trim();
+  if(!name||!_match.sub)return;
+  const subId=_match.sub,cls=_match.cls;
+  try{
+    const st=await api('/api/students',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:name,classroom:cls})});
+    await loadStudents();   /* keep the roster cache fresh for the bind */
+    _match={sub:subId,cls:cls,m:null,sel:st.id};
+    await matchApply(st.id);
+  }catch(err){
+    toast(esc(err.message||t('hist.matchBindErr')),6000);
+  }
+}
 /* ✓ Confirm: apply the AI suggestion directly (no modal). */
 async function matchConfirm(subId){
   try{
     const s=await api('/api/submissions/'+subId);
     const m=s.student_match||{};
     if(m.suggested_student_id){_match.sub=subId;_match.cls=s.classroom||'';
+      _match.m=m;_match.sel=m.suggested_student_id;
       await matchApply(m.suggested_student_id);return;}
     matchChange(subId);   /* no suggestion to confirm → open the picker */
   }catch(err){toast(esc(err.message),6000);}
 }
-/* ↪ Change (or confirm-without-suggestion): open the pick-the-student modal. */
+/* ↪ Change (or resolve of an unknown/unmatched work): open the picker modal. */
 async function matchChange(subId){
   try{
     await _matchLoad(subId);
     $('#match-overlay').classList.remove('hide');
-    const first=$('#match-modal-list input[name="match-stu"]');
-    if(first)first.focus();
   }catch(err){toast(esc(err.message),6000);}
 }
 $('#match-confirm').onclick=()=>{_match.sel&&matchApply(_match.sel);};
+$('#match-add-stu').onclick=matchAddIdentified;
 $('#match-cancel').onclick=_matchClose;
 $('#match-overlay').addEventListener('click',e=>{
   if(e.target===e.currentTarget)_matchClose();});
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!$('#match-overlay').classList.contains('hide'))_matchClose();});
+/* searchable student input: re-validate on every keystroke (autocomplete) */
+$('#match-stu-input').addEventListener('input',()=>_matchSyncSel());
 $('#hist-body').addEventListener('click',async e=>{
   // the attestation save button is handled by the document-level delegation
   // (attSaveDelegated) — don't let its click bubble into the row logic

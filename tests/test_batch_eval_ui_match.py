@@ -4,27 +4,40 @@
 Covers the awaiting-matching UI on the Evaluations list (plan §6.3,
 2026-12-06, branch batch-eval; backend lots A–C + lot D already live).
 
-Fixtures are created through the real API (subject + 2 students + 2 batch
+2026-12-10 (tibo): the pick-the-student modal became a SEARCHABLE input
+(datalist autocomplete over the class roster) and the pool now distinguishes
+THREE AI states:
+  * status "suggested" (roster student proposed) -> proposal line + ✓ Confirm;
+    the modal pre-fills the suggested name but the teacher can type another;
+  * status "unknown" (AI read a name NOT in the class) -> "{n} identified
+    but not in the class" + ↪ Change -> modal pre-filled with that name +
+    an "Add this student to the class" button (creates the student, then
+    binds the work to them in one action);
+  * status "unmatched" -> "student not identified" + ↪ Change -> empty input.
+
+Fixtures are created through the real API (subject + 2 students + 3 batch
 works), and the `student_match` audit is SEEDED DIRECTLY in the live SQLite
-DB for each fixture work: the "suggested" audit shape is only ever written by
-the chained `match` job (heuristic -> auto-link, or LLM -> suggested) and the
-live server points at the real LLM, so a deterministic UI test seeds the two
-audit states it wants to render:
-  * sub-A : status `suggested` (AI proposes student #1) -> ✓ Confirm branch
-  * sub-B : status `unmatched` (no usable name)         -> ↪ Change branch
-The submission rows are created + deleted by the test; the seeded audit rides
-on the same row, so teardown removes both. No residue in the live DB.
+DB for each fixture work: the "suggested"/"unknown" audit shapes are only ever
+written by the chained `match` job (heuristic -> auto-link, or LLM ->
+suggested/unknown) and the live server points at the real LLM, so a
+deterministic UI test seeds the audit states it wants to render. The
+submission rows are created + deleted by the test; the seeded audit rides on
+the same row, so teardown removes both. No residue in the live DB.
 
 Covers:
-  1. awaiting-matching badge (👤?) on the desktop row + the mobile card
+  1. awaiting-matching badges on the desktop rows (suggested / unknown /
+     unmatched lines + the right button for each state)
   2. the "No student" filter (checkbox, AND-combined) + its active-filter chip
      + the 🔍 active-count badge + Reset
-  3. suggested state -> proposal line + ✓ Confirm (not Change)
-  4. ✓ Confirm applies the AI suggestion via PUT /match (teacher audit) ->
-     badge gone, student linked
-  5. ↪ Change opens the pick-the-student modal (class roster, suggestion
-     pre-highlighted) -> picking another student + Confirm re-binds to it
-  6. teardown: cancel in-flight jobs, delete submissions + students
+  3. suggested state -> ✓ Confirm applies the AI suggestion via PUT /match
+     (teacher audit) -> badge gone, student linked
+  4. ↪ Change opens the pick-the-student modal: datalist input (class roster
+     autocomplete), confirm disabled for free text, enabled on a known name ->
+     re-binds to the typed student
+  5. unknown state -> banner "{n} identified…" + pre-filled input +
+     "Add this student" button -> creates the student in the class + binds
+  6. unmatched state -> banner "student not identified" + empty input
+  7. teardown: cancel in-flight jobs, delete submissions + students
 
 Run:  /home/tibo/.cache/pwvenv/bin/python tests/test_batch_eval_ui_match.py
 """
@@ -39,6 +52,7 @@ DB = os.path.abspath("data/babelgrade.db")
 PASS, FAIL = [], []
 CLS = "26/27-LOTE"          # synthetic classroom, never a real one
 S1, S2 = "Un Alpha Lote", "Deux Beta Lote"
+SUNK = "Trois Inconnu Lote"  # the name the AI read, NOT in the class roster
 
 
 def check(name, cond, extra=""):
@@ -106,9 +120,11 @@ with sync_playwright() as pw:
 
     subA = file_batch("Copie lot E A — travail sans élève (test suggéré).")
     subB = file_batch("Copie lot E B — travail sans élève (test changer).")
-    check("2 batch submissions created", bool(subA) and bool(subB), (subA, subB))
+    subC = file_batch("Copie lot E C — travail sans élève (nom inconnu).")
+    check("3 batch submissions created",
+          bool(subA) and bool(subB) and bool(subC), (subA, subB, subC))
 
-    # seed the two audit states we want the UI to render
+    # seed the three audit states we want the UI to render
     seed_audit(subA, {"status": "suggested", "method": "llm", "confidence": 0.9,
                       "suggested_student_id": stu1["id"],
                       "alternatives": [S2], "evidence": "nom lu sur la copie",
@@ -118,8 +134,13 @@ with sync_playwright() as pw:
                       "suggested_student_id": None, "alternatives": [],
                       "evidence": "aucun nom exploitable détecté sur le travail",
                       "matched_by": "ai", "matched_at": "2026-12-06T00:00:00+00:00"})
+    seed_audit(subC, {"status": "unknown", "method": "llm", "confidence": 0.8,
+                      "suggested_student_id": None,
+                      "alternatives": [S1], "evidence": "nom lu sur la copie",
+                      "candidate_name": SUNK, "matched_by": "ai",
+                      "matched_at": "2026-12-06T00:00:00+00:00"})
 
-    # ---- 1. badges on row + card ------------------------------------------
+    # ---- 1. badges on rows -------------------------------------------------
     pg.evaluate("navGo('history',null)"); pg.wait_for_timeout(900)
     check("row A: awaiting-matching badge present",
           j("""async (sub) => {
@@ -136,10 +157,20 @@ with sync_playwright() as pw:
           j("""async (sub) => {
             const tr=document.querySelector(`#hist tr[data-sub="${sub}"]`);
             return !!(tr && tr.querySelector('[data-match-confirm]')); }""", subA))
-    check("row B: ↪ Change button (no suggestion)",
+    check("row B: 'student not identified' line + ↪ Change button",
           j("""async (sub) => {
             const tr=document.querySelector(`#hist tr[data-sub="${sub}"]`);
-            return !!(tr && tr.querySelector('[data-match-change]')); }""", subB))
+            const u=tr && tr.querySelector('.match-unknown');
+            return !!(u && /non identifié/i.test(u.textContent)
+                      && tr.querySelector('[data-match-change]')); }""", subB))
+    check("row C: '{n} identified but not in the class' line + ↪ Change",
+          j("""async (p) => {
+            const tr=document.querySelector(`#hist tr[data-sub="${p.sub}"]`);
+            const u=tr && tr.querySelector('.match-unknown');
+            return !!(u && u.textContent.includes(p.name)
+                      && /absent/i.test(u.textContent)
+                      && tr.querySelector('[data-match-change]')); }""",
+            {"sub": subC, "name": SUNK}))
 
     # ---- 2. filter + chip -------------------------------------------------
     j("document.querySelector('#hist-unmatched').click()"); pg.wait_for_timeout(700)
@@ -154,16 +185,12 @@ with sync_playwright() as pw:
     check("filter: 🔍 active-count = 1",
           j("""() => document.querySelector('#hist-ftl-n').textContent === '1'
             && !document.querySelector('#hist-ftl-n').classList.contains('hide')"""))
-    # a matched row (the two fixture works still have students? no — both are
-    # unmatched, so use a real matched submission to prove the filter excludes
-    # it). Simpler: after we bind subA below the filter would drop it; assert
-    # the toggle now also hides nothing matched by re-checking count stays 2.
     j("document.querySelector('#hist-clear').click()"); pg.wait_for_timeout(600)
     check("filter: Reset clears the toggle + count",
           j("""() => !document.querySelector('#hist-unmatched').checked
             && document.querySelector('#hist-ftl-n').classList.contains('hide')"""))
 
-    # ---- 4. ✓ Confirm applies the suggestion ------------------------------
+    # ---- 3. ✓ Confirm applies the suggestion ------------------------------
     j("document.querySelector('#hist-unmatched').click()"); pg.wait_for_timeout(500)
     j("""async (sub) => {
       document.querySelector(`#hist tr[data-sub="${sub}"] [data-match-confirm]`).click();
@@ -180,7 +207,7 @@ with sync_playwright() as pw:
             const tr=document.querySelector(`#hist tr[data-sub="${sub}"]`);
             return !!(tr && tr.querySelector('.match-await')); }""", subA))
 
-    # ---- 5. ↪ Change -> modal + re-bind -----------------------------------
+    # ---- 4. ↪ Change -> searchable modal (datalist) -----------------------
     j("document.querySelector('#hist-unmatched').click()"); pg.wait_for_timeout(500)
     j("""async (sub) => {
       document.querySelector(`#hist tr[data-sub="${sub}"] [data-match-change]`).click();
@@ -188,25 +215,84 @@ with sync_playwright() as pw:
     pg.wait_for_timeout(600)
     check("modal: opens on ↪ Change",
           not j("document.querySelector('#match-overlay').classList.contains('hide')"))
-    names = j("""() => [...document.querySelectorAll('#match-modal-list .mmrow .mmname')]
-      .map(s=>s.textContent)""")
-    check("modal: lists the class roster (both students)",
-          S1 in names and S2 in names, names)
-    j("""(sid) => {
-      const rs=[...document.querySelectorAll('#match-modal-list input[name="match-stu"]')];
-      const target=rs.find(r => String(r.value) === String(sid));
-      if(target){target.click();return true;}return false; }""", str(stu2["id"]))
+    check("modal: 'student not identified' banner",
+          j("""() => {
+            const b=document.querySelector('#match-ai-banner');
+            return !!(b && !b.classList.contains('hide')
+                      && /non identifié/i.test(b.textContent)); }"""))
+    check("modal: searchable input + datalist, empty for an unmatched work",
+          j("""() => {
+            const i=document.querySelector('#match-stu-input'),
+                  d=document.querySelector('#match-stu-list');
+            return !!(i && d && i.value === ''); }"""))
+    opts = j("""() => [...document.querySelectorAll('#match-stu-list option')]
+      .map(o => o.value)""")
+    check("modal: datalist lists the class roster (both students)",
+          S1 in opts and S2 in opts, opts)
+    check("modal: no add-student row for an unmatched work",
+          j("document.querySelector('#match-add-row').classList.contains('hide')"))
+    # free text that matches no student -> confirm stays disabled
+    pg.fill("#match-stu-input", "Quelqu'un d'autre")
+    check("modal: free text keeps Confirm disabled",
+          j("document.querySelector('#match-confirm').disabled"))
+    check("modal: 'not in the class list' hint",
+          j("""() => {
+            const e=document.querySelector('#match-modal-empty');
+            return !!(e && !e.classList.contains('hide')
+                      && /liste de la classe/i.test(e.textContent)); }"""))
+    # typing a known name -> Confirm enables (the autocomplete selection)
+    pg.fill("#match-stu-input", S2)
     pg.wait_for_timeout(200)
     j("""() => { const b=document.querySelector('#match-confirm');
       if(!b.disabled) b.click(); return !b.disabled; }""")
     pg.wait_for_timeout(900)
     linkedB = j("async (sub) => (await fetch('/api/submissions/'+sub)).json().then(r=>r.student_id)", subB)
-    check("modal: confirm re-binds to the picked student", linkedB == stu2["id"], linkedB)
+    check("modal: confirm re-binds to the typed student", linkedB == stu2["id"], linkedB)
     check("row B: modal closed + badge gone",
           j("document.querySelector('#match-overlay').classList.contains('hide')")
           and not j("""async (sub) => {
             const tr=document.querySelector(`#hist tr[data-sub="${sub}"]`);
             return !!(tr && tr.querySelector('.match-await')); }""", subB))
+
+    # ---- 5. unknown state: pre-fill + Add this student --------------------
+    j("document.querySelector('#hist-unmatched').click()"); pg.wait_for_timeout(500)
+    j("""async (sub) => {
+      document.querySelector(`#hist tr[data-sub="${sub}"] [data-match-change]`).click();
+      return true; }""", subC)
+    pg.wait_for_timeout(600)
+    check("unknown: banner '{n} identified but not in the class'",
+          j("""async (p) => {
+            const b=document.querySelector('#match-ai-banner');
+            return !!(b && !b.classList.contains('hide')
+                      && b.textContent.includes(p.name)
+                      && /absent/i.test(b.textContent)); }""", {"name": SUNK}))
+    check("unknown: input pre-filled with the AI-read name",
+          j("document.querySelector('#match-stu-input').value") == SUNK)
+    check("unknown: 'Add this student' row visible",
+          not j("document.querySelector('#match-add-row').classList.contains('hide')"))
+    check("unknown: Confirm disabled while the name is not in the class",
+          j("document.querySelector('#match-confirm').disabled"))
+    j("document.querySelector('#match-add-stu').click()")
+    pg.wait_for_timeout(1200)
+    linkedC = j("async (sub) => (await fetch('/api/submissions/'+sub)).json().then(r=>r.student_id)", subC)
+    check("unknown: add-student created the student in the class",
+          j("""async (p) => (await fetch('/api/students')).json()
+            .then(l => l.some(s => s.name === p.n && s.classroom === p.cls))""",
+            {"n": SUNK, "cls": CLS})
+          and linkedC and linkedC > 0, linkedC)
+    check("unknown: work bound to the NEW student",
+          j("""async (p) => (await fetch('/api/submissions/'+p.sub)).json()
+            .then(r => r.student_id === p.sid && r.student_name === p.name)""",
+            {"sub": subC, "sid": linkedC, "name": SUNK}))
+    auditC = j("async (sub) => (await fetch('/api/submissions/'+sub)).json().then(r=>r.student_match)", subC)
+    check("unknown: audit teacher + matched after add-student",
+          bool(auditC) and auditC.get("matched_by") == "teacher"
+          and auditC.get("status") == "matched", auditC)
+    check("row C: modal closed + badge gone",
+          j("document.querySelector('#match-overlay').classList.contains('hide')")
+          and not j("""async (sub) => {
+            const tr=document.querySelector(`#hist tr[data-sub="${sub}"]`);
+            return !!(tr && tr.querySelector('.match-await')); }""", subC))
 
     # ---- teardown ----------------------------------------------------------
     j("""(p) => (async () => {
@@ -214,11 +300,15 @@ with sync_playwright() as pw:
       for (const x of jobs.filter(x=>p.subs.includes(x.submission_id)
         && (x.status==='queued'||x.status==='running')))
         await fetch('/api/jobs/'+x.id+'/cancel',{method:'POST'});
-      return true; })()""", {"subs": [subA, subB]})
+      return true; })()""", {"subs": [subA, subB, subC]})
     j("async (sub) => fetch('/api/submissions/'+sub,{method:'DELETE'})", subA)
     j("async (sub) => fetch('/api/submissions/'+sub,{method:'DELETE'})", subB)
+    j("async (sub) => fetch('/api/submissions/'+sub,{method:'DELETE'})", subC)
     j("async (id) => fetch('/api/students/'+id,{method:'DELETE'})", stu1["id"])
     j("async (id) => fetch('/api/students/'+id,{method:'DELETE'})", stu2["id"])
+    j("""async (n) => (await fetch('/api/students')).json()
+      .then(l => { const s=l.find(x=>x.name===n);
+        return s ? fetch('/api/students/'+s.id,{method:'DELETE'}).then(r=>r.status) : 0; })""", SUNK)
     check("teardown: no residue",
           j("""(cls) => (async () => (await fetch('/api/analyses?unmatched=1')).json()
             .then(a => !a.some(x => x.classroom === cls)))()""", CLS))
@@ -230,4 +320,4 @@ print(f"=== {len(PASS)} PASS / {len(FAIL)} FAIL ===")
 if FAIL:
     print("FAILED:", FAIL)
     sys.exit(1)
-print("ALL PASS — test_batch_eval_ui_match (batch-eval lot E)")
+print("ALL PASS — test_batch_eval_ui_match (batch-eval lot E, 3 états)")

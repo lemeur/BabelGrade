@@ -8,6 +8,79 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-10 — Appairage lot : les 3 états IA dans l'interface (branch `batch-eval`)
+
+Demande tibo (2026-12-10) : l'interface d'appairage copie/élève du lot devait
+distinguer **trois** résultats de l'IA, pas juste « proposé » / « non trouvé » :
+
+1. **IA a identifié un élève présent dans la classe** → « L'IA propose {n}
+   ({conf}%) » avec ✓ Confirmer **et** la possibilité de choisir un autre élève
+   (la modale pré-remplit le nom, l'enseignant peut taper un autre nom) ;
+2. **IA a lu un nom ABSENT de la classe** → « {n} identifié(e), mais absent(e)
+   de la classe » + un bouton **« Ajouter cet élève à la classe »** (nom
+   pré-rempli) ; la liste des élèves reste disponible pour choisir un autre ;
+3. **IA n'a pas identifié d'élève** → « Élève non identifié(e) » + saisie avec
+   **auto-complétion** (input + datalist sur le roster de la classe) pour
+   trouver facilement un élève.
+
+### Backend — `app/matching.py` (lot B)
+Le prompt LLM de disambiguation autorise désormais le LLM à renvoyer un nom
+**lu sur le travail qui n'est pas dans le roster** (avant : verbatim du roster
+ou null, donc le nom inconnu était perdu). `llm_disambiguate` détecte ce cas
+(nom lisible, pas dans le roster, confiance ≥ 0.6) et renvoie le **nouveau
+statut `unknown`** : `suggested_student_id` = None (pas d'ID à lier) mais
+`suggested_name` = le nom lu. `run_student_match` persiste l'audit
+`{"status":"unknown","candidate_name":<nom lu>,"method":"llm"}` sans lier
+d'élève (jamais d'auto-link sur un inconnu). Confiance < 0.6 → reste
+`unmatched` (le nom flou n'est pas remonté). Tests `tests/test_batch_eval_matching.py`
++2 checks (cas 8/8b) : nom inconnu → `unknown` + nom persisté non lié ; nom
+inconnu faible confiance → `unmatched` sans nom.
+
+### Frontend — modale d'appairage → input auto-complétée (`static/`)
+- `static/index.html` : la modale `#match-overlay` abandonne la liste de radios
+  `#match-modal-list` au profit d'un **input + datalist**
+  (`#match-stu-input` + `#match-stu-list`, le datalist est peuplé par
+  `_matchLoad` à partir du roster de la classe). Ajout de `#match-ai-banner`
+  (le résultat IA : proposé / inconnu / non identifié) et de
+  `#match-add-row` (le bouton « Ajouter cet élève » + note, visible seulement
+  dans l'état `unknown`).
+- `static/ui-history.js` :
+  - `matchBlock(r)` — trois lignes dans la pool : `.match-suggest` (proposé),
+    `.match-unknown` (inconnu, montre le nom lu), `.match-unknown.muted`
+    (non identifié). Le bouton ✓ Confirmer n'apparaît que dans l'état proposé ;
+    les deux autres montrent ↪ Changer (qui ouvre la modale, pré-remplie selon
+    l'état).
+  - `_matchLoad` pré-remplit l'input : le nom lu (état `unknown`) ou le nom de
+    l'élève suggéré (état `suggested`) ; `_matchPaintBanner` peint le bandeau
+    + révèle `#match-add-row` pour `unknown` ; `_matchByName` compare le texte
+    saisi au roster (insensible casse + accents, comme le matcheur backend) ;
+    `_matchSyncSel` active ✓ Confirmer **uniquement** quand la saisie résout à
+    un élève connu de la classe (le texte libre reste désactivé → l'état
+    `unknown` passe par « Ajouter cet élève »).
+  - `matchAddIdentified()` — bouton « Ajouter cet élève à la classe » : crée
+    l'élève (`POST /api/students` avec le nom lu + la classe du lot) puis lie le
+    travail à ce nouvel élève (`PUT /match`, `matched_by:"teacher"`), dans une
+    seule action enseignant.
+- `static/style.css` : `.match-unknown` (ambre, cohérent avec la pastille lot),
+  `.match-ai-banner`, `.match-add-row`, `#match-stu-input`.
+- i18n : 7 nouvelles clés × 4 langues (en/fr/es/de) : `hist.matchUnknown`,
+  `hist.matchUnidentified`, `hist.matchChangeNote`, `hist.matchAddIdentified`,
+  `hist.matchAddNote`, `hist.matchNotInClass`, `ph.matchStudent` (le
+  placeholder de l'input).
+
+### Tests
+`tests/test_batch_eval_ui_match.py` (live Playwright, CANONICAL) : fixture
+portée à **3** travaux sans élève (un par état IA) + 34 checks, dont : les 3
+lignes de pool ; la modale (input+datalist) vide pour l'état non identifié,
+Confirm désactivé sur texte libre + hint « Absent(e) de la liste », puis
+re-liaison par saisie d'un nom connu ; l'état inconnu (bandeau + input
+pré-rempli + bouton ajouter → création élève dans la classe + liaison + audit
+teacher/matched). `tests/test_batch_eval_matching.py` (in-process, CI) : +2
+checks (cas 8/8b). Les 34 checks UI passent ; `test_batch_eval_endpoints`
+(36), `test_batch_eval_ui` (20), `test_batch_eval_ui_mobile` (10),
+`test_batch_eval_db` (lot A), `test_p0_state_i18n_js` (i18n 4×4 + node --check),
+`test_p1_wizard`, `test_students_*` : verts.
+
 ## 2026-12-10 — Reprise après context-overflow : verdissement e2e + fix Annoter word-chips
 
 La session du 2026-12-09 (wizard 4→3) est morte **après** avoir commité le front

@@ -134,13 +134,17 @@ _SYSTEM = """You help a language teacher attribute student work to students.
 Given a class roster and the evidence found on a student's work (a written
 copy or an oral recording), decide who the student most likely is.
 Respond with STRICT JSON only (no prose):
-{"student": "<full name from the roster or null>", "confidence": 0.0,
+{"student": "<full name from the roster, or a name read on the work that is
+not in the roster, or null>", "confidence": 0.0,
  "evidence": "<one short sentence, in the UI language>",
  "alternatives": ["<other plausible name from the roster>", ...]}
 Rules:
-- "student" MUST be copied VERBATIM from the roster (or null when you cannot
-  decide).
-- Be conservative: a name that merely resembles a roster entry is not a match.
+- When the name comes from the roster, copy it VERBATIM.
+- When a CLEAR full name is written/said on the work and it is NOT in the
+  roster, report that name verbatim (it may be a new student of the class).
+- Otherwise "student" is null (when you cannot decide).
+- Be conservative: a name that merely resembles a roster entry is not a
+  match.
 - confidence: 0..1; use 1.0 only when the name is explicitly written on the
   work."""
 
@@ -171,7 +175,14 @@ async def llm_disambiguate(sub: dict, transcript: dict | None = None,
     {status, suggested, suggested_name, confidence, evidence,
     alternatives, method, roster_size} without touching the DB — the caller
     persists via `apply_student_match` when (and only when) the result
-    should link."""
+    should link.
+
+    status is "suggested" (roster name, confidence >= 0.6), "ambiguous"
+    (roster name, low confidence) or — since 2026-12-10 — "unknown": the
+    AI read a CLEAR name on the work that is NOT in the class roster
+    (the student may simply be missing from the database). "unknown"
+    carries the raw readable name in `suggested_name` (never `suggested`,
+    which is a real student id) so the UI can offer "add this student"."""
     classroom = (sub.get("classroom") or "").strip()
     roster = _class_roster(classroom) if classroom else []
     if not roster:
@@ -189,7 +200,8 @@ async def llm_disambiguate(sub: dict, transcript: dict | None = None,
                 "evidence": "", "alternatives": [], "method": "llm",
                 "roster_size": len(roster)}
     by_norm = {_norm(s["name"]): s for s in roster}
-    picked = by_norm.get(_norm(str(parsed.get("student") or "")))
+    raw_name = str(parsed.get("student") or "").strip()
+    picked = by_norm.get(_norm(raw_name))
     confidence = 0.0
     try:
         confidence = min(1.0, max(0.0, float(parsed.get("confidence") or 0)))
@@ -197,6 +209,18 @@ async def llm_disambiguate(sub: dict, transcript: dict | None = None,
         confidence = 0.0
     alts = [by_norm[_norm(str(a))]["name"] for a in (parsed.get("alternatives") or [])
             if _norm(str(a)) in by_norm]
+    # A name read on the work that is NOT in the roster (2026-12-10, tibo):
+    # the AI identified a student who is not in the class database yet.
+    # status "unknown" + the raw readable name — the UI shows it with an
+    # "Add the student" affordance. Never auto-linked (no id to link).
+    if raw_name and not picked:
+        status = "unknown" if confidence >= 0.6 else "unmatched"
+        return {"status": status, "suggested": None,
+                "suggested_name": raw_name if status == "unknown" else None,
+                "confidence": round(confidence, 2),
+                "evidence": str(parsed.get("evidence") or "").strip(),
+                "alternatives": alts[:3], "method": "llm",
+                "roster_size": len(roster)}
     status = "suggested" if (picked and confidence >= 0.6) else "ambiguous" \
         if picked else "unmatched"
     return {"status": status,
@@ -285,7 +309,16 @@ async def run_student_match(sub_id: int, ui_language: str | None = None) -> dict
             return audit
         # 0 or >=2 candidates (or no evidence at all) -> LLM disambiguation.
         llm = await llm_disambiguate(sub, transcript, ui_language)
-        if llm.get("suggested") is not None:
+        if llm.get("status") == "unknown":
+            # the AI read a name on the work that is not in the class roster:
+            # persist the raw name for the UI ("identified but not found"),
+            # no student_id (there is none to link).
+            audit = _match_result_to_audit(
+                "unknown", None, llm.get("confidence", 0.0),
+                llm.get("evidence") or "nom lu sur le travail, absent de la classe",
+                llm.get("alternatives") or [], "llm",
+                {"candidate_name": llm.get("suggested_name")})
+        elif llm.get("suggested") is not None:
             audit = _match_result_to_audit(
                 llm.get("status") or "ambiguous", llm.get("suggested"),
                 llm.get("confidence", 0.0),
