@@ -8,6 +8,30 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-11 — UX mobile : vue run en direct (CTA band + run-chip) (`ce03a9a`, branch `batch-eval`)
+
+Demande tibo (téléphone) : juste après avoir lancé l'analyse, le tap sur le
+chip « Analyse IA en cours » revenait en haut du formulaire, et en faisant
+défiler le live, les boutons « Analyser avec l'IA / Évaluer d'abord »
+flottaient au-dessus du texte qui s'écrit (le bandeau CTA mobile est
+`position:sticky;bottom`). L'enseignant veut surtout lire ce qui est ajouté
+en direct = l'analyse IA.
+
+Fixes : (1) `style.css` — pendant que la carte live `#work` est à l'écran,
+le bandeau CTA mobile passe en `position:static` (in flow, au-dessus du
+stream) via `:has(+ #work:not(.hide))` — suivi d'état sans JS, `#work` étant
+le sibling `.hide`/`.no-hide` du bandeau à chaque début/fin de run ;
+(2) `#work{scroll-margin-top:104px}` pour que le header sticky ne recouvre
+pas son header « Working… » ; (3) `app.js` — le clic run-chip (flux
+single-work) scroll désormais sur le STREAM live `#work` (sur le rapport
+seulement si le run est déjà terminé), au lieu d'atterrir en haut du
+formulaire.
+
+Test `tests/test_live_follow_mobile.py` (11 checks live, 390×844 tactile,
+CANONICAL) : bandeau sticky au repos / static pendant run live / sticky à
+nouveau après ; chip → scroll vers le bas du document sur le stream.
+Regressions : `test_batch_eval_ui_mobile` 19/19.
+
 ## 2026-12-11 — Fix 400 photos trop grandes sur halogen-qwen4 (`85d28b8`, branch `batch-eval`)
 
 PITFALL : le serveur `halogen-qwen4` (192.168.1.29:8731) refuse en HTTP 400

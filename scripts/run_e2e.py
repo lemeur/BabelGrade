@@ -133,6 +133,9 @@ CANONICAL = [
     # 2026-12-06 (tibo mobile) — CTA stays tappable after filing (toast
     # pointer-events fix); mobile-only regression, 390px touch context
     "test_batch_eval_ui_mobile.py",
+    # 2026-12-11 (tibo mobile) — live run view: CTA band static while #work
+    # live + run-chip lands on the stream; 390px touch context, no LLM run
+    "test_live_follow_mobile.py",
 ]
 
 
