@@ -8,6 +8,24 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-11 — Fix 400 photos trop grandes sur halogen-qwen4 (`85d28b8`, branch `batch-eval`)
+
+PITFALL : le serveur `halogen-qwen4` (192.168.1.29:8731) refuse en HTTP 400
+toute image dont le nombre de pixels BRUT dépasse 14 745 600
+(`"image is WxH; the limit before resizing is 14745600 pixels"`),
+avant son propre redimensionnage côté serveur. Les photos réelles d'élèves
+(3588×4658 = 16,7 Mpx) le déclenchent → jobs analyze 500/503/504 en
+`HTTP Error 400: Bad Request` le 11/12 dès que le serveur actif = halogen-qwen4
+(le SGLang qwen38 local acceptait les mêmes images).
+
+Fix (`app/llm_client.py`) : `_fit_images_in_messages()` pré-ajuste chaque
+image data-URL inline du body chat (chemins NON-streaming ET streaming) :
+côté max plafonné à 3000 px (pire cas 9 Mpx, sous la limite), JPEG q85 —
+suffisant pour OCR/rubric sur copie manuscrite et payloads LAN plus légers.
+Images petites, URLs non-data et messages non-liste passés tels quels ;
+échec de décodage = warning log + envoi de l'originale. Vérifié live :
+analyse 998 (photo 3588×4658) relancée via run-ai → job 505 done en 154 s.
+
 ## 2026-12-11 (suite) — Fixes mobile du lot : chip → Tâches tactile + vrai dropdown élève (branch `batch-eval`)
 
 Demande tibo (2026-12-11, sur téléphone) : sur la feature du matin,
