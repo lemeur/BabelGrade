@@ -187,7 +187,7 @@ function toast(msg,ms=3500){const t=$('#toast');t.innerHTML=msg;t.classList.add(
    #report whether or not the Analyze view is visible, the header chip flips
    to the green "done in N s" state (visible from every view) and a toast
    announces completion. 'error' does the same in red. */
-const RUNOBJ={active:false,t0:null,doneAt:null,el:null,elErr:false,queuePos:null};
+const RUNOBJ={active:false,t0:null,doneAt:null,el:null,elErr:false,queuePos:null,jobId:null};
 function fmtClock(sec){sec=Math.max(0,Math.round(sec));const m=Math.floor(sec/60),s=sec%60;
   return m+':'+String(s).padStart(2,'0');}
 function runChipSet(){
@@ -195,7 +195,9 @@ function runChipSet(){
   if(!wrap||!chip)return;
   chip.classList.toggle('done',!RUNOBJ.active&&!!RUNOBJ.doneAt);
   chip.classList.toggle('err',RUNOBJ.elErr);
-  chip.title=t('an.runChipTitle');
+  chip.classList.toggle('hint',!!RUNOBJ.jobId);
+  chip.title=RUNOBJ.jobId?t('an.runChipHint'):t('an.runChipTitle');
+  chip.querySelector('span.run-chip-ico').textContent=RUNOBJ.jobId?'⇱':'';
   const el=(n)=>n<100?Math.round(n):Math.round(n/10)*10;
   // V5-C3: while our job is waiting in the queue, show its position (n°X)
   // instead of "analysis running" — the clock keeps ticking.
@@ -214,7 +216,7 @@ function runChipHide(){const w=$('#run-chip-wrap');
   if(w&&!RUNOBJ.active)w.classList.add('hide');}
 function startRunClock(){
   RUNOBJ.t0=Date.now();RUNOBJ.doneAt=null;RUNOBJ.el=null;RUNOBJ.elErr=false;
-  RUNOBJ.queuePos=null;
+  RUNOBJ.queuePos=null;RUNOBJ.jobId=null;
   RUNOBJ._tick=setInterval(()=>{
     const c=$('#work-clock');if(c)c.textContent=fmtClock((Date.now()-RUNOBJ.t0)/1000);
     runChipShow();
@@ -224,6 +226,7 @@ function startRunClock(){
 function finishRunClock(ok,errMsg){
   clearInterval(RUNOBJ._tick);RUNOBJ._tick=null;
   RUNOBJ.active=false;
+  if(!ok)RUNOBJ.jobId=null;
   if(ok){RUNOBJ.doneAt=Date.now();runChipShow();}
   else{RUNOBJ.elErr=true;runChipShow();setTimeout(runChipHide,6000);}
   const c=$('#work-clock');
@@ -267,7 +270,41 @@ function goEvaluateSub(mode){
    teacher confirms in the awaiting pool). The session survives reloads
    (sessionStorage) and ends with "Terminer le lot". */
 let BATCH={assignment:null,classroom:''};
-let _batchPoll=null;
+let BATCH_FILING=false;   /* 2026-12-11: a batch POST is in flight → CTA disabled */
+let _batchPolls=new Map();   /* 2026-12-11: jid -> interval (one poller per filed work) */
+let _batchCurrentJid=null;   /* the newest filed work — the header chip tracks IT */
+function batchStopPolling(jid){
+  const itv=_batchPolls.get(jid);
+  if(itv){clearInterval(itv);_batchPolls.delete(jid);}
+}
+/* 2026-12-11 (tibo): terminal feedback for the batch flow (the batch flow does
+   NOT open the SSE stream — it polls /api/jobs/{id}; the single-work flow gets
+   its feedback from the stream's done/cancelled/error events + finishRunClock).
+   The header chip tracks the NEWEST filed work (_batchCurrentJid); older jobs
+   finish in the background and only refresh the history — they must NOT
+   clobber the chip, which still shows the current work's live status.
+   done (of the tracked job) -> "IA terminée en N s" toast + the chip stays
+   green (⇱ to the Tâches live card) until the teacher's NEXT filing;
+   error/cancelled -> red chip, auto-hidden after 6 s, like finishRunClock(false).
+   loadHistory keeps the awaiting pool fresh (student_match lands on the row as
+   the match job runs). */
+function batchJobDone(jid,elapsedMs){
+  batchStopPolling(jid);
+  loadHistory();
+  if(jid!==_batchCurrentJid)return;   /* an older work finished — chip keeps the current one */
+  RUNOBJ.active=false;RUNOBJ.doneAt=Date.now();RUNOBJ.queuePos=null;
+  RUNOBJ.jobId=jid;
+  runChipShow();
+  toast('<span class="ok">✓</span> '+t('an.runChipDone')
+    .replace('{n}',Math.round(elapsedMs/1000)));
+}
+function batchJobFailed(jid){
+  batchStopPolling(jid);
+  loadHistory();
+  if(jid!==_batchCurrentJid)return;   /* an older work failed — chip keeps the current one */
+  RUNOBJ.active=false;RUNOBJ.elErr=true;RUNOBJ.jobId=null;
+  runChipShow();setTimeout(runChipHide,6000);
+}
 function batchActive(){return !!BATCH.assignment;}
 function batchRestore(){
   /* Re-hydrate the session after a reload: ASSIGNMENTS is refilled by
@@ -304,8 +341,26 @@ function batchRender(){
   const run=$('#run');
   if(run){run.setAttribute('data-i18n',on?'an.batchRun':'an.run');
     run.textContent=t(on?'an.batchRun':'an.run');}
+  batchCtaSync();
   const re=$('#run-eval');if(re)re.classList.toggle('hide',on);
   wizSync();
+}
+/* 2026-12-11 (tibo): IMMEDIATE filing feedback — the moment the teacher taps
+   « Ajouter au lot », the CTA shows « Ajout au lot en cours… » and goes
+   inactive (the POST stages the media synchronously; it can take a second or
+   two with photos). Once the job is queued, the button frees up for the next
+   work (the analysis runs in the background — see the header chip). */
+function batchCtaSync(){
+  const run=$('#run');if(!run)return;
+  if(!batchActive())return;   /* single-work flow owns the label */
+  run.disabled=BATCH_FILING;
+  if(BATCH_FILING){
+    run.setAttribute('data-i18n','an.batchFiling');
+    run.textContent=t('an.batchFiling');
+  }else{
+    run.setAttribute('data-i18n','an.batchRun');
+    run.textContent=t('an.batchRun');
+  }
 }
 function batchClear(){
   BATCH={assignment:null,classroom:''};
@@ -361,6 +416,7 @@ function batchRemise(){
   wizSync();
 }
 async function batchRun(){
+  if(BATCH_FILING)return;   /* already filing — the CTA is the in-flight guard */
   const rubric=$('#rubric').value;
   if(!rubric)return _reqFlash('#what-panel','an.chooseRubric');
   if(KIND==='written'&&!$('#written-text').value.trim()&&!currenasgnFiles.length&&!currentCopyPdf)
@@ -378,24 +434,34 @@ async function batchRun(){
   if(currentCopyPdf)fd.append('written_pdf',currentCopyPdf);
   if(KIND==='written')currenasgnFiles.forEach(f=>fd.append('images',f));
   if(KIND==='oral')fd.append('audio',currentAudio);
+  /* 2026-12-11 (tibo): immediate "filing…" feedback the moment the button is
+     tapped — the POST stages the media synchronously, so the button shows
+     « Ajout au lot en cours… » and goes inactive until the job is queued. */
+  BATCH_FILING=true;batchCtaSync();
   try{
     const h=await api('/api/analyze/batch',{method:'POST',body:fd});
     batchRemise();   /* the work is filed: media out, subject + class locked in */
+    BATCH_FILING=false;batchCtaSync();
+    /* immediate "rangé" toast + the run-chip follows the job (queue position
+       from the job handle, live clock). The chip's "⇱ Tâches" affordance points
+       to the live queue (the batch flow does not open the SSE stream the
+       single-work flow uses for the chip). */
     toast('<span class="ok">📦</span> '+t('an.batchDone'));
     RUNOBJ.active=true;RUNOBJ.t0=Date.now();RUNOBJ.doneAt=null;RUNOBJ.elErr=false;
-    RUNOBJ.queuePos=null;
+    RUNOBJ.jobId=h.job_id;_batchCurrentJid=h.job_id;
+    /* the job handle carries its queue position (2026-12-11 backend) — the chip
+       shows "⏳ n°X, waiting" right away instead of "running" for a job that
+       is still queued behind other works. */
+    RUNOBJ.queuePos=(h.job_status==='queued'&&h.queue_pos!=null)?h.queue_pos:null;
     runChipShow();
-    const jid=h.job_id;
-    if(_batchPoll)clearInterval(_batchPoll);
-    _batchPoll=setInterval(async()=>{
+    const jid=h.job_id,t0=Date.now();
+    _batchPolls.set(jid,setInterval(async()=>{
       let st;try{st=(await api('/api/jobs/'+jid)).status;}catch(_){return;}
-      if(st==='done'){RUNOBJ.active=false;RUNOBJ.doneAt=Date.now();
-        clearInterval(_batchPoll);_batchPoll=null;runChipShow();}
-      else if(st==='error'||st==='cancelled'){RUNOBJ.active=false;RUNOBJ.elErr=true;
-        clearInterval(_batchPoll);_batchPoll=null;runChipShow();
-        setTimeout(runChipHide,6000);}
-    },1500);
+      if(st==='done')batchJobDone(jid,Date.now()-t0);
+      else if(st==='error'||st==='cancelled')batchJobFailed(jid);
+    },1500));
   }catch(err){
+    BATCH_FILING=false;batchCtaSync();
     toast(esc(err.message),6000);
   }
 }
@@ -3105,8 +3171,21 @@ $('#run').onclick=async()=>{
     loadHistory();
   }
 };
-/* point 9: header chip → back to the Analyze view; work-card back button */
-$('#run-chip').addEventListener('click',goEvaluate);
+/* point 9: header chip → back to the Analyze view; work-card back button.
+   2026-12-11 (tibo): when the chip tracks a JOB (batch filing — the batch flow
+   does not open the SSE stream, so there is no live analysis view to return
+   to), it points to the Tâches view with that job's LIVE FOLLOW CARD instead:
+   the teacher sees the queue position / phase / live LLM stream. The
+   single-work flow keeps the "back to the analysis" behaviour. */
+$('#run-chip').addEventListener('click',()=>{
+  if(RUNOBJ.jobId){
+    navGo('jobs',null);
+    followJob(RUNOBJ.jobId);
+    requestAnimationFrame(()=>{$('#job-follow').scrollIntoView(
+      {behavior:'smooth',block:'start'});});
+  }
+  else goEvaluate();
+});
 $('#work-back').addEventListener('click',()=>{$('#nav').querySelector('button[data-view="history"]').click();});
 
 /* ---------------- report rendering ---------------- */

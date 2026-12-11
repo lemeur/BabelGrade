@@ -327,12 +327,18 @@ pour toute la session (on ne change plus de sujet/classe pendant le lot) ; on
 (code de classe, complété depuis la liste des élèves) · 3. *Démarrer le lot*.
 
 **2 — Ranger le travail.** L'Évaluateur affiche une **bande ambrée** (session
-de lot) et le bouton passe de « ✦ Analyser avec l'IA » à **« Valider le
-travail »**. On dépose le travail (photos, texte ou audio) comme à l'habitude —
-**sans choisir d'élève** — et on valide. Le travail est rangé dans la classe,
-l'analyse et la tentative d'appairage se poursuivent **en arrière-plan**, et le
-média est remis pour ranger le travail suivant. La session survit au
-rechargement de la page.
+de lot) et le bouton passe de « ✦ Analyser avec l'IA » à **« Ajouter au
+lot »**. On dépose le travail (photos, texte ou audio) comme à l'habitude —
+**sans choisir d'élève** — et on clique : le bouton passe « Ajout au lot en
+cours… » pendant le dépôt, puis le travail est rangé dans la classe et le
+bouton se libère pour le travail suivant. L'analyse et la tentative
+d'appairage se poursuivent **en arrière-plan** : le **chip en haut de page**
+suit le dernier travail rangé (position dans la file « ⏳ n°X », horloge,
+puis « Analyse IA terminée en N s » quand c'est prêt). Le chip porte une
+petite icône **⇱** : en le cliquant on ouvre les **Tâches** avec la
+**progression en direct** de ce travail (phases + sortie de l'IA), et le
+bouton rouge/vert rappelle l'état. Le média est remis pour ranger le travail
+suivant. La session survit au rechargement de la page.
 
 ![Session de lot — bande ambrée + « Ajouter au lot »](assets/ug-batch-band-annot.png)
 
@@ -343,9 +349,10 @@ associé ensuite.
 **3 — Appairer.** Chaque travail rangé sans élève reste visible dans
 **Évaluations** avec une pastille **« En attente d'appairage »** 👤? et le
 résultat de l'IA. **✓ Confirmer** l'accepte ; **↪ Changer** ouvre la modale de
-la classe — une **saisie avec auto-complétion** (tapez le nom, la liste de la
-classe se propose) — pour choisir l'élève. Le choix est enregistré
-**enseignant** (il prévaut sur la proposition IA). Trois situations :
+la classe — une **liste déroulante filtrée** (tapez quelques lettres du nom,
+la liste de la classe se resserre, et on choisit l'élève d'un clic) — pour
+choisir l'élève. Le choix est enregistré **enseignant** (il prévaut sur la
+proposition IA). Trois situations :
 
 - **L'IA a proposé un élève de la classe** → « L'IA propose *Camille* (90 %) —
   nom lu sur la copie ». **✓ Confirmer** l'accepte d'un clic, ou **↪ Changer**
@@ -356,8 +363,8 @@ classe se propose) — pour choisir l'élève. Le choix est enregistré
   lui est associé ; la liste reste disponible si vous préférez choisir un
   autre élève ;
 - **L'IA n'a pas identifié d'élève** → « Élève non identifié(e) ». La modale
-  s'ouvre avec un champ vide : saisissez le nom (auto-complétion sur la liste
-  de la classe) puis confirmez.
+  s'ouvre avec un champ vide : saisissez quelques lettres et choisissez dans
+  la **liste de la classe** qui se resserre, puis confirmez.
 
 ![Pool en attente — confirmer / changer l'élève](assets/ug-batch-match-annot.png)
 

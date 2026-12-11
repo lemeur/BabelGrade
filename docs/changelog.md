@@ -8,6 +8,80 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-11 — Lot : feedback immédiat + chip → Tâches + élève en liste déroulante (branch `batch-eval`)
+
+Demande tibo (2026-12-11) : trois retours du mode « Par lot » :
+
+1. **« Ajouter au lot » sans feedback immédiat** — il fallait attendre le POST
+   (qui stage les médias en synchrone) pour savoir que c'était rangé ;
+2. **le chip header « Analyse IA en cours » / « terminée » ne menait nulle
+   part** (le clic renvoyait à la vue Analyse, où il n'y a rien de vivant en
+   mode lot) ;
+3. **l'auto-complétion de la modale élète était une boîte texte** (datalist),
+   pas une liste déroulante filtrée/sélectionnable.
+
+### Backend — `app/routes_analyze.py`
+`_job_handle` porte désormais `queue_pos` (position 1-based si le job est en
+file, sinon None) — le handle de POST est le seul point d'entrée du flux lot
+(le lot n'ouvre pas le SSE dont l'événement `meta` est le seul autre porteur
+de la position), donc le chip peut afficher « ⏳ n°X, en file » **immédiatement**.
+
+### Frontend — feedback immédiat + chip → Tâches (`static/`)
+- `static/app.js` :
+  - CTA in-flight : au tap, `BATCH_FILING` → le bouton passe « Ajout au lot
+    en cours… » (`an.batchFiling`) et se désactive pendant le POST (garde
+    anti double-clic) ; au retour du handle il se libère pour le travail
+    suivant (le toast 📦 « Travail ajouté au lot » confirme le rangement,
+    comme avant — la suite mobile l'attendait).
+  - **un poller par travail rangé** (`_batchPolls` Map jid→interval) : le
+    chip de l'enseignant suit toujours le travail le plus récent
+    (`_batchCurrentJid`) ; `batchJobDone` (toast « Analyse IA terminée en N s
+    » + chip verte persistante + `loadHistory()`) et `batchJobFailed` (chip
+    rouge auto-masquée, comme `finishRunClock(false)`).
+  - `RUNOBJ.jobId` : quand le chip suit un **job** (flux lot), il porte la
+    classe `.hint` + l'icône « ⇱ » et son titre passe à `an.runChipHint`
+    (« Ouvrir la file de traitement (Tâches) — progression en direct ») ; le
+    clic ouvre alors la vue **Tâches** + la **carte de suivi live** du job
+    (`navGo('jobs')` + `followJob(jobId)` + scroll). Hors lot (flux
+    un-travail, qui suit le SSE), le comportement d'origine est conservé :
+    retour à la vue Analyse. `startRunClock` remet `jobId=null` ;
+    `finishRunClock(false)` l'efface.
+- `static/index.html` : span `.run-chip-ico` dans le chip (l'icône ⇱ n'existe
+  que pour les jobs ; vide → largeur 0 en flux un-travail).
+- `static/style.css` : `.run-chip-ico` (+ `.run-badge.hint .run-chip-ico`).
+- `static/ui-i18n.js` : `an.runChipHint` ×4 + `an.batchFiling` ×4 (FR sans
+  apostrophe typographique pour rester valide dans la chaîne JS simple-quoted
+  — guillemets « » utilisés).
+
+### Frontend — modale élève : datalist → liste déroulante filtrée (`static/`)
+- `static/index.html` : `#match-stu-list` devient `<ul class="match-list"
+  role="listbox">` dans `.match-picker` (plus de `<datalist>`).
+- `static/ui-history.js` : `_matchPickRoster(all)` cache le roster (règle de
+  repli « classe vide → roster complet » conservée), `_matchPickFilter()`
+  re-rend la liste à chaque frappe (préfixe-insensible, accents normalisés
+  NFKD comme `_matchByName`) et met en surbrillance la 1ʳᵉ ligne ;
+  `_matchPickCommit(li)` (clic ligne OU Entrée) enregistre le nom dans
+  l'input puis `_matchSyncSel()` — le gate de ✓ Confirmer est inchangé (la
+  valeur de l'input est la sélection). Échap masque la liste sans fermer la
+  modale (le 2ᵉ Échap la ferme) ; clic hors `.match-picker` masque la liste.
+  `_matchSyncSel` utilise le cache `_match.roster` au lieu de re-filtrer
+  STUDENTS par classe.
+- `static/style.css` : `.match-picker` / `.match-list` (liste absolue sous
+  l'input, max-height 220 px, surbrillance hover/`.hi` = `--acc-soft`).
+
+### Tests
+- `tests/test_batch_eval_ui.py` (+5 checks live) : chip visible immédiate
+  après le filing, classe `.hint`, icône ⇱, label d'état FR ; clic →
+  `#jobs` + carte de suivi ouverte. 26/26 live.
+- `tests/test_batch_eval_ui_match.py` (refonte §4, +5 checks) : liste `<ul>`
+  visible et peuplée du roster, frappe libre → 0 ligne + Confirm désactivé,
+  frappe partielle « Alpha » → liste resserrée au bon élève, clic ligne →
+  nom dans l'input + Confirm actif → re-bind. 39/39 live.
+- `tests/test_batch_eval_ui_mobile.py` : inchangé, 10/10 (le toast 📦 est
+  gardé — il le vérifiait).
+- `tests/test_batch_eval_endpoints.py` (+1 check in-process) : le handle
+  porte `queue_pos` (None ou int ≥ 1). 37/37.
+
 ## 2026-12-10 — Appairage lot : les 3 états IA dans l'interface (branch `batch-eval`)
 
 Demande tibo (2026-12-10) : l'interface d'appairage copie/élève du lot devait

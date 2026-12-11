@@ -221,7 +221,7 @@ function _matchClose(){
   _match={sub:null,cls:'',m:null,sel:null};
   const o=$('#match-overlay');if(o)o.classList.add('hide');
   const i=$('#match-stu-input');if(i)i.value='';
-  const dl=$('#match-stu-list');if(dl)dl.innerHTML='';
+  const l=$('#match-stu-list');if(l){l.innerHTML='';l.classList.add('hide');}
   const b=$('#match-ai-banner');if(b){b.classList.add('hide');b.innerHTML='';}
   const ar=$('#match-add-row');if(ar)ar.classList.add('hide');
   const c=$('#match-confirm');if(c)c.disabled=true;
@@ -263,6 +263,36 @@ function _matchPaintBanner(){
   b.innerHTML=`⚪ ${esc(t('hist.matchUnidentified'))}`;
   b.classList.remove('hide');
 }
+/* 2026-12-11 (tibo): the pick-the-student input became a real FILTERED
+   DROPDOWN — the <datalist> behaved as a plain text box (no pickable list,
+   no reliable filtering across browsers). The class roster is now rendered
+   as #match-stu-list (<ul role=listbox>): every keystroke narrows it, the
+   first match is highlighted, ArrowDown/Enter (or a click) picks it into
+   the input, and Esc hides the list. _matchPickRoster caches the roster;
+   _matchPickFilter re-renders the visible rows + highlights row 0; the
+   _matchSyncSel() call after picking still gates ✓ Confirm exactly as
+   before (the input value is the SELECTION). */
+function _matchPickRoster(all){_match.roster=all||[];_matchPickFilter();}
+function _matchPickFilter(){
+  const list=$('#match-stu-list'),input=$('#match-stu-input');
+  if(!list||!input)return;
+  const q=((input.value||'').trim().toLowerCase());
+  const norm=s=>{try{return s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();}catch(_){return s.toLowerCase();}};
+  const rows=(_match.roster||[]).filter(s=>{
+    const n=(s.name||'');
+    return !q||n.toLowerCase().includes(q)||norm(n).includes(norm(q));
+  });
+  list.innerHTML=rows.map((s,i)=>
+    `<li role="option" data-i="${i}" data-id="${s.id}" data-name="${esc(s.name)}"`
+    +(i===0?' class="hi"':'')+`>${esc(s.name)}</li>`).join('');
+  list.classList.toggle('hide',!rows.length);
+}
+function _matchPickCommit(li){
+  const input=$('#match-stu-input');if(!input||!li)return;
+  input.value=li.dataset.name||'';
+  $('#match-stu-list').classList.add('hide');
+  _matchSyncSel();   /* re-validate + gate Confirm on the picked name */
+}
 async function _matchLoad(subId){
   const s=await api('/api/submissions/'+subId);
   const m=s.student_match||{};
@@ -274,7 +304,10 @@ async function _matchLoad(subId){
   const list=(typeof STUDENTS!=='undefined')?STUDENTS:[];
   const inCls=list.filter(x=>x.classroom===_match.cls);
   const all=inCls.length?inCls:list;   /* fall back to the full roster */
-  $('#match-stu-list').innerHTML=all.map(x=>`<option value="${esc(x.name)}">`).join('');
+  /* 2026-12-11 (tibo): the roster now renders in the FILTERED DROPDOWN list
+     (#match-stu-list <ul> — the old <datalist> only autocompleted a text box
+     and never showed a pickable list on some browsers). */
+  _matchPickRoster(all);
   const em=$('#match-modal-empty');
   _match._emptyRoster=!all.length;
   em.textContent=t('hist.matchEmpty');
@@ -297,7 +330,10 @@ async function _matchLoad(subId){
    to a known student of the class. Free text (or the "unknown" name) leaves
    it disabled — the "unknown" name routes to "Add this student". */
 function _matchSyncSel(all){
-  all=all||((typeof STUDENTS!=='undefined')?STUDENTS.filter(x=>x.classroom===_match.cls):[]);
+  /* 2026-12-11: the class-filtered roster is cached by _matchPickRoster —
+     use it (it also keeps the "fall back to the full roster" rule of
+     _matchLoad instead of re-filtering STUDENTS by class alone). */
+  all=all||_match.roster||((typeof STUDENTS!=='undefined')?STUDENTS.filter(x=>x.classroom===_match.cls):[]);
   const v=(($('#match-stu-input')||{}).value||'').trim();
   const st=_matchByName(all,v);
   _match.sel=st?st.id:null;
@@ -366,7 +402,33 @@ $('#match-overlay').addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!$('#match-overlay').classList.contains('hide'))_matchClose();});
 /* searchable student input: re-validate on every keystroke (autocomplete) */
-$('#match-stu-input').addEventListener('input',()=>_matchSyncSel());
+$('#match-stu-input').addEventListener('input',()=>{_matchSyncSel();_matchPickFilter();});
+/* 2026-12-11: dropdown keyboard — Enter picks the highlighted row (the first
+   match), ArrowDown keeps focus in the input (the list has no focusable
+   items; the highlight stays on row 0), Esc hides the list. Clicking a row
+   picks it; a click OUTSIDE the picker hides it. */
+$('#match-stu-input').addEventListener('keydown',e=>{
+  const list=$('#match-stu-list');
+  if(e.key==='Enter'){
+    const li=list&&!list.classList.contains('hide')?list.querySelector('li'):null;
+    if(li){e.preventDefault();_matchPickCommit(li);}
+  }
+  else if(e.key==='Escape'){
+    /* first Esc closes the list (keeps the modal open); a second Esc — with
+       the list already hidden — bubbles up to the modal's Esc handler. */
+    if(!list.classList.contains('hide'))e.stopPropagation();
+    list.classList.add('hide');}
+  else if(e.key==='ArrowDown'){e.preventDefault();}
+});
+$('#match-stu-list').addEventListener('click',e=>{
+  const li=e.target.closest('li');
+  if(li)_matchPickCommit(li);
+});
+document.addEventListener('click',e=>{
+  const p=$('#match-stu-list'),w=p&&p.closest('.match-picker');
+  if(!p||p.classList.contains('hide')||!w)return;
+  if(!w.contains(e.target))p.classList.add('hide');
+});
 $('#hist-body').addEventListener('click',async e=>{
   // the attestation save button is handled by the document-level delegation
   // (attSaveDelegated) — don't let its click bubble into the row logic

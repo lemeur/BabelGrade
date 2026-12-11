@@ -21,6 +21,13 @@ backend lots A–C already live):
  6. teardown: the batch submission + its job rows are deleted from the live
     DB so the suite leaves no residue (it writes through the real API).
 
+2026-12-11 (tibo): the run-chip is the IMMEDIATE filing feedback — visible
+right after the POST returns (queue position when the job is queued behind
+other works, live clock when it runs) + the "⇱" hint: clicking it opens the
+Tâches view with this job's live follow card (the batch flow does not open
+the SSE stream the single-work flow follows). Covered by the new checks in
+step 3.
+
 Run:  /home/tibo/.cache/pwvenv/bin/python tests/test_batch_eval_ui.py
 """
 import sys
@@ -144,6 +151,26 @@ with sync_playwright() as pw:
           pg.evaluate("!document.querySelector('#toast').classList.contains('hide')"))
     check("session still active after the run (band + lock)",
           band(pg)["visible"] and band(pg)["lock"])
+    # 2026-12-11: IMMEDIATE feedback — the run-chip is visible + tracks the job
+    # right after the POST returns (no wait for the LLM analysis to finish).
+    chip = pg.evaluate("""() => ({
+      visible: !document.querySelector('#run-chip-wrap').classList.contains('hide'),
+      hint: document.querySelector('#run-chip').classList.contains('hint'),
+      ico: document.querySelector('#run-chip .run-chip-ico').textContent,
+      label: document.querySelector('#run-chip-label').textContent,
+    })""")
+    check("run-chip visible immediately after filing", chip["visible"], chip)
+    check("run-chip has the 'hint' class (⇱ icon = Tâches target)", chip["hint"], chip)
+    check("run-chip icon = '⇱'", chip["ico"] == "⇱", chip["ico"])
+    check("run-chip label shows the analysis state (FR)",
+          "Analyse IA en cours" in chip["label"] or "⏳" in chip["label"], chip["label"])
+    # clicking the chip → Tâches view + live follow card for this job
+    pg.click("#run-chip"); pg.wait_for_timeout(600)
+    check("chip click → Tâches view (hash #jobs)", pg.evaluate("location.hash") == "#jobs")
+    check("chip click → follow card is open",
+          pg.evaluate("!document.querySelector('#job-follow').classList.contains('hide')"))
+    # back to the evaluator (the persistence + teardown steps work there)
+    pg.evaluate("navGo('evaluator',null,{scroll:true})"); pg.wait_for_timeout(400)
     check("no JS errors so far", not errs, errs[:3])
 
     # the backend row: student NULL + the class + the assignment (owner-scoped

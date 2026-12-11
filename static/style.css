@@ -417,9 +417,19 @@ button.btn.ai:disabled{opacity:.55;cursor:default}
 .match-ai-banner{border:1px solid var(--line);background:#f8f6fd;border-radius:10px;
   padding:9px 12px;font-size:13px;line-height:1.45;margin-top:2px}
 .match-add-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+/* 2026-12-11 (tibo): the pick-the-student input is a FILTERED DROPDOWN —
+   input + custom <ul> list (replaces the <datalist>, which behaved as a
+   plain text box: no visible list, no reliable filtering). */
+.match-picker{position:relative}
 #match-stu-input{border:1px solid var(--line);border-radius:9px;padding:8px 10px;
   font-size:14px;background:#fff;width:100%;box-sizing:border-box}
 #match-stu-input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+.match-list{list-style:none;margin:4px 0 0;padding:4px;max-height:220px;overflow:auto;
+  border:1px solid var(--line);border-radius:10px;background:#fff;box-shadow:var(--shadow);
+  position:absolute;left:0;right:0;top:100%;z-index:5}
+.match-list li{padding:8px 10px;font-size:14px;border-radius:7px;cursor:pointer;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.match-list li:hover,.match-list li.hi{background:var(--acc-soft)}
 #match-modal-empty{padding:2px 0;font-size:13px}
 .opts-panel{border-left:4px solid #94a3b8}
 /* collapsible "other input formats" (UX audit 2026-10-03 pt.1): photo/PDF/audio
@@ -513,6 +523,10 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
   border:1px solid #fde68a;background:#fffbeb;color:#92400e;font-size:12.5px;font-weight:600;
   cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums}
 .run-badge .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);animation:badgepulse 1.1s infinite}
+/* 2026-12-11: the "⇱" job affordance (batch filings) — the chip points to the
+   Tâches live follow card; empty span (single-work flow) collapses to 0. */
+.run-chip-ico{font-size:12px;line-height:1;width:0;overflow:hidden}
+.run-badge.hint .run-chip-ico{width:auto}
 .run-badge.done{border-color:#bbf7d0;background:#f0fdf4;color:#15803d}
 .run-badge.done .dot{animation:none;background:var(--ok)}
 @keyframes badgepulse{0%,100%{opacity:1}50%{opacity:.3}}

@@ -198,15 +198,21 @@ async def _stage_submission_payloads(
             "analysis_id": analysis_id}
 
 def _job_handle(job_id: int, job: dict, analysis: dict) -> dict:
-    return {"job_id": job_id,
-            "job_status": job.get("status"),
-            "job_kind": job.get("kind"),
-            "analysis_id": job.get("analysis_id"),
-            "submission_id": job.get("submission_id"),
-            "created_at": job.get("created_at"),
-            "enqueued": True,
-            "follow_url": f"/api/jobs/{job_id}/events",
-            "analysis": db.enrich_analysis(analysis) if analysis else None}
+    out = {"job_id": job_id,
+           "job_status": job.get("status"),
+           "job_kind": job.get("kind"),
+           "analysis_id": job.get("analysis_id"),
+           "submission_id": job.get("submission_id"),
+           "created_at": job.get("created_at"),
+           "enqueued": True,
+           "follow_url": f"/api/jobs/{job_id}/events",
+           "analysis": db.enrich_analysis(analysis) if analysis else None}
+    # 2026-12-11: queue position in the handle — the batch CTA shows the
+    # waiting position IMMEDIATELY (the batch flow does not open the SSE
+    # stream whose `meta` event is the only other carrier of queue_pos).
+    out["queue_pos"] = (db.job_queue_positions().get(job_id)
+                        if job.get("status") == "queued" else None)
+    return out
 
 async def _enqueue_and_handle(kind: str, payload: dict,
                               submission_id: int, analysis_id: int,

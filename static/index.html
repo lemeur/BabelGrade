@@ -175,9 +175,11 @@
       </div>
     </div>
     <!-- point 9: background-analysis chip — visible from EVERY view while an
-         analysis runs (click → back to the Analyze view) -->
+         analysis runs. Single work: click → back to the Analyze view. Batch
+         filings (2026-12-11): the chip tracks a JOB — the "⇱" icon signals
+         that it points to the Tâches queue's live follow card instead. -->
     <div class="run-chip-wrap hide" id="run-chip-wrap">
-      <button class="run-badge" id="run-chip"><span class="dot"></span><span id="run-chip-label" aria-live="polite">…</span></button>
+      <button class="run-badge" id="run-chip"><span class="dot"></span><span class="run-chip-ico" aria-hidden="true"></span><span id="run-chip-label" aria-live="polite">…</span></button>
     </div>
     <div class="badges">
       <span class="badge" id="badge-llm"><span class="dot"></span>LLM…</span>
@@ -608,8 +610,13 @@
         <span class="muted" style="font-size:12px" data-i18n="hist.matchAddNote">Creates the student in the class and links this work to them.</span>
       </div>
       <label style="display:block;font-size:13px;margin:10px 0 6px" for="match-stu-input" data-i18n="hist.matchStudents">Class list</label>
-      <input type="text" id="match-stu-input" list="match-stu-list" data-i18n-ph="ph.matchStudent" placeholder="Type the student's name" style="width:100%">
-      <datalist id="match-stu-list"></datalist>
+      <div class="match-picker">
+        <input type="text" id="match-stu-input" data-i18n-ph="ph.matchStudent" placeholder="Type the student's name" style="width:100%">
+        <!-- 2026-12-11 (tibo): the <datalist> was a TEXT BOX, not a dropdown —
+             now a filtered LIST: typing narrows the class roster, an option is
+             picked by click or ArrowDown/Enter (custom #match-stu-list). -->
+        <ul id="match-stu-list" class="match-list hide" role="listbox"></ul>
+      </div>
       <p id="match-modal-empty" class="muted hide" style="margin:8px 0 0;font-size:13px" data-i18n="hist.matchEmpty"></p>
       <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
         <button class="btn" id="match-confirm" disabled data-i18n="hist.matchConfirm">Confirm</button>

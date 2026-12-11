@@ -141,6 +141,14 @@ with TestClient(app, raise_server_exceptions=True) as c1:
     check("written batch accepted", r.status_code == 200
           and r.json().get("enqueued") is True, r.text[:200])
     h = r.json()
+    # 2026-12-11: the handle carries the queue position (the batch CTA shows
+    # the waiting position IMMEDIATELY — the batch flow does not open the
+    # SSE stream whose `meta` event is the only other carrier of queue_pos).
+    check("batch handle carries queue_pos (None or a 1-based int)",
+          "queue_pos" in h and (h["queue_pos"] is None
+                                or isinstance(h["queue_pos"], int)
+                                and h["queue_pos"] >= 1),
+          json.dumps(h))
     sub_w = h["submission_id"]
     sub = db.get_submission(sub_w)
     check("batch submission has student_id NULL", sub and sub["student_id"] is None,

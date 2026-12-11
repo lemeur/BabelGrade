@@ -31,9 +31,10 @@ Covers:
      + the 🔍 active-count badge + Reset
   3. suggested state -> ✓ Confirm applies the AI suggestion via PUT /match
      (teacher audit) -> badge gone, student linked
-  4. ↪ Change opens the pick-the-student modal: datalist input (class roster
-     autocomplete), confirm disabled for free text, enabled on a known name ->
-     re-binds to the typed student
+  4. ↪ Change opens the pick-the-student modal: FILTERED DROPDOWN input
+    (typing narrows the class-roster list, a row is picked by click/Enter) —
+    confirm disabled for free text, enabled on a known name -> re-binds to
+    the picked student
   5. unknown state -> banner "{n} identified…" + pre-filled input +
      "Add this student" button -> creates the student in the class + binds
   6. unmatched state -> banner "student not identified" + empty input
@@ -207,7 +208,7 @@ with sync_playwright() as pw:
             const tr=document.querySelector(`#hist tr[data-sub="${sub}"]`);
             return !!(tr && tr.querySelector('.match-await')); }""", subA))
 
-    # ---- 4. ↪ Change -> searchable modal (datalist) -----------------------
+    # ---- 4. ↪ Change -> searchable modal (FILTERED DROPDOWN) --------------
     j("document.querySelector('#hist-unmatched').click()"); pg.wait_for_timeout(500)
     j("""async (sub) => {
       document.querySelector(`#hist tr[data-sub="${sub}"] [data-match-change]`).click();
@@ -220,34 +221,51 @@ with sync_playwright() as pw:
             const b=document.querySelector('#match-ai-banner');
             return !!(b && !b.classList.contains('hide')
                       && /non identifié/i.test(b.textContent)); }"""))
-    check("modal: searchable input + datalist, empty for an unmatched work",
+    check("modal: input + dropdown list, empty for an unmatched work",
           j("""() => {
             const i=document.querySelector('#match-stu-input'),
                   d=document.querySelector('#match-stu-list');
-            return !!(i && d && i.value === ''); }"""))
-    opts = j("""() => [...document.querySelectorAll('#match-stu-list option')]
-      .map(o => o.value)""")
-    check("modal: datalist lists the class roster (both students)",
-          S1 in opts and S2 in opts, opts)
+            return !!(i && d && d.tagName === 'UL' && i.value === ''); }"""))
+    rows = j("""() => [...document.querySelectorAll('#match-stu-list li')]
+      .map(li => li.dataset.name)""")
+    check("dropdown lists the class roster (both students, empty query)",
+          S1 in rows and S2 in rows, rows)
+    check("dropdown is VISIBLE (a list, not a silent datalist)",
+          not j("document.querySelector('#match-stu-list').classList.contains('hide')"))
     check("modal: no add-student row for an unmatched work",
           j("document.querySelector('#match-add-row').classList.contains('hide')"))
-    # free text that matches no student -> confirm stays disabled
+    # free text that matches no student -> list empty + Confirm disabled
     pg.fill("#match-stu-input", "Quelqu'un d'autre")
+    pg.wait_for_timeout(200)
     check("modal: free text keeps Confirm disabled",
           j("document.querySelector('#match-confirm').disabled"))
+    check("modal: free text narrows the list to zero rows",
+          j("document.querySelectorAll('#match-stu-list li').length") == 0)
     check("modal: 'not in the class list' hint",
           j("""() => {
             const e=document.querySelector('#match-modal-empty');
             return !!(e && !e.classList.contains('hide')
                       && /liste de la classe/i.test(e.textContent)); }"""))
-    # typing a known name -> Confirm enables (the autocomplete selection)
-    pg.fill("#match-stu-input", S2)
+    # typing a partial known name -> the list NARROWS to the matching rows
+    pg.fill("#match-stu-input", "Alpha")
     pg.wait_for_timeout(200)
-    j("""() => { const b=document.querySelector('#match-confirm');
-      if(!b.disabled) b.click(); return !b.disabled; }""")
+    rows2 = j("""() => [...document.querySelectorAll('#match-stu-list li')]
+      .map(li => li.dataset.name)""")
+    check("modal: typing 'Alpha' narrows the list to the matching student",
+          rows2 == [S1], rows2)
+    # picking the row (click) -> the name commits into the input + Confirm enables
+    j("""() => { document.querySelector('#match-stu-list li').click();
+      return true; }""")
+    pg.wait_for_timeout(200)
+    check("modal: clicking a row commits its name into the input",
+          j("document.querySelector('#match-stu-input').value") == S1)
+    check("modal: Confirm enabled after picking a known student",
+          not j("document.querySelector('#match-confirm').disabled"))
+    # re-bind to S1 (the picked student)
+    j("document.querySelector('#match-confirm').click()")
     pg.wait_for_timeout(900)
     linkedB = j("async (sub) => (await fetch('/api/submissions/'+sub)).json().then(r=>r.student_id)", subB)
-    check("modal: confirm re-binds to the typed student", linkedB == stu2["id"], linkedB)
+    check("modal: confirm re-binds to the picked student", linkedB == stu1["id"], linkedB)
     check("row B: modal closed + badge gone",
           j("document.querySelector('#match-overlay').classList.contains('hide')")
           and not j("""async (sub) => {
