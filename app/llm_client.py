@@ -30,6 +30,65 @@ _MAX_RETRIES = 3
 
 logger = logging.getLogger("elt.llm")
 
+# 2026-12-11: halogen-qwen4 (http://192.168.1.29:8731) rejects with HTTP 400
+# any single image whose RAW pixel count exceeds 14,745,600 before its own
+# server-side resize ("image is WxH; the limit before resizing is 14745600
+# pixels"). Real student copy photos (3588x4658 = 16.7 MP) trip it, while the
+# default SGLang qwen38 accepted them. Policy: keep the longest side at
+# 3000 px (worst case 3000x3000 = 9 MP, far under the limit; ~1000 visual
+# tokens at the ~560px patch size) and JPEG q85 — plenty for OCR/rubric work
+# on a written copy, and it keeps the data-URL payloads small on the LAN.
+_IMG_MAX_SIDE = 3000
+_IMG_MAX_PIXELS = 14_745_600
+_IMG_JPEG_QUALITY = 85
+
+
+def _fit_images_in_messages(body: dict) -> dict:
+    """In-place-safe: shrink oversized inline base64 images in a chat body.
+
+    The server rejects images above its raw-pixel cap, so any data-URL whose
+    decoded size exceeds it is re-encoded smaller (longest side capped).
+    Non-data URLs (http/https, remote) are left untouched. Returns the same
+    body object; messages without images are returned as-is.
+    """
+    import base64
+    import io
+    from PIL import Image
+
+    for msg in body.get("messages", []):
+        content = msg.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if part.get("type") != "image_url":
+                continue
+            url = (part.get("image_url") or {}).get("url") or ""
+            if not url.startswith("data:image/"):
+                continue
+            try:
+                b64 = url.split(",", 1)[1]
+                raw = base64.b64decode(b64)
+                img = Image.open(io.BytesIO(raw))
+                w, h = img.size
+                if w * h >= _IMG_MAX_PIXELS or max(w, h) > _IMG_MAX_SIDE:
+                    scale = min(1.0, _IMG_MAX_SIDE / max(w, h))
+                    img = img.convert("RGB").resize(
+                        (max(1, round(w * scale)), max(1, round(h * scale))))
+                    buf = io.BytesIO()
+                    img.save(buf, "JPEG", quality=_IMG_JPEG_QUALITY)
+                    part["image_url"]["url"] = (
+                        "data:image/jpeg;base64,"
+                        + base64.b64encode(buf.getvalue()).decode())
+                    logger.info(
+                        "elt.llm | resized inline image %dx%d -> %dx%d before "
+                        "send (server raw-pixel cap %d)",
+                        w, h, *img.size, _IMG_MAX_PIXELS)
+            except Exception as e:
+                logger.warning("elt.llm | image pre-fit failed (%s), sending "
+                               "original: %s", type(e).__name__,
+                               (url[:40] + "…") if len(url) > 40 else url)
+    return body
+
 
 def _active_server() -> tuple[str, str, str]:
     """Resolve the active LLM backend at call time -> (base_url, model, api_key).
@@ -63,8 +122,8 @@ def _post(path: str, body: dict, timeout: int = _TIMEOUT) -> dict:
     if key:
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(
-        base + path, data=json.dumps(body).encode(), headers=headers,
-        method="POST")
+        base + path, data=json.dumps(_fit_images_in_messages(body)).encode(),
+        headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode())
 
@@ -76,7 +135,9 @@ def _post_stream(path: str, body: dict, timeout: int = _TIMEOUT):
     if key:
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(
-        base + path, data=json.dumps(body).encode(), headers=headers, method="POST")
+        base + path,
+        data=json.dumps(_fit_images_in_messages(body)).encode(),
+        headers=headers, method="POST")
     return urllib.request.urlopen(req, timeout=timeout)
 
 
