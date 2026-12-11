@@ -188,6 +188,13 @@ function toast(msg,ms=3500){const t=$('#toast');t.innerHTML=msg;t.classList.add(
    to the green "done in N s" state (visible from every view) and a toast
    announces completion. 'error' does the same in red. */
 const RUNOBJ={active:false,t0:null,doneAt:null,el:null,elErr:false,queuePos:null,jobId:null};
+/* 2026-12-11 (tibo): session override of the accordion's open step, WITHOUT
+   touching the persisted 'babelgrade-wiz-step' preference (so a page reload
+   restores the teacher's last step). Non-null = wizSync opens nothing (the
+   whole plan collapses) so the LIVE stream #work gets the screen while the
+   run is in flight; it is cleared on the run's terminal state so a NEW run
+   (which re-reads the form) can re-open its step. */
+let _wizForceClosed=false;
 function fmtClock(sec){sec=Math.max(0,Math.round(sec));const m=Math.floor(sec/60),s=sec%60;
   return m+':'+String(s).padStart(2,'0');}
 function runChipSet(){
@@ -231,6 +238,10 @@ function finishRunClock(ok,errMsg){
   else{RUNOBJ.elErr=true;runChipShow();setTimeout(runChipHide,6000);}
   const c=$('#work-clock');
   if(c&&RUNOBJ.t0)c.textContent=fmtClock(((RUNOBJ.doneAt||Date.now())-RUNOBJ.t0)/1000);
+  /* 2026-12-11 (tibo): the run ended — release the accordion collapse so a
+     NEW run (which re-reads the form) can re-open its step, and the persisted
+     step preference is no longer overridden. */
+  if(_wizForceClosed){_wizForceClosed=false;wizSync();}
 }
 function goEvaluate(){
   navGo('evaluator',null,{scroll:true});
@@ -2299,6 +2310,10 @@ function wizFilled(){
 }
 function wizOpen(n,scroll){
   if(n<0)n=0;if(n>3)n=3;   /* n=0 = every panel closed */
+  /* 2026-12-11 (tibo): an explicit step open/click lifts the run collapse —
+     otherwise the next repaint (scroll/resize tick) would re-collapse it and
+     the teacher could never open a step to edit during a run. */
+  if(_wizForceClosed&&n!==0){_wizForceClosed=false;}
   wizSaveStep(n);
   const p=n?$(WIZ_PANELS[n-1]):null;
   /* scroll-margin-top (CSS) clears the sticky header + sticky .wz-steps, so
@@ -2309,7 +2324,7 @@ function wizOpen(n,scroll){
 function wizSync(){
   if(!$('#view-analyze')||$('#view-analyze').classList.contains('hide'))return;
   /* display-only: open/cur + badges + hints + the CTA band. */
-  const n=wizStep();
+  const n=_wizForceClosed?0:wizStep();
   const filled=wizFilled();
   $$('.acc-item').forEach((it,i)=>{
     const on=(i+1)===n;
@@ -3106,6 +3121,11 @@ $('#run').onclick=async()=>{
     return _reqFlash('#work-panel','an.missingWorkWritten');
   /* point 9: the run is DECOUPLED from the view — #run stays enabled, the
      teacher may navigate away; the SSE keeps streaming in the background. */
+  /* 2026-12-11 (tibo): the run IS the priority now — collapse the accordion
+     (every step, including step 3) so the LIVE stream #work takes the screen
+     instead of the form the teacher already filled. Session-only override,
+     the persisted step preference survives a reload; cleared on terminal. */
+  _wizForceClosed=true;wizSync();
   RUNOBJ.active=true;
   $('#work').classList.remove('hide');$('#report').innerHTML='';
   /* round 4: a fresh run clears the old report → the sticky accordion plan +
@@ -4011,6 +4031,9 @@ $('#run-eval').onclick=async()=>{
   if(KIND==='written')currenasgnFiles.forEach(f=>fd.append('images',f));
   if(KIND==='oral')fd.append('audio',currentAudio);
   $('#run-eval').disabled=true;$('#work').classList.remove('hide');$('#report').innerHTML='';
+  /* 2026-12-11 (tibo): same as #run — collapse the accordion during the run
+     so the live card #work takes the screen. Cleared on terminal state. */
+  _wizForceClosed=true;wizSync();
   /* round 4: a fresh run clears the old report → the sticky accordion plan +
      mobile CTA band come back. */
   $('#view-analyze').classList.remove('report-open');
