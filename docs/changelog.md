@@ -8,6 +8,27 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-11 — Accordéon : tout se replie au lancement d'un run (`70ace1e`, branch `batch-eval`)
+
+Demande tibo (2026-12-11) : après avoir cliqué sur « Analyser avec l'IA »,
+l'étape 3 de l'accordéon restait ouverte au-dessus du stream live — il
+voulait que l'analyse (ce qui s'écrit en direct) prenne l'écran.
+
+Fix : override de session `_wizForceClosed`, posé au début du run (`#run`
+ET `#run-eval`, après leurs gardes) et consulté par `wizSync()` — tant
+qu'il est vrai, TOUTES les étapes sont fermées. Override de session uniquement
+: la préférence persistée `babelgrade-wiz-step` n'est jamais écrasée (un
+rechargement restaure la dernière étape de l'enseignant). Levé à l'état
+terminal du run (`finishRunClock`, point central des deux flux) et par un
+clic explicite sur une étape (on peut donc éditer une étape en cours de
+run). Le flux batch (`batchRun`) reste inchangé — l'enseignant enchaîne
+les remises là.
+
+Test `tests/test_wiz_collapse_on_run.py` (9 checks live, 390×844,
+CANONICAL) : tout se replie au run start, se rouvre au terminal, préférence
+= 3 préservée, tap explicite lève le repli. Régressions : suites
+accordéon 9/9 + 10/10, wizard 26/26 + 7/7.
+
 ## 2026-12-11 — UX mobile : vue run en direct (CTA band + run-chip) (`ce03a9a`, branch `batch-eval`)
 
 Demande tibo (téléphone) : juste après avoir lancé l'analyse, le tap sur le

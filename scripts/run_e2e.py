@@ -136,6 +136,9 @@ CANONICAL = [
     # 2026-12-11 (tibo mobile) — live run view: CTA band static while #work
     # live + run-chip lands on the stream; 390px touch context, no LLM run
     "test_live_follow_mobile.py",
+    # 2026-12-11 (tibo) — accordion collapses on run start, reopens on
+    # terminal (session override, persisted step preference untouched)
+    "test_wiz_collapse_on_run.py",
 ]
 
 
