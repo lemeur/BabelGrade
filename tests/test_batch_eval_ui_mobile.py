@@ -150,7 +150,82 @@ with sync_playwright() as pw:
           pg.evaluate("!document.querySelector('#view-analyze .card.an-actions')"
                       ".classList.contains('cta-waiting')"))
 
+    # ---- 2026-12-11 (tibo, bug 1): the header chip → Tâches live card on
+    #      touch. The live follow card now LEADS the Tâches view (DOM order,
+    #      above the queue table) — when it sat after the 100-row table the
+    #      chip's one-shot scrollIntoView raced the async table render and
+    #      the card was below the fold on a phone.
+    check("follow card LEADS the Tâches view (DOM order)",
+          pg.evaluate("""() => {
+            const v = document.querySelector('#view-jobs');
+            return !!v && v.querySelector('.card') === document.querySelector('#job-follow'); }"""))
+    chip = pg.evaluate("""() => {
+        const r = document.querySelector('#run-chip').getBoundingClientRect();
+        return {x: Math.round(r.left + r.width/2), y: Math.round(r.top + r.height/2)}; }""")
+    pg.touchscreen.tap(chip["x"], chip["y"])
+    pg.wait_for_timeout(1200)
+    chippos = pg.evaluate("""() => {
+        const f = document.querySelector('#job-follow');
+        const fr = f.getBoundingClientRect();
+        const tbl = document.querySelector('#view-jobs .tbl-wrap');
+        const tr = tbl ? tbl.getBoundingClientRect() : null;
+        return {
+            hash: location.hash,
+            cardHidden: f.classList.contains('hide'),
+            cardTop: Math.round(fr.top),
+            aboveTable: tr ? fr.top < tr.top : null,
+        }; }""")
+    check("chip TOUCH tap → Tâches view (hash #jobs)", chippos["hash"] == "#jobs", chippos)
+    check("chip TOUCH tap → follow card visible", not chippos["cardHidden"], chippos)
+    check("chip TOUCH tap → follow card in the viewport (not below the fold)",
+          0 <= chippos["cardTop"] < 800, chippos)
+    check("chip TOUCH tap → follow card above the queue table", chippos["aboveTable"], chippos)
+
+    # ---- 2026-12-11 (tibo, bug 2): the student box is a real DROPDOWN on
+    #      touch — the ▾ chevron is the affordance; the box re-opens the
+    #      class list on tap even when empty (the list previously closed on
+    #      outside tap and nothing could re-open it without a keystroke).
+    pg.evaluate("navGo('home', null)"); pg.wait_for_timeout(400)
+    sub1 = pg.evaluate("""async () => {
+        const a = await (await fetch('/api/analyses?unmatched=1')).json();
+        const mine = a.filter(x => x.classroom === '""" + CLASS + """');
+        return mine.length ? mine[0].id : null; }""")
+    pg.evaluate("sid => matchChange(sid)", sub1)
+    pg.wait_for_selector("#match-overlay:not(.hide)", timeout=10000)
+    pg.wait_for_timeout(300)
+    pick = pg.evaluate("""() => {
+        const chev = document.querySelector('#match-stu-toggle');
+        const cr = chev.getBoundingClientRect();
+        return {
+            chevronVisible: !!chev && getComputedStyle(chev).display !== 'none',
+            x: Math.round(cr.left + cr.width/2), y: Math.round(cr.top + cr.height/2),
+            rows: document.querySelectorAll('#match-stu-list li').length,
+            listHidden: document.querySelector('#match-stu-list').classList.contains('hide'),
+        }; }""")
+    check("picker: the ▾ chevron affordance is on the student box",
+          pick["chevronVisible"], pick)
+    check("picker: the class list is open on modal open (≥3 students)",
+          pick["rows"] >= 3 and not pick["listHidden"], pick)
+    pg.touchscreen.tap(pick["x"], pick["y"]); pg.wait_for_timeout(250)
+    check("picker: chevron tap CLOSES the list",
+          pg.evaluate("document.querySelector('#match-stu-list').classList.contains('hide')"))
+    box = pg.evaluate("""() => {
+        const r = document.querySelector('#match-stu-input').getBoundingClientRect();
+        return {x: Math.round(r.left + r.width/2), y: Math.round(r.top + r.height/2)}; }""")
+    pg.touchscreen.tap(box["x"], box["y"]); pg.wait_for_timeout(250)
+    reopened = pg.evaluate("""() => ({
+        hidden: document.querySelector('#match-stu-list').classList.contains('hide'),
+        rows: document.querySelectorAll('#match-stu-list li').length })""")
+    check("picker: tapping the box RE-OPENS the class list (empty box, scrollable)",
+          not reopened["hidden"] and reopened["rows"] >= 3, reopened)
+
     teardown_rows(pg, CLASS)
+    # 2026-12-11: the picker fixture students
+    pg.evaluate("""async (cls) => {
+        const st = await (await fetch('/api/students')).json();
+        for (const x of st.filter(x => x.classroom === cls))
+          { try { await fetch('/api/students/' + x.id, {method:'DELETE'}); } catch(_) {} }
+    }""", CLASS)
     check("no JS errors", not errs, errs[:3])
     ctx.close(); browser.close()
 

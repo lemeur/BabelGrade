@@ -421,9 +421,18 @@ button.btn.ai:disabled{opacity:.55;cursor:default}
    input + custom <ul> list (replaces the <datalist>, which behaved as a
    plain text box: no visible list, no reliable filtering). */
 .match-picker{position:relative}
-#match-stu-input{border:1px solid var(--line);border-radius:9px;padding:8px 10px;
+#match-stu-input{border:1px solid var(--line);border-radius:9px;padding:8px 34px 8px 10px;
   font-size:14px;background:#fff;width:100%;box-sizing:border-box}
 #match-stu-input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+/* 2026-12-11 (tibo, bug 2): the ▾ chevron = the DROPDOWN AFFORDANCE on the
+   pick-the-student box. Without it, a closed/empty box read as a plain text
+   input and the teacher had no way to re-open the list to scroll the class
+   (tapping the box only focused it — the list re-opened on keydown only).
+   Tapping the chevron toggles #match-stu-list (see ui-history.js). */
+.match-chev{position:absolute;right:6px;top:50%;transform:translateY(-50%);
+  width:28px;height:28px;border:0;background:transparent;color:var(--muted);
+  font-size:15px;line-height:1;cursor:pointer;padding:0;border-radius:7px}
+.match-chev:active{color:var(--acc);background:var(--acc-soft)}
 .match-list{list-style:none;margin:4px 0 0;padding:4px;max-height:220px;overflow:auto;
   border:1px solid var(--line);border-radius:10px;background:#fff;box-shadow:var(--shadow);
   position:absolute;left:0;right:0;top:100%;z-index:5}

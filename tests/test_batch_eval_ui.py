@@ -169,6 +169,14 @@ with sync_playwright() as pw:
     check("chip click → Tâches view (hash #jobs)", pg.evaluate("location.hash") == "#jobs")
     check("chip click → follow card is open",
           pg.evaluate("!document.querySelector('#job-follow').classList.contains('hide')"))
+    # 2026-12-11 (tibo, bug 1): the live follow card LEADS the Tâches view
+    # (above the queue table) — on a phone it was below the fold and the
+    # chip's one-shot scrollIntoView raced the async table render.
+    check("follow card is the FIRST card of the Tâches view (above the queue)",
+          pg.evaluate("""() => {
+            const v = document.querySelector('#view-jobs');
+            const first = v.querySelector('.card');
+            return first === document.querySelector('#job-follow'); }"""))
     # back to the evaluator (the persistence + teardown steps work there)
     pg.evaluate("navGo('evaluator',null,{scroll:true})"); pg.wait_for_timeout(400)
     check("no JS errors so far", not errs, errs[:3])

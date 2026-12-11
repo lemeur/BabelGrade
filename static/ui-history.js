@@ -424,6 +424,27 @@ $('#match-stu-list').addEventListener('click',e=>{
   const li=e.target.closest('li');
   if(li)_matchPickCommit(li);
 });
+/* 2026-12-11 (tibo, bug 2): the box is a DROPDOWN, not just a search field.
+   Once the list closed (outside tap / Esc / a pick), an EMPTY box offered no
+   way back to the scrollable class list — it re-opened on the NEXT keystroke
+   only, and nothing signalled that it was a dropdown. Re-opening now happens
+   on FOCUS: tapping/clicking the box (or the ▾ chevron) re-renders + shows
+   the rows for the current text. */
+$('#match-stu-input').addEventListener('focus',()=>{
+  const list=$('#match-stu-list');
+  if(!list||!((_match.roster||[]).length))return;
+  _matchPickFilter();   /* rows for the current box text (re-opens on tap) */
+  list.classList.remove('hide');
+});
+/* the ▾ chevron toggles the list: tap it while open = close, while closed
+   = focus the box (whose focus listener re-opens the list) — a big,
+   touch-friendly affordance that the plain input never had. */
+$('#match-stu-toggle').addEventListener('click',e=>{
+  e.stopPropagation();
+  const list=$('#match-stu-list');if(!list)return;
+  if(list.classList.contains('hide'))$('#match-stu-input').focus();
+  else list.classList.add('hide');
+});
 document.addEventListener('click',e=>{
   const p=$('#match-stu-list'),w=p&&p.closest('.match-picker');
   if(!p||p.classList.contains('hide')||!w)return;

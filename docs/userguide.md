@@ -351,7 +351,10 @@ associé ensuite.
 résultat de l'IA. **✓ Confirmer** l'accepte ; **↪ Changer** ouvre la modale de
 la classe — une **liste déroulante filtrée** (tapez quelques lettres du nom,
 la liste de la classe se resserre, et on choisit l'élève d'un clic) — pour
-choisir l'élève. Le choix est enregistré **enseignant** (il prévaut sur la
+choisir l'élève. Le petit **▾** à droite de la boîte est le signe du
+dropdown : en le tapant (ou en tapant la boîte, même vide) la liste de la
+classe s'ouvre et se **fait défiler** si elle est plus longue que l'écran.
+Le choix est enregistré **enseignant** (il prévaut sur la
 proposition IA). Trois situations :
 
 - **L'IA a proposé un élève de la classe** → « L'IA propose *Camille* (90 %) —

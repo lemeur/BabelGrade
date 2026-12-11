@@ -614,7 +614,12 @@
         <input type="text" id="match-stu-input" data-i18n-ph="ph.matchStudent" placeholder="Type the student's name" style="width:100%">
         <!-- 2026-12-11 (tibo): the <datalist> was a TEXT BOX, not a dropdown —
              now a filtered LIST: typing narrows the class roster, an option is
-             picked by click or ArrowDown/Enter (custom #match-stu-list). -->
+             picked by click or ArrowDown/Enter (custom #match-stu-list).
+             2026-12-11 (tibo, bug 2): the ▾ chevron on the box is the
+             DROPDOWN AFFORDANCE — without it a closed/empty box looked like a
+             plain text input, and the teacher couldn't re-open it to scroll
+             the class list. It toggles #match-stu-list on tap. -->
+        <button type="button" id="match-stu-toggle" class="match-chev" data-i18n-aria="hist.matchToggle">▾</button>
         <ul id="match-stu-list" class="match-list hide" role="listbox"></ul>
       </div>
       <p id="match-modal-empty" class="muted hide" style="margin:8px 0 0;font-size:13px" data-i18n="hist.matchEmpty"></p>
@@ -697,6 +702,29 @@
 
   <!-- ================= JOBS (async processing queue) ================= -->
   <section id="view-jobs" class="hide">
+    <!-- 2026-12-11 (tibo, bug 1): the LIVE FOLLOW CARD leads the Tâches view,
+         ABOVE the (up-to-100-row) queue table. It was after the table: when
+         the header run-chip opened it on a phone (390px), the card sat below
+         the fold and the one-shot scrollIntoView raced the async table
+         render, so the teacher landed back on the top of the queue list with
+         no visible live card ("ça ne fonctionne pas sur mobile/tactile").
+         First child = visible immediately, from any entry point; it is
+         .hide by default, so a plain nav-tab entry still shows the queue
+         first. (The header chip's scrollIntoView now has a settled DOM to
+         target on top of the position fix.) -->
+    <div class="card hide" id="job-follow">
+      <h2><span data-i18n="jobs.follow">Live job</span>
+        <span class="workmeta"><span class="clock" id="job-follow-clock">0:00</span>
+        <button class="btn sm ghost x" id="job-follow-close" data-i18n="jobs.close">✕ Close</button></span></h2>
+      <div id="job-follow-meta" class="muted" style="font-size:13px;margin:0 0 8px"></div>
+      <div id="job-follow-phases" style="margin-bottom:6px"></div>
+      <div class="streambox hide" id="job-follow-stream"></div>
+      <div id="job-follow-report"></div>
+      <p class="muted hide" id="job-follow-foot" style="margin:8px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span data-i18n="jobs.keepWorking">The job continues in the background — you can navigate away.</span>
+        <button class="btn ghost sm" id="job-json-open" style="margin-left:auto">📄 <span data-i18n="jobs.jsonBtn">Output (JSON)</span></button>
+      </p>
+    </div>
     <div class="card">
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
         <h2 style="margin:0" data-i18n="jobs.title">Processing queue</h2>
@@ -732,19 +760,6 @@
           <th scope="col"></th>
         </tr></thead><tbody></tbody></table>
       </div>
-    </div>
-    <div class="card hide" id="job-follow">
-      <h2><span data-i18n="jobs.follow">Live job</span>
-        <span class="workmeta"><span class="clock" id="job-follow-clock">0:00</span>
-        <button class="btn sm ghost x" id="job-follow-close" data-i18n="jobs.close">✕ Close</button></span></h2>
-      <div id="job-follow-meta" class="muted" style="font-size:13px;margin:0 0 8px"></div>
-      <div id="job-follow-phases" style="margin-bottom:6px"></div>
-      <div class="streambox hide" id="job-follow-stream"></div>
-      <div id="job-follow-report"></div>
-      <p class="muted hide" id="job-follow-foot" style="margin:8px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <span data-i18n="jobs.keepWorking">The job continues in the background — you can navigate away.</span>
-        <button class="btn ghost sm" id="job-json-open" style="margin-left:auto">📄 <span data-i18n="jobs.jsonBtn">Output (JSON)</span></button>
-      </p>
     </div>
   </section>
 

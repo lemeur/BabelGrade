@@ -8,6 +8,59 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-11 (suite) — Fixes mobile du lot : chip → Tâches tactile + vrai dropdown élève (branch `batch-eval`)
+
+Demande tibo (2026-12-11, sur téléphone) : sur la feature du matin,
+(1) le chip « Analyse IA en cours / terminée » → Tâches **ne fonctionnait pas
+sur mobile/tactile** ; (2) dans la modale élève, un tap **en dehors** de la
+boîte refermait le dropdown (filtre vide → liste masquée) et **rien n'indiquait
+que la boîte était un dropdown** — impossible de faire défiler les élèves avec
+la boîte vide.
+
+**Bug 1 — la carte de suivi live était sous le fold.** Le tap naviguait bien
+(`#jobs` + carte ouverte dans le DOM), mais la carte `#job-follow` était
+placée **après** le tableau de file (jusqu'à 100 lignes) : sur 390 px elle
+sortait du viewport et le `scrollIntoView` one-shot (un rAF) courait avec le
+rendu **asynchrone** du tableau (`loadJobs()` fetch) → l'enseignant retombe
+en haut de la file, sans carte visible. **Fix** : `#job-follow` est désormais
+le **premier** enfant de `#view-jobs` (carte masquée par défaut, donc une
+entrée par l'onglet Tâches est inchangée ; arrivée via le chip ou le ▶ d'une
+ligne, elle est immédiatement en tête, au-dessus du tableau, sans dépendre
+d'un scroll). Vérifié E2E 390×844 tactile : `cardTop` en viewport + au-dessus
+de `.tbl-wrap`.
+
+**Bug 2 — la boîte élève était une boîte texte déguisée en dropdown.** La
+liste ne se rouvrait que sur **frappe** (l'event `input`) : après un tap
+extérieur (fermeture), l'input au focus ne la relançait pas, et aucun signe
+visuel (chevron) ne disait que c'était un dropdown. **Fix** :
+- `#match-stu-toggle` (`▾`, `.match-chev`) ajouté sur la boîte = l'affordance
+  du dropdown ; tap = toggle (ferme si ouverte, sinon focus la boîte qui la
+  rouvre) ; `aria-label` i18n `hist.matchToggle` ×4.
+- listener `focus` sur `#match-stu-input` : un tap/clic sur la boîte (même
+  vide) re-rend + **rouvre** la liste filtrée sur le texte courant → la liste
+  reste parcourable/scrollable (max-height 220 px, scroll interne) quel que
+  soit l'état du filtre.
+- `#match-stu-input` : `padding-right` 34 px (le chevron vit dans le padding).
+
+### Fichiers
+- `static/index.html` : `#job-follow` déplacé en tête de `#view-jobs`
+  (commentaire de cause) + `#match-stu-toggle` (commentaire de cause).
+- `static/style.css` : `.match-chev` (+ `:active`) + padding du input.
+- `static/ui-history.js` : `focus` → réouverture de la liste + toggle
+  `#match-stu-toggle` (stopPropagation, ne déclenche pas le « tap extérieur »
+  qui masquerait la liste).
+- `static/ui-i18n.js` : `hist.matchToggle` ×4 (aria-label du chevron).
+- `tests/test_batch_eval_ui.py` +1 check (la carte est la 1ʳᵉ carte de la
+  vue Tâches) — 27/27.
+- `tests/test_batch_eval_ui_mobile.py` +9 checks (390×844 tactile) : carte en
+  tête du DOM ; **tap tactile** du chip → `#jobs` + carte visible **en
+  viewport** et au-dessus du tableau ; chevron présent ; liste ouverte à
+  l'ouverture de la modale ; tap chevron → fermeture ; **tap boîte vide →
+  réouverture** de la liste scrollable — 19/19.
+- `tests/test_batch_eval_ui_match.py` 39/39 + `test_v5_queue_position_ui` 10/10
+  inchangés (le ▶ ligne → `scrollIntoView` reste valide, la carte est juste
+  plus haut dans le DOM).
+
 ## 2026-12-11 — Lot : feedback immédiat + chip → Tâches + élève en liste déroulante (branch `batch-eval`)
 
 Demande tibo (2026-12-11) : trois retours du mode « Par lot » :
