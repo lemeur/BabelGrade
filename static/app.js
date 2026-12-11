@@ -3184,7 +3184,22 @@ $('#run-chip').addEventListener('click',()=>{
     requestAnimationFrame(()=>{$('#job-follow').scrollIntoView(
       {behavior:'smooth',block:'start'});});
   }
-  else goEvaluate();
+  else{
+    goEvaluate();
+    /* 2026-12-11 (tibo): single-work run — the chip must land on the LIVE
+       analysis stream (#work, the text being written), NOT at the top of
+       the form; only when the run already finished, land on the report. */
+    requestAnimationFrame(()=>{
+      const w=$('#work');
+      if(w&&!w.classList.contains('hide'))
+        w.scrollIntoView({behavior:'smooth',block:'start'});
+      else{
+        const r=$('#report');
+        if(r&&r.children.length)
+          r.scrollIntoView({behavior:'smooth',block:'start'});
+      }
+    });
+  }
 });
 $('#work-back').addEventListener('click',()=>{$('#nav').querySelector('button[data-view="history"]').click();});
 

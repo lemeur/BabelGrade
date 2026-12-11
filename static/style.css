@@ -463,6 +463,16 @@ button.btn.ai:disabled{opacity:.55;cursor:default}
   #view-analyze.report-open .card.an-actions{position:static}
 }
 .an-actions{margin-bottom:0}
+/* 2026-12-11 (tibo): while the LIVE analysis card (#work, "Working…") is on
+   screen, the mobile CTA band must NOT float sticky-bottom over it — the
+   teacher is reading the analysis as it is being written, and the pinned
+   band sat on top of the stream's first lines when scrolling down. #work
+   is the .hide/.no-hide sibling of the band on every run start/finish, so
+   :has() tracks the live state without JS. Static = the band stays in flow
+   above the stream, still reachable by scrolling. */
+@media (max-width:760px){
+  .card.an-actions:has(+ #work:not(.hide)){position:static}
+}
 /* 2026-11-28 round 3: the band's own layout lives in CSS (not the inline
    style) so .cta-waiting{display:none} actually wins — an inline
    display:flex used to keep the band visible at all times (M2 broken). */
@@ -523,6 +533,10 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 /* the sticky app header (~88px) would otherwise cover the follow card's own
    header (clock + meta) when scrollIntoView snaps the card to the top. */
 #job-follow{scroll-margin-top:104px}
+/* 2026-12-11 (tibo): same for the LIVE analysis card (#work) — the header
+   run-chip scrolls it into view; without the offset its "Working…" header
+   lands under the sticky header. */
+#work{scroll-margin-top:104px}
 .progress{height:4px;background:var(--line);border-radius:4px;overflow:hidden;margin:10px 0}
 .progress i{display:block;height:100%;width:30%;background:var(--acc);animation:slide 1.2s infinite}
 /* point 9: background-analysis chip (header, visible from every view) + work-card clock */
