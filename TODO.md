@@ -1,7 +1,8 @@
 # TODO
 
 Travail restant sur BabelGrade, par priorité. L'historique des livraisons
-(P0–P2, audit UX/a11y 5 vagues, accordéon évaluateur) est dans
+(P0–P2, audit UX/a11y 5 vagues, accordéon évaluateur, migrations versionnées,
+mode « Évaluer par lot ») est dans
 [docs/changelog.md](docs/changelog.md). Recette de vérification en bas.
 
 ## Open
