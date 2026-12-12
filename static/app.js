@@ -135,6 +135,7 @@ async function authBoot(){
   try{me=await api('/api/auth/me');}
   catch(e){toast('⚠ '+e.message);return;}
   AUTH_STATE={user:me.user,has_account:!!me.has_account};
+  syncUsersMenu();
   if(me.user){
     $('#user-chip-wrap').classList.remove('hide');
     $('#user-chip-name').textContent=me.user.username;
@@ -795,6 +796,7 @@ menuData.addEventListener('click',async e=>{
   if(act==='import'){$('#menu-import-file').click();return;}
   if(act==='purge'){openStudentPurge();return;}
   if(act==='db'){openDbPanel();return;}
+  if(act==='users'){openUsersPanel();return;}
   if(act==='reset'||act==='wipe'){
     const wipe=act==='wipe';
     const msg=wipe?t('menu.confirmWipe'):t('menu.confirmReset');
@@ -1002,6 +1004,148 @@ $('#spurge-cancel').onclick=closeStudentPurge;
 $('#student-purge-overlay').addEventListener('click',e=>{if(e.target===e.currentTarget)closeStudentPurge();});
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!$('#student-purge-overlay').classList.contains('hide'))closeStudentPurge();});
+
+/* ---------------- Accounts (admin account management, 2026-12-12) ---------
+   Three overlays off the Data menu (admin-only; the menu item itself is
+   hidden for the 'user' role): #users-overlay (list + per-account actions),
+   #user-new-overlay (create), #user-del-overlay (delete: wipe vs orphan).
+   The admin surface mirrors the backend guards: a 'user' role gets 403 on
+   every /api/users* route, the last admin cannot be demoted/deleted, and no
+   account may delete itself. */
+function _usersFmtSince(iso){
+  const d=(iso||'').slice(0,10);return d?t('users.since')+' '+d:'';
+}
+/* Hide the "Accounts" menu item unless the logged-in role is admin. Runs on
+   every authBoot (login / register / logout / reload) so a demoted admin
+   loses the entry immediately without a page refresh. */
+function syncUsersMenu(){
+  const it=$('#menu-users-item');if(!it)return;
+  const admin=AUTH_STATE.user&&(AUTH_STATE.user.role||'user')==='admin';
+  it.style.display=admin?'':'none';
+}
+function openUsersPanel(){
+  $('#users-overlay').classList.remove('hide');
+  $('#users-list').innerHTML='<div class="muted" style="font-size:13px">…</div>';
+  usersLoad();
+}
+function closeUsersPanel(){$('#users-overlay').classList.add('hide');}
+async function usersLoad(){
+  const box=$('#users-list');
+  try{
+    const r=await api('/api/users');
+    const meId=r.me, users=r.users||[];
+    box.innerHTML='<div class="muted" style="font-size:12px;margin-bottom:6px">'+
+      esc(t('users.count').replace('{n}',users.length))+'</div>'+
+      users.map(u=>{
+        const isMe=u.id===meId, isAdmin=(u.role||'user')==='admin';
+        const rolePill=isAdmin
+          ?'<span class="pill" style="margin-left:6px">'+t('users.roleAdmin')+'</span>'
+          :'<span class="pill muted" style="margin-left:6px">'+t('users.roleUser')+'</span>';
+        const you=isMe?' <span class="muted" style="font-size:12px">'+t('users.you')+'</span>':'';
+        const lastAdmin=isAdmin&&users.filter(x=>(x.role||'user')==='admin').length===1
+          ?' <span class="muted" style="font-size:12px">'+t('users.lastAdmin')+'</span>':'';
+        /* a non-self admin can act on this row; a 'user' self has no actions
+           (the route 403s) and a self-admin cannot demote/delete itself. */
+        const canAct=!isMe;
+        const actions=canAct
+          ?'<button class="btn ghost sm" data-usr-role="'+u.id+'" data-cur="'+(u.role||'user')+'" style="padding:2px 8px" title="">✎</button>'
+          +'<button class="btn ghost sm" data-usr-pw="'+u.id+'" data-nm="'+esc(u.username)+'" style="padding:2px 8px" title="">🔑</button>'
+          +'<button class="btn danger sm" data-usr-del="'+u.id+'" data-nm="'+esc(u.username)+'" style="padding:2px 8px">✕</button>'
+          :'';
+        return '<div style="display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:wrap">'
+          +'<span style="font-weight:600">'+esc(u.username)+'</span>'+rolePill+you+lastAdmin
+          +'<span class="muted" style="font-size:12px">'+_usersFmtSince(u.created_at)+'</span>'
+          +'<span style="margin-left:auto;display:flex;gap:4px">'+actions+'</span></div>';
+      }).join('');
+  }catch(err){
+    box.innerHTML='<div style="color:#dc2626;font-size:13px">'+esc(t('users.errGeneric'))+' — '+esc(err.message)+'</div>';
+  }
+}
+function openUserNew(){$('#user-new-overlay').classList.remove('hide');$('#user-new-login').focus();}
+function closeUserNew(){$('#user-new-overlay').classList.add('hide');$('#user-new-login').value='';$('#user-new-password').value='';$('#user-new-role').value='user';}
+function openUserDel(id,nm){$('#user-del-overlay').classList.remove('hide');
+  $('#user-del-overlay').dataset.id=id;$('#user-del-overlay').dataset.nm=nm;
+  $('#user-del-who').textContent=nm;
+  const rw=document.querySelector('input[name="user-del-mode"][value="wipe"]');if(rw)rw.checked=true;
+}
+function closeUserDel(){$('#user-del-overlay').classList.add('hide');}
+
+$('#users-cancel').onclick=closeUsersPanel;
+$('#users-new-btn').onclick=openUserNew;
+$('#users-overlay').addEventListener('click',e=>{if(e.target===$('#users-overlay'))closeUsersPanel();});
+$('#user-new-cancel').onclick=closeUserNew;
+$('#user-del-cancel').onclick=closeUserDel;
+$('#user-new-overlay').addEventListener('click',e=>{if(e.target===$('#user-new-overlay'))closeUserNew();});
+$('#user-del-overlay').addEventListener('click',e=>{if(e.target===$('#user-del-overlay'))closeUserDel();});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  if(!$('#users-overlay').classList.contains('hide'))closeUsersPanel();
+  if(!$('#user-new-overlay').classList.contains('hide'))closeUserNew();
+  if(!$('#user-del-overlay').classList.contains('hide'))closeUserDel();});
+
+async function _usersCreate(){
+  const nm=$('#user-new-login').value.trim(), pw=$('#user-new-password').value,
+        role=$('#user-new-role').value;
+  if(nm.length<3||pw.length<8){toast(t('users.errWeak'),4000);return;}
+  try{
+    const r=await api('/api/users',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({username:nm,password:pw,role})});
+    toast(t('users.okCreated').replace('{n}',esc(nm)));
+    closeUserNew();usersLoad();
+  }catch(err){
+    if(err.status===409)toast(t('users.errTaken'),4000);
+    else if(err.status===422)toast(t('users.errWeak'),4000);
+    else toast(t('users.errGeneric')+': '+err.message,5000);
+  }
+}
+$('#user-new-go').onclick=_usersCreate;
+$('#user-new-password').addEventListener('keydown',e=>{if(e.key==='Enter')_usersCreate();});
+
+async function _usersSetRole(id,cur){
+  const next=cur==='admin'?'user':'admin';
+  try{
+    const r=await api('/api/users/'+id+'/role',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({role:next})});
+    const nm=r.username||('account #'+id);
+    toast(t('users.okRole').replace('{n}',esc(nm)).replace('{r}',next==='admin'?t('users.roleAdmin'):t('users.roleUser')));
+    usersLoad();
+  }catch(err){
+    if(err.status===409)toast(t('users.errLast'),4000);
+    else toast(t('users.errGeneric')+': '+err.message,5000);
+  }
+}
+async function _usersResetPw(id,nm){
+  const pw=prompt(t('users.password')+': '+nm,'');
+  if(pw==null)return;
+  if(pw.length<8){toast(t('users.errWeak'),4000);return;}
+  try{
+    await api('/api/users/'+id+'/password',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});
+    toast(t('users.okPw').replace('{n}',esc(nm)));
+  }catch(err){toast(t('users.errGeneric')+': '+err.message,5000);}
+}
+async function _usersDelete(id,nm){
+  const rd=document.querySelector('input[name="user-del-mode"]:checked');
+  const mode=(rd&&rd.value)||'wipe';
+  try{
+    await api('/api/users/'+id+'?data='+mode,{method:'DELETE'});
+    toast(t('users.okDel').replace('{n}',esc(nm)));
+    closeUserDel();usersLoad();
+  }catch(err){
+    if(err.status===409)toast(t('users.errSelf'),4000);
+    else toast(t('users.errGeneric')+': '+err.message,5000);
+  }
+}
+$('#user-del-go').onclick=()=>_usersDelete(+$('#user-del-overlay').dataset.id,$('#user-del-overlay').dataset.nm);
+/* delegated click on the per-account action buttons in the list */
+$('#users-list').addEventListener('click',e=>{
+  const el=e.target.closest('[data-usr-role],[data-usr-pw],[data-usr-del]');
+  if(!el)return;
+  if(el.dataset.usrRole!==undefined)_usersSetRole(+el.dataset.usrRole,el.dataset.cur);
+  else if(el.dataset.usrPw!==undefined)_usersResetPw(+el.dataset.usrPw,el.dataset.nm);
+  else if(el.dataset.usrDel!==undefined)openUserDel(el.dataset.usrDel,el.dataset.nm);
+});
 
 /* ---------------- Database integrity panel (plan-migrations lot 2) ----
    Opened from the Data menu. Read-only view of schema version, migration

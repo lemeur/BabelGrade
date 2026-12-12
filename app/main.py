@@ -18,7 +18,7 @@ from . import auth, db, jobs
 from . import (routes_admin, routes_analyses, routes_analyze,
                routes_annotate, routes_assignments, routes_auth, routes_db,
                routes_docs, routes_files, routes_health, routes_jobs,
-               routes_rubrics, routes_roster, routes_students)
+               routes_rubrics, routes_roster, routes_students, routes_users)
 from .config import STATIC_DIR
 from .logging_setup import setup as _setup_logging
 from .media import _migrate_default_titles, seed_rubrics
@@ -45,6 +45,22 @@ def create_app() -> FastAPI:
             # legacy row (students, assignments, submissions, analyses,
             # annotations, jobs, non-preset rubrics) to it. Idempotent.
             db._migrate_multiuser()
+        # V5 (2026-12-12): force a WAL checkpoint+truncate at boot. After an
+        # unclean shutdown (or the auth dependency's per-request session
+        # refresh writing on every request) the -wal file can sit at the
+        # default 1000-page ceiling and pin a read lock, making the first
+        # writes after boot fail with "database is locked". Truncating it on
+        # a freshly-started, idle app is cheap and clears that poisoned state
+        # before any request touches the DB.
+        import logging as _lg
+        try:
+            with db._LOCK:
+                _c = db._conn()
+                _c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                _c.commit()
+            _lg.getLogger("elt.db").info("boot: wal_checkpoint(TRUNCATE) done")
+        except Exception as e:  # never block boot on a checkpoint failure
+            _lg.getLogger("elt.db").warning("boot: wal_checkpoint failed: %s", e)
         jobs.start_workers()
         yield
         jobs.stop_workers()
@@ -68,6 +84,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_rubrics.router)
     app.include_router(routes_roster.router)
     app.include_router(routes_students.router)
+    app.include_router(routes_users.router)
     app.include_router(routes_assignments.router)
     app.include_router(routes_admin.router)
     app.include_router(routes_db.router)

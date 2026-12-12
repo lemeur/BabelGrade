@@ -147,6 +147,7 @@ TABLES["users"] = {
     "username_lower": ("TEXT", True, None),
     "password_hash": ("TEXT", True, None),
     "created_at": ("TEXT", True, None),
+    "role": ("TEXT", True, "'user'"),
 }
 
 # Primary keys (SQLite INTEGER PK / TEXT PK)

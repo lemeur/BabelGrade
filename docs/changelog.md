@@ -52,6 +52,77 @@ Suites vertes après fixes : `test_multiuser_smoke` (39/39),
 `ruff check` clean.
 
 
+## 2026-12-12 — Panneau Comptes : gestion des comptes admin (création / rôles / reset / suppression wipe-orphan)
+
+Surface admin complète dans le menu ⚙ Données (item « Comptes », masqué pour
+le rôle `user`), suite à l'audit de cloisonnement ci-dessus.
+
+**Backend** — `users.role` (migration v3, backfill : le 1er compte = admin) ;
+`app/routes_users.py` (toutes les routes admin-gated `require_admin()` → 403
+non-admin, 401 anonyme) :
+- `GET /api/users` (liste + `me`) ; `POST /api/users` (création, rôle user/admin)
+- `POST /api/users/{id}/password` (reset admin, sans mot de passe courant)
+- `POST /api/users/{id}/role` (promotion/démotion ; refus 409 auto-démotion,
+  garde « dernier admin »)
+- `DELETE /api/users/{id}?data=wipe|orphan` — **wipe** : compte + toutes ses
+  lignes (students/assignments/submissions/analyses/annotations/jobs/rubrics
+  custom) + ses fichiers médias (cartés **avant** suppression via
+  `media_owner_map`) ; **orphan** : lignes conservées avec `owner_id=NULL`
+  (invisibles pour tous, non ré-attachées automatiquement à un re-login du
+  même login). Sessions du compte purgées (FK). Auto-suppression refusée (409),
+  dernier admin protecté.
+- Premier compte d'un déploiement frais auto-promu admin
+  (`create_user` détecte `count_users()==0`).
+
+**UI** (`static/app.js` + 3 modales dans `index.html`) — `#users-overlay`
+(liste : login + pastille rôle + (vous) + dernier admin + date, boutons
+✎ rôle / 🔑 reset / ✕ delete **absents sur la ligne de soi** — on ne peut ni
+se dégrader ni se supprimer), `#user-new-overlay` (login/mot de passe/rôle),
+`#user-del-overlay` (choice radio wipe/orphan + avertissements). Toasts i18n
+(créé / 409 doublon / rôle changé / reset / supprimé / erreurs). `syncUsersMenu()`
+masque l'item menu à chaque `authBoot` si le rôle courant n'est pas admin
+(démotion → l'item disparaît sans rechargement).
+
+**i18n** — 30 clés `menu.users` / `users.*` / `ph.*` ×4 langues (EN/FR/ES/DE),
+équilibre 4×4 vérifié par `test_p0_state_i18n_js.py`.
+
+**Tests** — `tests/test_users_accounts.py` (in-process TestClient, DB temp,
+**36 checks** : auto-promo, 403/401, 409/422/404, wipe médias + données intactes
+des autres, login 401 post-wipe, reset mot de passe, garde dernier admin,
+orphan invisible au re-login, sessions non orphelines) ;
+`tests/test_users_accounts_ui.py` (Playwright live, **22 checks**, ajoutée à
+`CANONICAL` : item FR « Comptes », ligne tibo + (vous) sans actions, création
++ toast + 409, toggle rôle pollé API, non-admin item masqué + 403 GET/POST,
+suppression wipe des 2 comptes tests + teardown au count initial).
+
+
+## 2026-12-12 — Fix auth : write-lock WAL « database is locked » (hot path session + checkpoint boot)
+
+Bug préexistant révélé sous la charge du test live Comptes (2 contextes
+Playwright + requêtes parallèles) : `user_by_session_token` (auth.py)
+exécutait **DELETE purge + UPDATE sliding-expiry + commit à chaque requête
+authentifiée** → le write lock SQLite se contestait dans le threadpool de
+FastAPI → 500 sur `create_session` (login) et sur les écritures du panneau
+Comptes (`POST /role`, `DELETE /users`). Le `-wal` demeurait pinné au seuil
+d'auto-checkpoint (4,13 Mo = 1000 pages) après un shutdown non propre.
+
+Deux fixes (comportement conservé, écriture rare) :
+1. **Throttle sliding-expiry** (`app/auth.py`) : le `DELETE`/`UPDATE`/`commit`
+   ne s'exécute plus qu'**une fois par heure par process**
+   (`_SESSION_SWEEP_INTERVAL_S=3600`) ; le check du cutoff 30 jours reste un
+   **read à chaque requête** → l'expiration reste appliquée immédiatement, le
+   refresh ne fait que prolonger l'horloge d'une session vivante.
+2. **`wal_checkpoint(TRUNCATE)` au boot** (`app/main.py` lifespan, après
+   `bootstrap_admin`/`_migrate_multiuser`, avant `start_workers`) : vide le
+   WAL sur l'app fraîchement démarrée et libère l'état « poisoned » avant la
+   première requête (try/except — un échec de checkpoint ne bloque jamais le
+   boot).
+
+Vérif empirique : 210/210 requêtes (login + GET, séquentiel + parallèle @20
+workers) = 0 erreur ; 140/140 écritures parallèles (login ×80 @16) = 0 erreur ;
+5/5 écritures `POST /role` sous une tempête de 16 lecteurs = 0 erreur.
+
+
 ## 2026-12-12 — Userguide : restructuration par use case + captures réparées (`53af90b`)
 
 Audit demandé par tibo (structure « colle-t-elle aux use cases ? » + légendes

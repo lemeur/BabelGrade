@@ -75,9 +75,34 @@ def _apply_v2(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE submissions ADD COLUMN student_match_json TEXT")
 
 
+def _apply_v3(conn: sqlite3.Connection) -> None:
+    """Accounts (2026-12-12): a `role` column on `users`.
+
+    - `role` ∈ 'user' | 'admin', default 'user'. The FIRST account ever
+      created is the admin (created via the first-boot gate / bootstrap,
+      where `auth.create_user` detects count==0 and sets 'admin'); on a
+      PRE-EXISTING DB (account already existed before this column) the
+      backfill below promotes the min-id user to 'admin' so the operator
+      keeps the account-management surface.
+    - Additive (ADD COLUMN + a single idempotent backfill UPDATE) — safe
+      without a hard snapshot; a fresh DB already has the column from the
+      CREATE TABLE DDL, so this apply is a no-op there beyond stamping."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+    if "role" not in cols:
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
+    # backfill: the first (min-id) account is the admin. Idempotent — a fixed
+    # value on a single row. Fresh DBs reach here with no users yet (the
+    # first account is created through the gate after boot, and
+    # auth.create_user() itself marks it admin when it is account #1).
+    conn.execute(
+        "UPDATE users SET role='admin' WHERE id=(SELECT MIN(id) FROM users)")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline-2026-12-05", _apply_v1),
     Migration(2, "batch-eval-submissions-classroom-and-match", _apply_v2),
+    Migration(3, "users-role-admin", _apply_v3),
     # M003+ : chaque future migration = une entrée ici (apply idempotent
     # et convergent, même transaction que la ligne de registre).
     # Marquer `destructive=True` tout rebuild/rewrite de données.

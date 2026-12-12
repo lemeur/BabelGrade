@@ -139,6 +139,9 @@ CANONICAL = [
     # 2026-12-11 (tibo) — accordion collapses on run start, reopens on
     # terminal (session override, persisted step preference untouched)
     "test_wiz_collapse_on_run.py",
+    # 2026-12-12 — admin account surface (Comptes menu: list/create/role
+    # toggle/reset-password/delete wipe-orphan, non-admin hidden + 403)
+    "test_users_accounts_ui.py",
 ]
 
 

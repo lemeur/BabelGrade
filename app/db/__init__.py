@@ -139,7 +139,8 @@ def init_db() -> None:
                 username TEXT NOT NULL UNIQUE,
                 username_lower TEXT NOT NULL,
                 password_hash TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'user'
             );
             CREATE TABLE IF NOT EXISTS sessions (
                 token TEXT PRIMARY KEY,
@@ -570,8 +571,10 @@ from .assignments import (
     update_assignment,
 )
 from .submissions import (
-    apply_student_match, create_submission, delete_submission, get_submission,
-    list_submissions, media_owner_map, set_submission_ocr, update_submission,
+    _media_map_bump, apply_student_match, create_submission,
+    delete_submission, get_submission,
+    list_submissions, media_owner_map, set_submission_ocr,
+    update_submission,
 )
 from .analyses import (
     _CLEAR, create_analysis, enrich_analysis, get_analysis,
@@ -610,7 +613,8 @@ __all__ = [
     "list_assignments", "update_assignment", "delete_assignment",
     "assignments_referencing_file",
     # submissions (+ media ownership)
-    "apply_student_match", "create_submission", "get_submission",
+    "_media_map_bump", "apply_student_match", "create_submission",
+    "get_submission",
     "list_submissions", "delete_submission", "set_submission_ocr",
     "update_submission", "media_owner_map",
     # analyses

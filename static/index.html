@@ -168,6 +168,7 @@
           <button data-act="import" data-i18n="menu.import">Import students CSV</button>
           <button data-act="purge" data-i18n="menu.purge">Purge by classroom prefix</button>
           <button data-act="db" data-i18n="db.menu">Database integrity</button>
+          <button data-act="users" id="menu-users-item" data-i18n="menu.users">Accounts</button>
           <hr>
           <button data-act="reset" class="danger-act" data-i18n="menu.reset">Reset database</button>
           <button data-act="wipe" class="danger-act" data-i18n="menu.wipe">Reset + wipe files</button>
@@ -683,6 +684,78 @@
 
       <div class="muted" style="margin-top:18px;font-size:13px" data-i18n="db.snapshots">Snapshots</div>
       <div id="db-snap-list" style="margin-top:6px"></div>
+    </div>
+  </div>
+
+  <!-- ================= ACCOUNTS (admin account management, 2026-12-12) =========
+       Three overlays in the Data menu:
+       #users-overlay   — the account list + per-account actions
+       #user-new-overlay— create {username, password, role}
+       #user-del-overlay— delete one account, wipe vs orphan choice.
+       Admin-only (menu item hidden for the 'user' role). -->
+  <div id="users-overlay" class="modal-overlay hide">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
+        <h3 style="margin:0" data-i18n="users.panel">Accounts</h3>
+        <button class="btn sm ghost" id="users-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
+      <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn sm" id="users-new-btn" data-i18n="users.new">＋ New account</button>
+        <span class="muted" style="font-size:13px" data-i18n="users.help">Admins create accounts, reset passwords and manage roles. A deleted account's data can be wiped or kept (orphaned) — pick when deleting.</span>
+      </div>
+      <div id="users-list" style="margin-top:12px"></div>
+    </div>
+  </div>
+
+  <div id="user-new-overlay" class="modal-overlay hide">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
+        <h3 style="margin:0" data-i18n="users.newTitle">New account</h3>
+        <button class="btn sm ghost" id="user-new-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
+      <div style="margin-top:10px">
+        <label data-i18n="users.login">Login</label>
+        <input type="text" id="user-new-login" data-i18n-ph="ph.login" placeholder="3–30 chars: letters, digits, . _ -" autocomplete="username">
+      </div>
+      <div style="margin-top:10px">
+        <label data-i18n="users.password">Password</label>
+        <input type="password" id="user-new-password" data-i18n-ph="ph.password" placeholder="at least 8 characters" autocomplete="new-password">
+      </div>
+      <div style="margin-top:10px">
+        <label data-i18n="users.role">Role</label>
+        <select id="user-new-role">
+          <option value="user" data-i18n="users.roleUser">User</option>
+          <option value="admin" data-i18n="users.roleAdmin">Admin</option>
+        </select>
+        <p class="muted" style="margin:6px 0 0;font-size:12px" data-i18n="users.roleNote">Admins can manage the accounts panel. Regular users only see their own data.</p>
+      </div>
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn" id="user-new-go" data-i18n="users.create">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="user-del-overlay" class="modal-overlay hide">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
+        <h3 style="margin:0" data-i18n="users.delTitle">Delete account</h3>
+        <button class="btn sm ghost" id="user-del-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
+      <p id="user-del-who" style="margin:10px 0 4px;font-weight:600"></p>
+      <p class="muted" style="margin:0;font-size:13px" data-i18n="users.delHelp">What happens to this account's data (students, subjects, copies, evaluations)?</p>
+      <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px">
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer">
+          <input type="radio" name="user-del-mode" value="wipe" checked>
+          <span><b data-i18n="users.delWipe">Wipe everything</b><br><span class="muted" style="font-size:12px" data-i18n="users.delWipeNote">Deletes the account AND all its data + stored files. Cannot be undone.</span></span>
+        </label>
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer">
+          <input type="radio" name="user-del-mode" value="orphan">
+          <span><b data-i18n="users.delOrphan">Keep the data (orphan)</b><br><span class="muted" style="font-size:12px" data-i18n="users.delOrphanNote">Deletes the account but keeps its data on disk — invisible to everyone until re-attached to another account.</span></span>
+        </label>
+      </div>
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn danger" id="user-del-go" data-i18n="users.del">Delete</button>
+      </div>
     </div>
   </div>
 
