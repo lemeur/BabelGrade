@@ -8,7 +8,7 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
-## RELEASE v0.4.0 (2026-12-12, tag sur `31b9fdb`)
+## RELEASE v0.4.0 (2026-12-12, tag `v0.4.0`)
 
 Merge `batch-eval` → `main` (merge `9b922de`, 27 commits) + 2 fixes de tests
 CI découverts au merge (`0f392fe` test_db_restore v2, `31b9fdb` test_llm_retry
