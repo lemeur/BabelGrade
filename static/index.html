@@ -145,6 +145,7 @@
       <button data-view="jobs" data-i18n="nav.jobs">Jobs</button>
       <a class="ext-docs" data-i18n="nav.docs" href="https://lemeur.github.io/BabelGrade/" target="_blank" rel="noopener">Docs</a>
       <input type="file" id="menu-import-file" accept=".csv,text/csv" style="display:none">
+      <input type="file" id="data-import-file" accept=".zip,application/zip,application/x-zip-compressed" style="display:none">
     </nav>
     <div id="nav-sheet-bd"></div>
     <button id="nav-fab" data-i18n-aria="nav.menu" aria-label="Menu" aria-expanded="false">☰</button>
@@ -169,6 +170,7 @@
           <button data-act="purge" data-i18n="menu.purge">Purge by classroom prefix</button>
           <button data-act="db" data-i18n="db.menu">Database integrity</button>
           <button data-act="users" id="menu-users-item" data-i18n="menu.users">Accounts</button>
+          <button data-act="data" data-i18n="data.menu">My data (export / import)</button>
           <hr>
           <button data-act="reset" class="danger-act" data-i18n="menu.reset">Reset database</button>
           <button data-act="wipe" class="danger-act" data-i18n="menu.wipe">Reset + wipe files</button>
@@ -755,6 +757,35 @@
       </div>
       <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
         <button class="btn danger" id="user-del-go" data-i18n="users.del">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MY DATA (export / import backup, 2026-12-12) ============
+        Available to EVERY account (not just admin): a personal backup tool.
+        #data-overlay — two panels, download my backup / restore a backup. -->
+  <div id="data-overlay" class="modal-overlay hide">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
+        <h3 style="margin:0" data-i18n="data.title">My data — export & import</h3>
+        <button class="btn sm ghost" id="data-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
+      <p class="muted" style="margin:8px 0 12px;font-size:13px" data-i18n="data.help">Move your own data between machines or accounts.</p>
+
+      <div style="border:1px solid var(--line);border-radius:10px;padding:12px">
+        <b data-i18n="data.export">Download my backup</b>
+        <div class="muted" style="font-size:12px;margin-top:2px" data-i18n="data.exportNote">A portable zip with your students, subjects, copies, evaluations and stored files.</div>
+        <button class="btn sm" id="data-export-btn" style="margin-top:8px" data-i18n="data.export">Download my backup</button>
+      </div>
+
+      <div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:12px">
+        <b data-i18n="data.import">Restore a backup</b>
+        <div class="muted" style="font-size:12px;margin-top:2px" data-i18n="data.importNote">Upload a BabelGrade backup zip you previously downloaded. It imports into THIS account.</div>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn sm ghost" id="data-import-pick" data-i18n="data.file">Choose a backup…</button>
+          <button class="btn sm" id="data-import-go" disabled data-i18n="data.doImport">Import</button>
+        </div>
+        <div id="data-import-fname" class="muted" style="font-size:12px;margin-top:6px"></div>
       </div>
     </div>
   </div>

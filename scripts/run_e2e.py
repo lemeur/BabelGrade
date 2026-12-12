@@ -142,6 +142,10 @@ CANONICAL = [
     # 2026-12-12 — admin account surface (Comptes menu: list/create/role
     # toggle/reset-password/delete wipe-orphan, non-admin hidden + 403)
     "test_users_accounts_ui.py",
+    # 2026-12-12 — personal backup (Data menu item → export/import modal +
+    # buttons, all accounts): the item must be present, the modal must open,
+    # and the import CTA must be disabled until a zip is picked
+    "test_data_export_import_ui.py",
 ]
 
 

@@ -99,10 +99,31 @@ def _apply_v3(conn: sqlite3.Connection) -> None:
         "UPDATE users SET role='admin' WHERE id=(SELECT MIN(id) FROM users)")
 
 
+def _apply_v4(conn: sqlite3.Connection) -> None:
+    """Data export/import (2026-12-12): a per-owner import registry.
+
+    Records every successful import (by the export's ``export_id``) so a user
+    cannot re-import the same backup twice and create duplicate rows. Scoped
+    by owner: the same ``export_id`` is importable once per account. Additive
+    (CREATE TABLE IF NOT EXISTS) — safe without a hard snapshot."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS data_imports (
+            owner_id INTEGER NOT NULL,
+            export_id TEXT NOT NULL,
+            imported_at TEXT NOT NULL,
+            counts_json TEXT NOT NULL,
+            PRIMARY KEY (owner_id, export_id)
+        );
+        """
+    )
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline-2026-12-05", _apply_v1),
     Migration(2, "batch-eval-submissions-classroom-and-match", _apply_v2),
     Migration(3, "users-role-admin", _apply_v3),
+    Migration(4, "data-imports-registry", _apply_v4),
     # M003+ : chaque future migration = une entrée ici (apply idempotent
     # et convergent, même transaction que la ligne de registre).
     # Marquer `destructive=True` tout rebuild/rewrite de données.

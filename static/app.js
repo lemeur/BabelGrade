@@ -797,6 +797,7 @@ menuData.addEventListener('click',async e=>{
   if(act==='purge'){openStudentPurge();return;}
   if(act==='db'){openDbPanel();return;}
   if(act==='users'){openUsersPanel();return;}
+  if(act==='data'){openDataPanel();return;}
   if(act==='reset'||act==='wipe'){
     const wipe=act==='wipe';
     const msg=wipe?t('menu.confirmWipe'):t('menu.confirmReset');
@@ -820,6 +821,44 @@ $('#menu-import-file').onchange=async()=>{
     loadStudents();
     toast(`Import: ${r.created} / ${r.updated}`+(r.skipped.length?`, ${r.skipped.length} skipped`:''),5000);
   }catch(err){toast('Import failed: '+err.message,5000);}
+};
+
+/* ---------------- My data (export / import personal backup, 2026-12-12) -------
+   A personal backup tool available to EVERY account (not just admin): download
+   a portable zip of this account's data, or restore a previously-downloaded one.
+   The server does all the scoping + id remap; the UI just shuttles the file. */
+function openDataPanel(){$('#data-overlay').classList.remove('hide');}
+function closeDataPanel(){$('#data-overlay').classList.add('hide');}
+$('#data-cancel').onclick=closeDataPanel;
+$('#data-overlay').addEventListener('click',e=>{if(e.target===$('#data-overlay'))closeDataPanel();});
+/* export = same-origin GET → the browser downloads the zip directly. */
+$('#data-export-btn').onclick=()=>{window.open('/api/data/export','_blank');};
+/* import = pick the zip first (enables the button), then POST it. */
+$('#data-import-pick').onclick=()=>$('#data-import-file').click();
+$('#data-import-file').onchange=()=>{
+  const f=$('#data-import-file').files[0];
+  $('#data-import-go').disabled=!f;
+  $('#data-import-fname').textContent=f?f.name:'';
+};
+$('#data-import-go').onclick=async()=>{
+  const f=$('#data-import-file').files[0];if(!f)return;
+  const fd=new FormData();fd.append('file',f);
+  const go=$('#data-import-go');const lbl=go.textContent;
+  go.disabled=true;go.textContent=t('an.working');
+  try{
+    const r=await api('/api/data/import',{method:'POST',body:fd});
+    const c=r.counts||{};
+    $('#data-import-fname').textContent='';$('#data-import-file').value='';
+    loadStudents();loadAssignments();loadHistory();
+    toast('✓ '+t('data.ok')+`: ${c.students||0} ${t('nav.students').toLowerCase()}, `+
+      `${c.assignments||0} ${t('nav.assignments').toLowerCase()}, ${c.submissions||0} `+
+      `${t('nav.history').toLowerCase()} · ${r.media_copied||0} ${t('db.files').toLowerCase()}`,6000);
+    closeDataPanel();
+  }catch(err){
+    const msg=err.status===409?t('data.already'):
+      (err.status&&err.status<500)?err.message:(t('data.err')+': '+(err.message||''));
+    toast(msg,6000);
+  }finally{go.disabled=false;go.textContent=lbl;}
 };
 
 /* ---------------- health ---------------- */

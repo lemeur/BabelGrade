@@ -8,7 +8,57 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
-## 2026-12-12 — Audit de cloisonnement multi-user : 2 fixes + suite d'isolation (comptes & export/import en cours)
+## 2026-12-12 — Étape 3 du lot comptes : export / import de données par compte
+
+La 3ᵉ étape demandée (après l'audit + le panneau Comptes) : un enseignant
+**n'importe quel rôle** (pas seulement admin) peut **exporter / importer ses
+propres données** vers un autre poste ou compte, sans impacter les autres.
+
+**Migration v4** (`app/db/migrations.py` + `schema_spec.py`) : table
+`data_imports (owner_id, export_id PK, imported_at, counts_json)` — registre
+d'imports par compte pour l'idempotence. ⚠️ Le PK **composite**
+`(owner_id, export_id)` DOIT être déclaré dans `PRIMARY_KEYS` de
+`schema_spec.py`, sinon `verify()` flague « data_imports PK mismatch » →
+`test_db_migrations`/`test_db_restore` rouges (même famille de pitfall que
+« migration qui ajoute une colonne sans l'ajouter au spec »).
+
+**Backend** — `app/dataio.py` :
+- `export_data(owner, upload_dir)` → zip en mémoire : `manifest.json`
+  (`export_id` uuid4, format `babelgrade-export`, version, counts) +
+  `data/{students,assignments,submissions,analyses,annotations,rubrics,
+  passage_links}.json` + `media/<nom>` (chaque média référencé par les
+  soumissions/assignments du compte, copié **par nom d'origine**).
+- `import_data(owner, blob, upload_dir)` : re-map des ids INTEGER au-dessus du
+  `MAX(id)` courant (clés sur les **vrais** ids originaux, pas `range(n)`),
+  re-ownership à tous les owner_id → compte importateur, conservation des refs
+  **presets** (ex. `att-exp-ecrite`), re-key `custom-…` en collision,
+  médias copiés par nom d'origine (**skip-if-exists, jamais de clobber** —
+  un import ne peut pas écraser les fichiers d'un autre compte), tout dans UNE
+  transaction (rollback au moindre échec) + enregistrement dans `data_imports`.
+  Re-import du même backup pour le même compte → `LookupError` (→ 409).
+
+**Routes** — `app/routes_data.py` (tout compte auth, non admin-gated) :
+`GET /api/data/export` (zip download) + `POST /api/data/import` (multipart,
+champ `file`). Wiring dans `main.py`.
+
+**UI** — item « Mes données (export / import) » dans le menu ⚙ Données
+(`data-act="data"`), modale `#data-overlay` à 2 panneaux (Télécharger ma
+sauvegarde / Restaurer une sauvegarde) + input file zip + handlers `app.js`
++ 12 clés i18n ×4 (`data.*`, `test_p0_state_i18n_js` 4×4 + 0 dead).
+
+**Tests** — `tests/test_data_export_import.py` (in-process, ~30 checks) :
+export structuré + scoping strict, import remap/re-owner/médias, conservation
+preset rubric, idempotence 409, self-import au-dessus des ids existants,
+422 sur zips invalides ; `tests/test_data_export_import_ui.py` (live) : item
+menu → modale → boutons.
+
+**Vérif** : `ruff` clean, `test_p0_state_i18n_js` 0 dead / 4×4,
+`test_db_migrations` + `test_db_restore` + `test_db_admin_panel` verts (PK
+composite), export live sur la vraie base (157 élèves / 458 submissions →
+184 Mo, 250 membres), import live refusé proprement (422 + 0 ligne
+`data_imports`), `make e2e` 50/50.
+
+## 2026-12-12 — Audit de cloisonnement multi-user : 2 fixes + suite d'isolation (comptes + export/import livrés)
 
 Audit demandé par tibo avant le lot « comptes utilisateurs » : vérifier que
 copies/rendus sont bien cloisonnés par utilisateur. Audit statique de

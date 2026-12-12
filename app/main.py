@@ -16,9 +16,10 @@ from fastapi.staticfiles import StaticFiles
 
 from . import auth, db, jobs
 from . import (routes_admin, routes_analyses, routes_analyze,
-               routes_annotate, routes_assignments, routes_auth, routes_db,
-               routes_docs, routes_files, routes_health, routes_jobs,
-               routes_rubrics, routes_roster, routes_students, routes_users)
+               routes_annotate, routes_assignments, routes_auth, routes_data,
+               routes_db, routes_docs, routes_files, routes_health,
+               routes_jobs, routes_rubrics, routes_roster, routes_students,
+               routes_users)
 from .config import STATIC_DIR
 from .logging_setup import setup as _setup_logging
 from .media import _migrate_default_titles, seed_rubrics
@@ -85,6 +86,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_roster.router)
     app.include_router(routes_students.router)
     app.include_router(routes_users.router)
+    app.include_router(routes_data.router)
     app.include_router(routes_assignments.router)
     app.include_router(routes_admin.router)
     app.include_router(routes_db.router)

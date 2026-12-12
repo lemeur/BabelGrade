@@ -149,6 +149,14 @@ TABLES["users"] = {
     "created_at": ("TEXT", True, None),
     "role": ("TEXT", True, "'user'"),
 }
+# v4 (2026-12-12): per-owner import registry for the data export/import
+# feature — one row per (account, backup) so a re-import is a no-op.
+TABLES["data_imports"] = {
+    "owner_id": ("INTEGER", True, None),
+    "export_id": ("TEXT", True, None),
+    "imported_at": ("TEXT", True, None),
+    "counts_json": ("TEXT", True, None),
+}
 
 # Primary keys (SQLite INTEGER PK / TEXT PK)
 PRIMARY_KEYS: dict = {}
@@ -163,6 +171,10 @@ PRIMARY_KEYS["settings"] = ['key']
 PRIMARY_KEYS["students"] = ['id']
 PRIMARY_KEYS["submissions"] = ['id']
 PRIMARY_KEYS["users"] = ['id']
+# v4 composite PK (data_imports): one row per (account, backup) so a
+# re-import of the same export is a no-op — verify() checks the PK set, so it
+# must be declared here exactly as the DDL's PRIMARY KEY (owner_id, export_id).
+PRIMARY_KEYS["data_imports"] = ['owner_id', 'export_id']
 
 # Foreign keys: {table: [(col, ref_table, ref_col, on_delete), ...]}
 FOREIGN_KEYS: dict = {}
