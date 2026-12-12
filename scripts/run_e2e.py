@@ -108,6 +108,9 @@ CANONICAL = [
     "test_copy_text_card.py",
     "test_annot_text_copy.py",
     "test_photo_lightbox_crop.py",
+    # 2026-12-08 (tibo mobile) — crop frame by touch: pointer events + 44px
+    # hit targets; mobile-only regression, 390×844 touch context
+    "test_photo_lightbox_crop_mobile.py",
     "test_word_selection.py",
     # students toolbar / mobile cards / student-switch
     "test_students_toolbar_rework.py",
@@ -119,8 +122,23 @@ CANONICAL = [
     "test_ux_mobile_portrait.py",
     # v5 queue-position UI
     "test_v5_queue_position_ui.py",
+    # 2026-12-09 — LLM server + model selectors in Jobs view (UI-only, no LLM job)
+    "test_llm_model_selector_ui.py",
     # plan-migrations lot 2 — DB integrity admin panel
     "test_db_admin_panel.py",
+    # batch-eval lot D — UI lot (batch session: radial entry, band, remise)
+    "test_batch_eval_ui.py",
+    # batch-eval lot E — awaiting-matching UI (pool filter + confirm/change)
+    "test_batch_eval_ui_match.py",
+    # 2026-12-06 (tibo mobile) — CTA stays tappable after filing (toast
+    # pointer-events fix); mobile-only regression, 390px touch context
+    "test_batch_eval_ui_mobile.py",
+    # 2026-12-11 (tibo mobile) — live run view: CTA band static while #work
+    # live + run-chip lands on the stream; 390px touch context, no LLM run
+    "test_live_follow_mobile.py",
+    # 2026-12-11 (tibo) — accordion collapses on run start, reopens on
+    # terminal (session override, persisted step preference untouched)
+    "test_wiz_collapse_on_run.py",
 ]
 
 

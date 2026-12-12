@@ -1,0 +1,12 @@
+{
+  "_comment": "TEMPLATE — copy to data/llm_servers.json (gitignored) and fill in YOUR endpoints. data/llm_servers.json is NEVER committed. Each profile: { name, base_url (must end with /v1), model, api_key }. 'default' picks which one the workers use; the Jobs view can override it at runtime (stored in db.settings).",
+  "default": "my-server",
+  "servers": {
+    "my-server": {
+      "name": "My OpenAI-compatible server",
+      "base_url": "http://HOST:PORT/v1",
+      "model": "model-id",
+      "api_key": ""
+    }
+  }
+}

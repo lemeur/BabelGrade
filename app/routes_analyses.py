@@ -17,12 +17,13 @@ router = APIRouter()
 @router.get("/api/analyses")
 def list_analyses(student_id: int = 0, limit: int = 200,
                  classroom_prefix: str = "", title: str = "",
-                 assignment_id: int = 0):
+                 assignment_id: int = 0, unmatched: int = 0):
     return [db.enrich_analysis(a) for a in
             db.list_submissions(student_id=student_id or None, limit=limit,
                                  classroom_prefix=classroom_prefix,
                                  title=title,
-                                 assignment_id=assignment_id or None)]
+                                 assignment_id=assignment_id or None,
+                                 unmatched=bool(unmatched))]
 
 @router.get("/api/analyses/{analysis_id}")
 def get_analysis(analysis_id: int):
@@ -245,6 +246,49 @@ def get_submission(sub_id: int):
     if not s:
         raise HTTPException(404, "submission not found")
     return s
+
+@router.put("/api/submissions/{sub_id}/match")
+def update_submission_match(sub_id: int, body: dict):
+    """Batch-eval (2026-12-05): bind / re-bind / unbind a submission to a
+    student, recording the teacher's decision in the matching audit.
+
+    body:
+      "student_id": int | null   — the chosen student (null = unlink back to
+                                    the "awaiting matching" pool)
+      "classroom":  str  (optional) — refresh the filed class if it changed
+
+    `matched_by` is always "teacher" (the human confirmed or overrode the AI
+    suggestion). Owner-scoped: a foreign submission is a 404."""
+    s = db.get_submission(sub_id)
+    if not s:
+        raise HTTPException(404, "submission not found")
+    sid = body.get("student_id")
+    sid = int(sid) if sid not in (None, "", 0) else None
+    if sid is not None:
+        st = db.get_student(sid)
+        if not st:
+            raise HTTPException(422, "student not found")
+    prev = s.get("student_match") or {}
+    audit = {
+        "status": "matched" if sid else "unmatched",
+        "method": "teacher",
+        "confidence": 1.0,
+        "suggested_student_id": sid,
+        "candidate_name": (db.get_student(sid) or {}).get("name") if sid else None,
+        "alternatives": prev.get("alternatives") or [],
+        "evidence": "appariement confirmé par l'enseignant"
+                    if sid else "appariement retiré par l'enseignant",
+        "matched_by": "teacher",
+        "matched_at": db.now_iso(),
+        "previous_ai_method": prev.get("method"),
+        "previous_ai_confidence": prev.get("confidence"),
+    }
+    classroom = body.get("classroom")
+    db.apply_student_match(sub_id, sid, audit,
+                           classroom=(classroom.strip() or None)
+                           if isinstance(classroom, str) else None)
+    return {"submission_id": sub_id, "student_id": sid,
+            "student_match": db.get_submission(sub_id).get("student_match")}
 
 @router.delete("/api/submissions/{sub_id}")
 def delete_submission(sub_id: int):

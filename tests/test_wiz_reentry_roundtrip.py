@@ -4,7 +4,7 @@ round-trip — regression for the wizInit listener-stacking bug.
 
 Symptom (mobile, 390×844): select a subject (step 1) + student (step 2), leave
 to another tab via the radial menu (Analyser > Grilles), re-enter via
-Évaluer > Sur sujet → NO accordion step can be opened anymore.
+Évaluer > Un travail → NO accordion step can be opened anymore.
 
 Root cause: wizInit() (app.js) is called on EVERY evaluator re-entry
 (_evaluatorEnter → ui-nav.js) and re-attached a NEW delegated click handler +
@@ -70,11 +70,11 @@ with sync_playwright() as pw:
       window.wizOpen = function(n, scroll){ window.__wizOpenCalls++; return orig(n, scroll); };
     }""")
 
-    # 1) enter evaluator via radial "Évaluer > Sur sujet" (_evaluatorEnter #1)
+    # 1) enter evaluator via radial "Évaluer > Un travail" (_evaluatorEnter #1)
     pg.evaluate("goEvaluateSub('subject')")
     pg.wait_for_timeout(1000)
     pg.wait_for_selector("#view-analyze:not(.hide)", timeout=20000)
-    check("A0: entered evaluator via radial Sur sujet",
+    check("A0: entered evaluator via radial 'Un travail'",
           pg.evaluate("() => location.hash") == "#evaluator")
 
     # 2) fill step 1 (subject) then step 2 (student) — the user's exact flow

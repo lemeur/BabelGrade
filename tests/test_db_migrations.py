@@ -27,6 +27,7 @@ TMP = Path(tempfile.mkdtemp(prefix="bg_mig_"))
 FIX = ROOT / "tests" / "fixtures"
 
 import app.db as db
+from app.db import migrations as _mig
 from app.db.verify import verify as verify_db  # the check fn (module is shadowed)
 
 
@@ -66,8 +67,8 @@ shutil.copy(FIX / "db-v010-era.db", db1)
 app1 = fresh_app(db1)
 c = app1._conn()
 reg = rows(c, "SELECT version, name FROM migrations ORDER BY version")
-record("v010: registry stamped to v1",
-       reg == [(1, "baseline-2026-12-05")], str(reg))
+record("v010: registry stamped to current schema version",
+       [r[0] for r in reg] == list(range(1, _mig.SCHEMA_VERSION + 1)), str(reg))
 record("v010: tasks table renamed away",
        "tasks" not in {r[0] for r in rows(c,
         "SELECT name FROM sqlite_master WHERE type='table'")})
@@ -103,9 +104,11 @@ record("v010: verify() registry complete",
        rep1["details"]["registry"].get("complete") is True,
        str(rep1["details"]["registry"]))
 # idempotence: second boot = no-op (no new rows, no error)
+before = len(rows(c, "SELECT version FROM migrations"))
 app1.init_db()
-record("v010: re-boot is a no-op (registry still 1 row)",
-       len(rows(c, "SELECT version FROM migrations")) == 1)
+record("v010: re-boot is a no-op (registry row count unchanged)",
+       len(rows(c, "SELECT version FROM migrations")) == before ==
+       _mig.SCHEMA_VERSION)
 
 # ------------------------------------------------------------------ 2
 # v0.2.0 era: current schema, no registry → clean stamp.
@@ -113,8 +116,9 @@ db2 = TMP / "v020.db"
 shutil.copy(FIX / "db-v020-era.db", db2)
 app2 = fresh_app(db2)
 c = app2._conn()
-record("v020: registry stamped to v1",
-       rows(c, "SELECT version FROM migrations") == [(1,)])
+record("v020: registry stamped to current schema version",
+       [r[0] for r in rows(c, "SELECT version FROM migrations ORDER BY version")]
+       == list(range(1, _mig.SCHEMA_VERSION + 1)))
 record("v020: data intact (assignment + analysis + owner)",
        rows(c, "SELECT owner_id FROM assignments WHERE id=1") == [(1,)]
        and rows(c, "SELECT overall_level FROM analyses WHERE id=1") == [("B1",)])
@@ -125,8 +129,9 @@ record("v020: verify() ok", verify_db(c)["ok"])
 db3 = TMP / "fresh.db"
 app3 = fresh_app(db3)
 c = app3._conn()
-reg = rows(c, "SELECT version FROM migrations")
-record("fresh: registry stamped to v1 on first boot", reg == [(1,)])
+reg = rows(c, "SELECT version FROM migrations ORDER BY version")
+record("fresh: registry stamped to current schema version on first boot",
+       [r[0] for r in reg] == list(range(1, _mig.SCHEMA_VERSION + 1)))
 rep3 = verify_db(c)
 record("fresh: verify() ok", rep3["ok"], str(rep3["blocking"]))
 

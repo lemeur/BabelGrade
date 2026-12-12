@@ -14,12 +14,16 @@ load, and require documentElement.lang + body.innerHTML to be identical.
 All free vars of the old applyI18n (LANG, $$, $, t, LANG_FLAG, kindLabel,
 gGrid, the re-render helpers, evRender, ...) resolve to the UNCHANGED app
 globals, so this isolates the reorganization of applyI18n itself.
-PRE-REQUIREMENT: /tmp/i18n_before.js = ui-i18n.js captured BEFORE the split.
-Run: /tmp/bg_venv/bin/python tests/test_i18n_split_equivalence.py
+
+SELF-CONTAINED: the old monolith is extracted at runtime from the pinned
+pre-split git commit (88666ff^:static/ui-i18n.js) via tests/_pre_split.py —
+no /tmp snapshot, reproducible on every reboot.
+Run: /home/tibo/.cache/pwvenv/bin/python tests/test_i18n_split_equivalence.py
 (server up on :8090, tests/.credentials present)."""
 import sys
 sys.path.insert(0, "/home/tibo/babelgrade/tests")
 import _testpw as TESTPW
+import _pre_split
 from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:8090"
@@ -29,8 +33,8 @@ def check(name, cond, extra=""):
     (PASS if cond else FAIL).append(name)
     print(("PASS " if cond else "FAIL ") + name + ((" | " + str(extra)) if extra else ""))
 
-# capture the OLD applyI18n verbatim from the pre-split file
-old_src = open("/tmp/i18n_before.js", encoding="utf-8").read()
+# capture the OLD applyI18n verbatim from the pinned pre-split commit
+old_src = _pre_split.git_blob("88666ff^", "static/ui-i18n.js")
 oi = old_src.index("function applyI18n(){")
 oj = old_src.index("\n/* re-render all dynamic upload", oi)
 old_fn = old_src[oi:oj].rstrip()

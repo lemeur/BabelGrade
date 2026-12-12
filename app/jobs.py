@@ -23,14 +23,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import threading
 import time
+import contextvars
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import assess, auth, config, db, llm_client, whisper
 from .rubrics import compute_attestation
+
+# (A, c3, 2026-12-07): the current job's "job N <kind>" tag, readable from
+# any runner (and from llm_client when it is called in the same task) for
+# rich app.log lines.  Set in run_job, reset in a finally.
+_current_ctx: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "_current_ctx", default="")
+
+__all__ = ["_current_ctx"]  # re-exported for ocr.py / matching.py to import
 
 # media.py's staging helpers (deferred import to avoid a circular import at
 # module load — media imports jobs at top level, so jobs imports media
@@ -46,7 +56,13 @@ def _media():
 # probe (3 parallel chat requests) showed ~1.6x wall-clock speedup vs serial,
 # i.e. SGLang batches them. Override with BABELGRADE_MAX_WORKERS (1..4) — e.g.
 # drop to 1 on a memory-constrained box or raise to 4 once capacity is proven.
-DEFAULT_MAX_WORKERS = 3
+# c2 (2026-12-07): default lowered 3 -> 2.  Three concurrent heavy LLM
+# analyze jobs on a single-GPU SGLang box share the prefill budget; on
+# 2026-12-06 a batch of 2 photo copies + auto-OCR all ran at 3 workers and
+# hit the 600 s LLM timeout.  Two workers keep wall-clock close to 3 while
+# giving each job a bigger slice of the GPU.  Override via BABELGRADE_MAX_WORKERS
+# (1..4) or the in-app Jobs settings panel (persisted in db.settings).
+DEFAULT_MAX_WORKERS = 2
 MAX_WORKERS_CAP = 4
 
 
@@ -520,6 +536,17 @@ async def run_llm_job(job_id: int, js: JobStream, spec: LLMJobSpec) -> None:
     # copies): the Annoter transcription should be ready right after the
     # pass — chained here so the runner does not forget it.
     ensure_copy_ocr(sub_id)
+    # Batch-eval (2026-12-05): after a FULL grading pass ("grade" mode = the
+    # analyze runner), a classroom-filed submission without a student gets a
+    # chained 'match' job — the OCR text + oral transcript are ready by now.
+    # Idempotent + gated (no student, classroom set, no audit, no in-flight
+    # match job); a no-op everywhere else. Never fails the analysis.
+    # (ui_language: the match job's own payload carries it when set; the
+    #  analyze payload's value is the teacher's UI language.)
+    if spec.mode == "grade":
+        from . import matching
+        _payload_ui = (db.job_get(job_id).get("payload") or {}).get("ui_language")
+        matching.chain_match_after_analyze(sub_id, _payload_ui)
     _finalize(job_id, js, "done",
               report=_report_payload(spec.analysis_id, parsed=parsed["ok"],
                                      raw=full, warnings=warnings,
@@ -649,12 +676,14 @@ async def _stage_submission(job_id: int, js: JobStream, p: dict):
                          target_level=effective_target,
                          payload_meta=_submission_payload_meta(kind, audio_name,
                                                                image_names,
-                                                               p.get("copy_pdf_name")),
+                                                               p.get("copy_pdf_name"),
+                                                               original_audio_name=p.get("original_audio_name")),
                          context=m._strip_persist_context(assignment_context)
                          if assignment else _strip_ctx(assignment_context),
                          eval_notes=m._strip_persist_eval_notes(eval_notes)
                          if assignment else _strip_en(eval_notes),
-                         accommodations=p.get("accommodations") or None)
+                         accommodations=p.get("accommodations") or None,
+                         classroom=p.get("classroom"))
 
     fluency = assess.fluency_metrics(transcript) if transcript else None
     return {
@@ -887,13 +916,35 @@ async def _stage_and_run_statsai(job_id: int, js: JobStream, payload: dict) -> N
 
 
 # --------------------------------------------------------------------- LLM
+def _is_transient_llm_error(e: BaseException) -> bool:
+    """c3 (2026-12-07): decide whether a runner failure is worth retrying.
+
+    Only LLM-transport problems (timeout, HTTP 5xx, connection reset) are
+    retryable — a ValueError from staging ("valid rubric_id required") or a
+    parse failure ("the AI reply could not be parsed") is deterministic and
+    would fail the same way on retry.  The LLM client raises RuntimeError
+    (stream: urllib "timed out"; non-stream: "LLM call failed: ..."), so we
+    look for transient markers anywhere in the message.
+    """
+    s = str(e).lower()
+    transient_markers = ("timed out", "timeout", "temporarily unavailable",
+                         "connection reset", "connection aborted",
+                         "broken pipe", "502", "503", "504",
+                         "internal server error", "server disconnected",
+                         "remote end closed connection")
+    return any(m in s for m in transient_markers)
+
+
 async def _run_llm_stream(job_id: int, js: JobStream, messages: list) -> tuple[str, dict]:
     """Run the LLM in a thread, forwarding each token to the job stream.
 
-    Returns (full_text, usage_dict). The ``truncated`` flag (finish_reason) is
-    surfaced in the usage dict.
+    Returns (full_text, usage_dict).  The ``truncated`` flag (finish_reason)
+    is surfaced in the usage dict.  The current job's "job N <kind>" tag
+    (A, 2026-12-07) is read from the module-level ``_current_ctx`` contextvar
+    and passed to ``llm_client.stream_chat`` for rich app.log lines.
     """
     result: dict = {"full": [], "usage": {"truncated": False}}
+    ctx = _current_ctx.get("")
 
     def _worker():
         buf = []
@@ -901,7 +952,8 @@ async def _run_llm_stream(job_id: int, js: JobStream, messages: list) -> tuple[s
             for piece in llm_client.stream_chat(messages, temperature=0.1,
                                                 max_tokens=10000,
                                                 thinking_budget=4000,
-                                                truncated=result["usage"]):
+                                                truncated=result["usage"],
+                                                context=ctx):
                 if _cancelled(job_id):
                     break
                 buf.append(piece)
@@ -919,14 +971,18 @@ async def _run_llm_stream(job_id: int, js: JobStream, messages: list) -> tuple[s
 
 # --------------------------------------------------------------------- helpers
 def _submission_payload_meta(kind: str, audio_name, image_names: list,
-                             copy_pdf_name) -> dict | None:
+                             copy_pdf_name, original_audio_name=None) -> dict | None:
     """The submission's stored payload_meta (media file names) at the end of
     a worker run. Written copies: page photos (page_paths) + the work PDF
     (copy_pdf_name, kept on disk so run_ai / reanalyze can re-read it);
-    oral: the audio file. None when there is nothing to persist."""
+    oral: the audio file + its ORIGINAL upload file name (batch-eval: the
+    teacher often names the recording after the student — the matcher uses
+    it as evidence). None when there is nothing to persist."""
     meta: dict = {}
     if kind == "oral" and audio_name:
         meta["audio_name"] = audio_name
+        if original_audio_name:
+            meta["original_audio_name"] = original_audio_name
     if kind != "oral":
         if image_names:
             meta["page_paths"] = image_names
@@ -1197,12 +1253,47 @@ async def _run_ocr(job_id: int, js: JobStream, payload: dict) -> None:
               report={"submission_id": sub_id, "ocr": result})
 
 
+async def _run_match(job_id: int, js: JobStream, payload: dict) -> None:
+    """Batch-eval student-matching job (2026-12-05): after a batch
+    submission's analysis + OCR/transcription are ready, try to bind it to
+    the right student of its filed class (heuristic first, LLM only when
+    the heuristic is undecided). Persists the matching audit on the
+    submission; only a single EXACT heuristic hit auto-links the student —
+    an LLM suggestion always waits for the teacher's confirmation.
+
+    Never raises: a matching failure is recorded in the audit (method
+    'error') and the job still finalizes 'done' with the audit payload, so
+    the teacher always sees the state in the UI."""
+    from . import matching
+    sub_id = db.job_get(job_id).get("submission_id")
+    sub = db.get_submission(sub_id) if sub_id else None
+    if not sub:
+        raise ValueError("submission not found")
+    _set_phase(job_id, PHASE_ANALYZING, js)
+    if _cancelled(job_id):
+        return _mark_cancelled(job_id, js)
+    try:
+        audit = await matching.run_student_match(
+            sub_id, ui_language=payload.get("ui_language") or None)
+    except Exception as e:  # run_student_match never raises, but belt+braces
+        audit = {"status": "unmatched", "method": "error",
+                 "evidence": f"erreur d'appariement : {e}",
+                 "matched_by": "ai"}
+        try:
+            db.apply_student_match(sub_id, None, audit)
+        except Exception:
+            pass
+    _finalize(job_id, js, "done",
+              report={"submission_id": sub_id, "match": audit})
+
+
 _RUNNERS = {
     "analyze": _stage_and_run_analyze,
     "evaluate": _stage_and_run_evaluate,
     "run_ai": _stage_and_run_runai,
     "reanalyze": _stage_and_run_reanalyze,
     "ocr": _run_ocr,
+    "match": _run_match,
     "stats_ai": _stage_and_run_statsai,
     "roster_import": _run_roster_import,
 }
@@ -1223,6 +1314,9 @@ async def run_job(job: dict) -> None:
     js = _new_stream(job_id)
     kind = job.get("kind")
     payload = db.job_get(job_id).get("payload") or {}
+    ctx = f"job {job_id} {kind}"
+    _current_ctx.set(ctx)
+    log = logging.getLogger("elt.jobs")
     js.push("meta", {"job_id": job_id, "kind": kind,
                      "status": "running", "phase": None,
                      "created_at": job.get("created_at"),
@@ -1236,6 +1330,41 @@ async def run_job(job: dict) -> None:
             raise ValueError(f"unknown job kind {kind!r}")
         await runner(job_id, js, payload)
     except Exception as e:
+        # c3 (2026-12-07): retry transient LLM timeouts up to _LLM_RETRIES
+        # times with linear backoff, in the same job row.  The runner has
+        # already staged the submission/analysis; a re-run re-stages
+        # idempotently (whisper re-transcribe, LLM re-call) but does not
+        # re-create rows.  The job's SSE stream stays open across attempts
+        # (the client sees a phase "analyzing" -> token stream that may be
+        # interrupted, then a new phase -> token stream).  The job's
+        # started_at is NOT reset, so elapsed_s still reflects total wall
+        # time across all attempts.
+        if _is_transient_llm_error(e) and not _cancelled(job_id):
+            _LLM_RETRIES = 2
+            for attempt in range(1, _LLM_RETRIES + 1):
+                wait_s = 30 * attempt
+                log.warning("%s LLM transient failure (attempt failed) — "
+                            "retry #%d in %d s: %s",
+                            ctx, attempt, wait_s, str(e))
+                js.push("phase", {"phase": f"retry #{attempt} in {wait_s}s"})
+                try:
+                    await asyncio.sleep(wait_s)
+                except asyncio.CancelledError:
+                    raise
+                if _cancelled(job_id):
+                    return _mark_cancelled(job_id, js)
+                log.info("%s LLM retry #%d starting", ctx, attempt)
+                db.job_update(job_id, retry_count=attempt)
+                try:
+                    await runner(job_id, js, payload)
+                    log.info("%s LLM retry #%d succeeded", ctx, attempt)
+                    return  # success — fall through to normal completion
+                except Exception as e2:
+                    e = e2
+                    if not _is_transient_llm_error(e2) or _cancelled(job_id):
+                        break
+        else:
+            log.error("%s failed: %s", ctx, str(e))
         j = db.job_get(job_id) or {}
         if j.get("analysis_id") and not _cancelled(job_id):
             _fail_analysis(j["analysis_id"], str(e))

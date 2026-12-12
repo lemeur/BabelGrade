@@ -158,6 +158,21 @@ main{padding:26px 0 60px}
 .wz-steps{position:sticky;top:var(--hdr-h,64px);z-index:30;background:var(--panel);
   border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
   overflow:hidden;margin-bottom:14px}
+/* 2026-12-06 lot D: the batch-session band pins on top of the sticky wizard
+   plan (a child of .wz-steps, so it rides the sticky card) and shows the
+   LOCKED subject + class + an "End the batch" control. Amber tint to read as
+   "a session is active" without stealing the step colours. */
+.batch-band{display:flex;align-items:center;gap:10px;padding:9px 14px;
+  background:#fef3c7;border-bottom:1px solid #fde68a;font-size:13.5px}
+.batch-band.hide{display:none}
+.batch-band-ico{font-size:18px;line-height:1;flex:0 0 auto}
+.batch-band-tx{flex:1;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.batch-band-tx b{font-weight:700}
+.batch-band-asg{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:42ch}
+.batch-band .pill{flex:0 0 auto}
+/* inside a batch session the subject select is locked (disabled) — style it
+   so the lock is obvious, not just greys out. */
+#view-analyze.batch-mode #assignment{opacity:.75;background:var(--acc-soft)}
 .acc-item{border-bottom:1px solid var(--line)}
 .acc-item:last-child{border-bottom:0}
 .acc-item.open{background:var(--acc-soft)}
@@ -387,6 +402,44 @@ button.btn.ai:disabled{opacity:.55;cursor:default}
 .ai-cell{font-size:12.5px;white-space:nowrap}
 .hist-badge-teacher{display:inline-block;font-size:11px;font-weight:700;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:999px;padding:1px 8px;margin-left:6px}
 .hist-badge-ai{display:inline-block;font-size:11px;font-weight:700;border:1px solid #ddd6fe;background:#f5f3ff;color:#7c3aed;border-radius:999px;padding:1px 8px;margin-left:6px}
+/* 2026-12-06 lot E: awaiting-matching badge + AI suggestion + confirm/change
+   buttons on the Evaluations list (plan §6.3). Amber to echo the lot band. */
+.match-await{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;
+  border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:999px;padding:1px 8px;margin:2px 0 0}
+.match-suggest{display:block;font-size:12px;color:#573b8a;margin-top:3px;max-width:38ch}
+.match-suggest .mconf{font-weight:700;color:#7c3aed}
+.match-btns{display:flex;gap:5px;margin-top:5px;flex-wrap:wrap}
+.match-btns .btn{padding:2px 9px;font-size:12px;line-height:1.5}
+/* 2026-12-10 (tibo): "student identified but not in the class" pool line */
+.match-unknown{display:block;font-size:12px;color:#8a5a00;margin-top:3px;max-width:38ch}
+/* 2026-12-10: pick-the-student modal — AI-result banner (suggested / unknown
+   / not identified) + the "Add this student" row + the searchable input */
+.match-ai-banner{border:1px solid var(--line);background:#f8f6fd;border-radius:10px;
+  padding:9px 12px;font-size:13px;line-height:1.45;margin-top:2px}
+.match-add-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+/* 2026-12-11 (tibo): the pick-the-student input is a FILTERED DROPDOWN —
+   input + custom <ul> list (replaces the <datalist>, which behaved as a
+   plain text box: no visible list, no reliable filtering). */
+.match-picker{position:relative}
+#match-stu-input{border:1px solid var(--line);border-radius:9px;padding:8px 34px 8px 10px;
+  font-size:14px;background:#fff;width:100%;box-sizing:border-box}
+#match-stu-input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+/* 2026-12-11 (tibo, bug 2): the ▾ chevron = the DROPDOWN AFFORDANCE on the
+   pick-the-student box. Without it, a closed/empty box read as a plain text
+   input and the teacher had no way to re-open the list to scroll the class
+   (tapping the box only focused it — the list re-opened on keydown only).
+   Tapping the chevron toggles #match-stu-list (see ui-history.js). */
+.match-chev{position:absolute;right:6px;top:50%;transform:translateY(-50%);
+  width:28px;height:28px;border:0;background:transparent;color:var(--muted);
+  font-size:15px;line-height:1;cursor:pointer;padding:0;border-radius:7px}
+.match-chev:active{color:var(--acc);background:var(--acc-soft)}
+.match-list{list-style:none;margin:4px 0 0;padding:4px;max-height:220px;overflow:auto;
+  border:1px solid var(--line);border-radius:10px;background:#fff;box-shadow:var(--shadow);
+  position:absolute;left:0;right:0;top:100%;z-index:5}
+.match-list li{padding:8px 10px;font-size:14px;border-radius:7px;cursor:pointer;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.match-list li:hover,.match-list li.hi{background:var(--acc-soft)}
+#match-modal-empty{padding:2px 0;font-size:13px}
 .opts-panel{border-left:4px solid #94a3b8}
 /* collapsible "other input formats" (UX audit 2026-10-03 pt.1): photo/PDF/audio
    drop zones stay out of the way until the teacher actually needs them */
@@ -410,6 +463,16 @@ button.btn.ai:disabled{opacity:.55;cursor:default}
   #view-analyze.report-open .card.an-actions{position:static}
 }
 .an-actions{margin-bottom:0}
+/* 2026-12-11 (tibo): while the LIVE analysis card (#work, "Working…") is on
+   screen, the mobile CTA band must NOT float sticky-bottom over it — the
+   teacher is reading the analysis as it is being written, and the pinned
+   band sat on top of the stream's first lines when scrolling down. #work
+   is the .hide/.no-hide sibling of the band on every run start/finish, so
+   :has() tracks the live state without JS. Static = the band stays in flow
+   above the stream, still reachable by scrolling. */
+@media (max-width:760px){
+  .card.an-actions:has(+ #work:not(.hide)){position:static}
+}
 /* 2026-11-28 round 3: the band's own layout lives in CSS (not the inline
    style) so .cta-waiting{display:none} actually wins — an inline
    display:flex used to keep the band visible at all times (M2 broken). */
@@ -470,6 +533,10 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 /* the sticky app header (~88px) would otherwise cover the follow card's own
    header (clock + meta) when scrollIntoView snaps the card to the top. */
 #job-follow{scroll-margin-top:104px}
+/* 2026-12-11 (tibo): same for the LIVE analysis card (#work) — the header
+   run-chip scrolls it into view; without the offset its "Working…" header
+   lands under the sticky header. */
+#work{scroll-margin-top:104px}
 .progress{height:4px;background:var(--line);border-radius:4px;overflow:hidden;margin:10px 0}
 .progress i{display:block;height:100%;width:30%;background:var(--acc);animation:slide 1.2s infinite}
 /* point 9: background-analysis chip (header, visible from every view) + work-card clock */
@@ -479,6 +546,10 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
   border:1px solid #fde68a;background:#fffbeb;color:#92400e;font-size:12.5px;font-weight:600;
   cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums}
 .run-badge .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);animation:badgepulse 1.1s infinite}
+/* 2026-12-11: the "⇱" job affordance (batch filings) — the chip points to the
+   Tâches live follow card; empty span (single-work flow) collapses to 0. */
+.run-chip-ico{font-size:12px;line-height:1;width:0;overflow:hidden}
+.run-badge.hint .run-chip-ico{width:auto}
 .run-badge.done{border-color:#bbf7d0;background:#f0fdf4;color:#15803d}
 .run-badge.done .dot{animation:none;background:var(--ok)}
 @keyframes badgepulse{0%,100%{opacity:1}50%{opacity:.3}}
@@ -508,8 +579,15 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 .feedback h4{margin:0 0 6px;color:var(--ok)}
 
 /* ═══ CSS · TOAST ═══ */
+/* pointer-events:none (2026-12-06 mobile regression): the toast is NEVER
+   interactive (it only holds a transient text message, no buttons/links), so
+   it must not capture taps. On mobile it is a full-width strip that overlaps
+   the sticky CTA band ("Valider le travail"); with pointer-events:auto it
+   swallows taps on the CTA both while the toast is up AND after it fades
+   (opacity:0 keeps the box in the hit-test tree). The lot D desktop suite
+   (1280px, toast = small bottom-right box) never hit this — mobile-only. */
 .toast{position:fixed;bottom:20px;right:20px;background:#0f172a;color:#fff;padding:12px 18px;border-radius:10px;
-  font-size:14px;opacity:0;transform:translateY(10px);transition:.25s;z-index:50;max-width:440px}
+  font-size:14px;opacity:0;transform:translateY(10px);transition:.25s;z-index:50;max-width:440px;pointer-events:none}
 .toast.show{opacity:1;transform:none}
 .toast .ok{color:#4ade80;font-weight:700;margin-right:4px}
 .actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
@@ -622,15 +700,21 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 #lightbox #lb-croplay.show{display:block}
 #lightbox .lb-mask{position:absolute;background:rgba(15,23,42,.62);pointer-events:none}
 #lightbox #lb-crop-frame{position:absolute;border:2px solid #f59e0b;border-radius:2px;
-  cursor:move;box-shadow:0 0 0 9999px rgba(15,23,42,0)}
+  cursor:move;touch-action:none;box-shadow:0 0 0 9999px rgba(15,23,42,0)}
 /* "rule of thirds" guides inside the selection */
 #lightbox #lb-crop-frame::before,#lightbox #lb-crop-frame::after{content:'';position:absolute;
   left:0;right:0;height:0;border-top:1px solid rgba(245,158,11,.5);pointer-events:none}
 #lightbox #lb-crop-frame::before{top:33.3%}
 #lightbox #lb-crop-frame::after{top:66.6%}
 #lightbox .lb-ch{position:absolute;width:14px;height:14px;background:#fff;
-  border:2px solid #f59e0b;border-radius:3px;margin:-7px 0 0 -7px;z-index:3;
+  border:2px solid #f59e0b;border-radius:3px;margin:-7px 0 0 -7px;z-index:3;touch-action:none;
   box-shadow:0 1px 4px rgba(0,0,0,.5)}
+/* touch: ~44px hit target around each 14px handle (visual stays small) so a
+   finger can actually grab the handles on a phone; coarse pointer only */
+@media (pointer:coarse){
+#lightbox .lb-ch::after{content:'';position:absolute;left:50%;top:50%;
+  width:44px;height:44px;transform:translate(-50%,-50%);touch-action:none}
+}
 #lightbox .lb-ch[data-ch=nw]{left:0;top:0;cursor:nwse-resize}
 #lightbox .lb-ch[data-ch=n]{left:50%;top:0;cursor:ns-resize}
 #lightbox .lb-ch[data-ch=ne]{left:100%;top:0;cursor:nesw-resize}

@@ -342,6 +342,8 @@ def _init_schema() -> None:
                 context_json TEXT,         -- assignment context: instruction + source document
                 eval_notes_json TEXT,      -- teacher evaluation notes {text, pdf_name, page_count}
                 accommodations TEXT,       -- per-student evaluation accommodations
+                classroom TEXT,            -- batch-eval: filed class (kept when student_id IS NULL)
+                student_match_json TEXT,   -- batch-eval: AI/teacher student-matching audit
                 created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS analyses (
@@ -491,7 +493,8 @@ def _init_schema() -> None:
                 started_at TEXT,
                 finished_at TEXT,
                 elapsed_s REAL,
-                error TEXT
+                error TEXT,
+                retry_count INTEGER NOT NULL DEFAULT 0  -- c3 (2026-12-07): attempts used
             );
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
@@ -506,6 +509,13 @@ def _init_schema() -> None:
         # JSON result) — persisted so the result survives the 15-min stream GC.
         if "result_json" not in job_cols:
             c.execute("ALTER TABLE jobs ADD COLUMN result_json TEXT")
+        # c3 (2026-12-07): attempts used before the job reached a terminal
+        # state.  Bumped in run_job when a transient LLM failure triggers a
+        # retry, so the Jobs UI can show "retry 2/2" without a second look.
+        job_cols2 = {r[1] for r in c.execute("PRAGMA table_info(jobs)")}
+        if "retry_count" not in job_cols2:
+            c.execute("ALTER TABLE jobs ADD COLUMN retry_count INTEGER "
+                      "NOT NULL DEFAULT 0")
         # 2026-10-08: teacher annotations — passages the teacher highlights on
         # the student's copy (written: text span over the OCR lines; oral: time
         # span over the transcript), each carrying an emoji sticker, an
@@ -560,8 +570,8 @@ from .assignments import (
     update_assignment,
 )
 from .submissions import (
-    create_submission, delete_submission, get_submission, list_submissions,
-    media_owner_map, set_submission_ocr, update_submission,
+    apply_student_match, create_submission, delete_submission, get_submission,
+    list_submissions, media_owner_map, set_submission_ocr, update_submission,
 )
 from .analyses import (
     _CLEAR, create_analysis, enrich_analysis, get_analysis,
@@ -600,9 +610,9 @@ __all__ = [
     "list_assignments", "update_assignment", "delete_assignment",
     "assignments_referencing_file",
     # submissions (+ media ownership)
-    "create_submission", "get_submission", "list_submissions",
-    "delete_submission", "set_submission_ocr", "update_submission",
-    "media_owner_map",
+    "apply_student_match", "create_submission", "get_submission",
+    "list_submissions", "delete_submission", "set_submission_ocr",
+    "update_submission", "media_owner_map",
     # analyses
     "_CLEAR", "create_analysis", "update_analysis", "get_analysis",
     "enrich_analysis", "latest_analysis_for_submission",

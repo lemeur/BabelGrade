@@ -10,7 +10,7 @@
 let KIND='written', RUBRICS=[], currenasgnFiles=[], currentAudio=null, currentDocAudio=null,
     currentDocPdf=null, currentInstrPdf=null,
     currentCopyPdf=null,
-    currentInstrPhotos=[], currentDocPhotos=[], currentEvalPdf=null;
+    currentInstrPhotos=[], currentDocPhotos=[];
 let ASSIGNMENTS=[], TDB=null, HIST_SEL=null, _histDebounce=null, _histPendingStudent='', _histPendingAid=null, _histPendingAssignment='';
 let asgnEditId=null, _confirmResolve=null, _detailSub=null, _detailAid=null;
 
@@ -187,7 +187,14 @@ function toast(msg,ms=3500){const t=$('#toast');t.innerHTML=msg;t.classList.add(
    #report whether or not the Analyze view is visible, the header chip flips
    to the green "done in N s" state (visible from every view) and a toast
    announces completion. 'error' does the same in red. */
-const RUNOBJ={active:false,t0:null,doneAt:null,el:null,elErr:false,queuePos:null};
+const RUNOBJ={active:false,t0:null,doneAt:null,el:null,elErr:false,queuePos:null,jobId:null};
+/* 2026-12-11 (tibo): session override of the accordion's open step, WITHOUT
+   touching the persisted 'babelgrade-wiz-step' preference (so a page reload
+   restores the teacher's last step). Non-null = wizSync opens nothing (the
+   whole plan collapses) so the LIVE stream #work gets the screen while the
+   run is in flight; it is cleared on the run's terminal state so a NEW run
+   (which re-reads the form) can re-open its step. */
+let _wizForceClosed=false;
 function fmtClock(sec){sec=Math.max(0,Math.round(sec));const m=Math.floor(sec/60),s=sec%60;
   return m+':'+String(s).padStart(2,'0');}
 function runChipSet(){
@@ -195,7 +202,9 @@ function runChipSet(){
   if(!wrap||!chip)return;
   chip.classList.toggle('done',!RUNOBJ.active&&!!RUNOBJ.doneAt);
   chip.classList.toggle('err',RUNOBJ.elErr);
-  chip.title=t('an.runChipTitle');
+  chip.classList.toggle('hint',!!RUNOBJ.jobId);
+  chip.title=RUNOBJ.jobId?t('an.runChipHint'):t('an.runChipTitle');
+  chip.querySelector('span.run-chip-ico').textContent=RUNOBJ.jobId?'⇱':'';
   const el=(n)=>n<100?Math.round(n):Math.round(n/10)*10;
   // V5-C3: while our job is waiting in the queue, show its position (n°X)
   // instead of "analysis running" — the clock keeps ticking.
@@ -214,7 +223,7 @@ function runChipHide(){const w=$('#run-chip-wrap');
   if(w&&!RUNOBJ.active)w.classList.add('hide');}
 function startRunClock(){
   RUNOBJ.t0=Date.now();RUNOBJ.doneAt=null;RUNOBJ.el=null;RUNOBJ.elErr=false;
-  RUNOBJ.queuePos=null;
+  RUNOBJ.queuePos=null;RUNOBJ.jobId=null;
   RUNOBJ._tick=setInterval(()=>{
     const c=$('#work-clock');if(c)c.textContent=fmtClock((Date.now()-RUNOBJ.t0)/1000);
     runChipShow();
@@ -224,10 +233,15 @@ function startRunClock(){
 function finishRunClock(ok,errMsg){
   clearInterval(RUNOBJ._tick);RUNOBJ._tick=null;
   RUNOBJ.active=false;
+  if(!ok)RUNOBJ.jobId=null;
   if(ok){RUNOBJ.doneAt=Date.now();runChipShow();}
   else{RUNOBJ.elErr=true;runChipShow();setTimeout(runChipHide,6000);}
   const c=$('#work-clock');
   if(c&&RUNOBJ.t0)c.textContent=fmtClock(((RUNOBJ.doneAt||Date.now())-RUNOBJ.t0)/1000);
+  /* 2026-12-11 (tibo): the run ended — release the accordion collapse so a
+     NEW run (which re-reads the form) can re-open its step, and the persisted
+     step preference is no longer overridden. */
+  if(_wizForceClosed){_wizForceClosed=false;wizSync();}
 }
 function goEvaluate(){
   navGo('evaluator',null,{scroll:true});
@@ -250,11 +264,217 @@ function goEvaluateSub(mode){
   }else if(mode==='direct'){
     /* 2026-11-30: "Directe" now means "start fresh with a new subject" — clear
        any stale selection so the dropdown shows "Nouveau sujet"; the teacher
-       then creates the subject via the shared modal. */
+       then creates the subject via the shared modal. (The radial entry now
+       reading "Un travail" routes here; the key home.evDirect was removed
+       2026-12-06 with the batch entry — the behaviour is unchanged.) */
     if(sel&&sel.value)sel.value='';
     syncAssignmentForm();
   }
   goEvaluate();
+}
+/* ---------------- 2026-12-06 lot D: "Évaluer ▸ Par lot" batch session -------
+   The teacher files works ahead (phone, in the field) and lets BabelGrade do
+   the pipeline in the background (OCR/transcription + AI analysis + student
+   matching — lots A–C). Subject + class are chosen ONCE and locked for the
+   whole session (the band on the sticky wizard plan + the disabled subject
+   select); each work is filed WITHOUT a student (the AI links it later, the
+   teacher confirms in the awaiting pool). The session survives reloads
+   (sessionStorage) and ends with "Terminer le lot". */
+let BATCH={assignment:null,classroom:''};
+let BATCH_FILING=false;   /* 2026-12-11: a batch POST is in flight → CTA disabled */
+let _batchPolls=new Map();   /* 2026-12-11: jid -> interval (one poller per filed work) */
+let _batchCurrentJid=null;   /* the newest filed work — the header chip tracks IT */
+function batchStopPolling(jid){
+  const itv=_batchPolls.get(jid);
+  if(itv){clearInterval(itv);_batchPolls.delete(jid);}
+}
+/* 2026-12-11 (tibo): terminal feedback for the batch flow (the batch flow does
+   NOT open the SSE stream — it polls /api/jobs/{id}; the single-work flow gets
+   its feedback from the stream's done/cancelled/error events + finishRunClock).
+   The header chip tracks the NEWEST filed work (_batchCurrentJid); older jobs
+   finish in the background and only refresh the history — they must NOT
+   clobber the chip, which still shows the current work's live status.
+   done (of the tracked job) -> "IA terminée en N s" toast + the chip stays
+   green (⇱ to the Tâches live card) until the teacher's NEXT filing;
+   error/cancelled -> red chip, auto-hidden after 6 s, like finishRunClock(false).
+   loadHistory keeps the awaiting pool fresh (student_match lands on the row as
+   the match job runs). */
+function batchJobDone(jid,elapsedMs){
+  batchStopPolling(jid);
+  loadHistory();
+  if(jid!==_batchCurrentJid)return;   /* an older work finished — chip keeps the current one */
+  RUNOBJ.active=false;RUNOBJ.doneAt=Date.now();RUNOBJ.queuePos=null;
+  RUNOBJ.jobId=jid;
+  runChipShow();
+  toast('<span class="ok">✓</span> '+t('an.runChipDone')
+    .replace('{n}',Math.round(elapsedMs/1000)));
+}
+function batchJobFailed(jid){
+  batchStopPolling(jid);
+  loadHistory();
+  if(jid!==_batchCurrentJid)return;   /* an older work failed — chip keeps the current one */
+  RUNOBJ.active=false;RUNOBJ.elErr=true;RUNOBJ.jobId=null;
+  runChipShow();setTimeout(runChipHide,6000);
+}
+function batchActive(){return !!BATCH.assignment;}
+function batchRestore(){
+  /* Re-hydrate the session after a reload: ASSIGNMENTS is refilled by
+     loadAssignments before the evaluator is ever entered, so the lookup
+     happens at RESTORE time, not at boot. */
+  try{
+    const raw=sessionStorage.getItem('babelgrade-batch');
+    if(!raw)return;
+    const s=JSON.parse(raw);
+    const asg=(typeof ASSIGNMENTS!=='undefined'&&ASSIGNMENTS.length)
+      ?ASSIGNMENTS.find(x=>String(x.id)===String(s.assignment)):null;
+    if(asg&&s.classroom)BATCH={assignment:asg,classroom:s.classroom};
+  }catch(_){}
+}
+function batchPersist(){try{
+  sessionStorage.setItem('babelgrade-batch',JSON.stringify({
+    assignment:BATCH.assignment?BATCH.assignment.id:0,classroom:BATCH.classroom}));
+}catch(_){}}
+function batchRender(){
+  const on=batchActive();
+  $('#batch-band').classList.toggle('hide',!on);
+  $('#who-panel .batch-note').classList.toggle('hide',!on);
+  $('#view-analyze').classList.toggle('batch-mode',on);
+  const sel=$('#assignment');
+  sel.disabled=on;
+  if(on){
+    $('#batch-band-asg').textContent=BATCH.assignment.name;
+    $('#batch-band-class').textContent=BATCH.classroom;
+    if(sel.value!==String(BATCH.assignment.id))sel.value=String(BATCH.assignment.id);
+  }
+  /* CTA: the run button says "Ajouter au lot" in batch mode (and "Evaluate
+     first" is out of the batch flow — AI-first is the whole point). The
+     data-i18n swap is re-applied on language change. */
+  const run=$('#run');
+  if(run){run.setAttribute('data-i18n',on?'an.batchRun':'an.run');
+    run.textContent=t(on?'an.batchRun':'an.run');}
+  batchCtaSync();
+  const re=$('#run-eval');if(re)re.classList.toggle('hide',on);
+  wizSync();
+}
+/* 2026-12-11 (tibo): IMMEDIATE filing feedback — the moment the teacher taps
+   « Ajouter au lot », the CTA shows « Ajout au lot en cours… » and goes
+   inactive (the POST stages the media synchronously; it can take a second or
+   two with photos). Once the job is queued, the button frees up for the next
+   work (the analysis runs in the background — see the header chip). */
+function batchCtaSync(){
+  const run=$('#run');if(!run)return;
+  if(!batchActive())return;   /* single-work flow owns the label */
+  run.disabled=BATCH_FILING;
+  if(BATCH_FILING){
+    run.setAttribute('data-i18n','an.batchFiling');
+    run.textContent=t('an.batchFiling');
+  }else{
+    run.setAttribute('data-i18n','an.batchRun');
+    run.textContent=t('an.batchRun');
+  }
+}
+function batchClear(){
+  BATCH={assignment:null,classroom:''};
+  try{sessionStorage.removeItem('babelgrade-batch');}catch(_){}
+  const sel=$('#assignment');if(sel)sel.disabled=false;
+  batchRender();
+}
+function openBatchSetup(){
+  const sel=$('#batch-asg');
+  sel.innerHTML=`<option value="">${t('an.none')}</option>`+
+    ASSIGNMENTS.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  /* class autocomplete from the roster (distinct student classrooms) */
+  const classes=[...new Set((typeof STUDENTS!=='undefined'?STUDENTS:[])
+    .map(s=>s.classroom||'').filter(Boolean))].sort();
+  $('#batch-classes').innerHTML=classes.map(c=>`<option value="${esc(c)}">`).join('');
+  $('#batch-class').value=BATCH.classroom||'';
+  $('#batch-setup-overlay').classList.remove('hide');
+  $('#batch-class').focus();
+}
+function goEvaluateBatch(){
+  batchRestore();
+  if(batchActive()){batchRender();goEvaluate();return;}
+  openBatchSetup();
+}
+$('#batch-start').addEventListener('click',()=>{
+  const asgid=$('#batch-asg').value,cls=$('#batch-class').value.trim();
+  if(!asgid)return toast(t('an.batchNeedSubject'));
+  if(!cls)return toast(t('an.batchNeedClass'));
+  const asg=ASSIGNMENTS.find(x=>String(x.id)===asgid);
+  if(!asg)return toast(t('an.batchNeedSubject'));
+  BATCH={assignment:asg,classroom:cls};
+  batchPersist();
+  $('#batch-setup-overlay').classList.add('hide');
+  batchRender();
+  goEvaluate();
+});
+$('#batch-end').addEventListener('click',batchClear);
+$('#batch-setup-cancel').addEventListener('click',()=>$('#batch-setup-overlay').classList.add('hide'));
+$('#batch-setup-overlay').addEventListener('click',e=>{if(e.target===e.currentTarget)e.currentTarget.classList.add('hide');});
+/* Lot D — file the current work INTO THE BATCH (no student; the chained
+   'match' job links it afterwards — lots A–C). POST /api/analyze/batch then
+   the work media is REMISED (same clear as the student switch): the subject +
+   class stay locked, only the media changes. The teacher stays put for the
+   next work; the header run-chip follows the job (poll) so the analysis +
+   matching keep going even if she closes the app. */
+function batchRemise(){
+  currenasgnFiles.length=0;
+  const tf=$('#img-file');if(tf)tf.value='';
+  const wt=$('#written-text');if(wt)wt.value='';
+  if(currentCopyPdf){currentCopyPdf=null;const cf=$('#copypdf-file');if(cf)cf.value='';}
+  if(currentAudio){currentAudio=null;const af=$('#audio-file');if(af)af.value='';refreshUploadStatuses();}
+  refreshMFields();
+  wizSync();
+}
+async function batchRun(){
+  if(BATCH_FILING)return;   /* already filing — the CTA is the in-flight guard */
+  const rubric=$('#rubric').value;
+  if(!rubric)return _reqFlash('#what-panel','an.chooseRubric');
+  if(KIND==='written'&&!$('#written-text').value.trim()&&!currenasgnFiles.length&&!currentCopyPdf)
+    return _reqFlash('#work-panel','an.missingWorkWritten');
+  if(KIND==='oral'&&!currentAudio)return _reqFlash('#work-panel','an.missingAudio');
+  const fd=new FormData();
+  fd.append('kind',KIND);fd.append('rubric_id',rubric);
+  fd.append('classroom',BATCH.classroom);
+  fd.append('assignment_id',String(BATCH.assignment.id));
+  fd.append('language',$('#language').value||'en');
+  fd.append('ui_language',LANG);
+  fd.append('target_level',effectiveTarget()||'');
+  fd.append('accommodations',$('#accommodations').value.trim());
+  fd.append('written_text',$('#written-text').value);
+  if(currentCopyPdf)fd.append('written_pdf',currentCopyPdf);
+  if(KIND==='written')currenasgnFiles.forEach(f=>fd.append('images',f));
+  if(KIND==='oral')fd.append('audio',currentAudio);
+  /* 2026-12-11 (tibo): immediate "filing…" feedback the moment the button is
+     tapped — the POST stages the media synchronously, so the button shows
+     « Ajout au lot en cours… » and goes inactive until the job is queued. */
+  BATCH_FILING=true;batchCtaSync();
+  try{
+    const h=await api('/api/analyze/batch',{method:'POST',body:fd});
+    batchRemise();   /* the work is filed: media out, subject + class locked in */
+    BATCH_FILING=false;batchCtaSync();
+    /* immediate "rangé" toast + the run-chip follows the job (queue position
+       from the job handle, live clock). The chip's "⇱ Tâches" affordance points
+       to the live queue (the batch flow does not open the SSE stream the
+       single-work flow uses for the chip). */
+    toast('<span class="ok">📦</span> '+t('an.batchDone'));
+    RUNOBJ.active=true;RUNOBJ.t0=Date.now();RUNOBJ.doneAt=null;RUNOBJ.elErr=false;
+    RUNOBJ.jobId=h.job_id;_batchCurrentJid=h.job_id;
+    /* the job handle carries its queue position (2026-12-11 backend) — the chip
+       shows "⏳ n°X, waiting" right away instead of "running" for a job that
+       is still queued behind other works. */
+    RUNOBJ.queuePos=(h.job_status==='queued'&&h.queue_pos!=null)?h.queue_pos:null;
+    runChipShow();
+    const jid=h.job_id,t0=Date.now();
+    _batchPolls.set(jid,setInterval(async()=>{
+      let st;try{st=(await api('/api/jobs/'+jid)).status;}catch(_){return;}
+      if(st==='done')batchJobDone(jid,Date.now()-t0);
+      else if(st==='error'||st==='cancelled')batchJobFailed(jid);
+    },1500));
+  }catch(err){
+    BATCH_FILING=false;batchCtaSync();
+    toast(esc(err.message),6000);
+  }
 }
 /* 2026-11-30 (tibo): the header "✍️ Evaluate" button was REMOVED — the radial
    menu (home) and the tab nav are the other ways into the evaluator. */
@@ -1089,6 +1309,11 @@ async function loadAssignments(){
   renderAssignmentInherited();
   renderAssignmentsTable();
   _ftlPaint('asg');
+  /* 2026-12-06 lot D: re-hydrate a batch session that survived a reload —
+     ASSIGNMENTS is fresh here, so the stored id resolves to an object and
+     the lock (band + disabled select + green step-2 without student) is
+     re-applied. A no-op outside a batch session. */
+  if(typeof batchRestore==='function'){batchRestore();batchRender();}
 }
 /* P3.1 (2026-10-15): resource labels as i18n keys (+counts) — localized at
    render time. Was: hard-coded EN abbreviations ("instr", "4 instr ph.", …)
@@ -1257,6 +1482,12 @@ function syncAssignmentForm(){
   if(kind&&kind!==KIND){
     const btn=$(`#mode-seg button[data-kind="${kind}"]`);
     if(btn)btn.click();      /* click path: toggles panels + reloads rubrics */
+    /* 2026-12-09: the channel switch reloads the rubric options ASYNC
+       (loadRubrics) — without this the suggested grid of the new subject
+       type would never be re-pointed (loadRubrics restores the previous
+       selection instead). Re-sync the suggestion + plan badges when the
+       options land. */
+    loadRubrics().then(syncAssignmentForm);
   }else{
     syncRubricSuggestion();  /* same channel: just re-point the suggestion */
   }
@@ -1448,8 +1679,11 @@ $('#asg-filter-clear').onclick=()=>{$('#asg-filter-name').value='';$('#asg-filte
 function _ftlPaint(view){
   const fields=view==='asg'
     ?[$('#asg-filter-name'),$('#asg-filter-type'),$('#asg-filter-level')]
-    :[$('#hist-title'),$('#hist-classroom'),$('#hist-student'),$('#hist-assignment')];
-  const c=fields.filter(f=>(f.value||'').trim()!=='').length;
+    :[$('#hist-title'),$('#hist-classroom'),$('#hist-student'),$('#hist-assignment'),$('#hist-unmatched')];
+  /* 2026-12-06 lot E: #hist-unmatched is a checkbox — "active" when checked,
+     not when .value is non-empty. */
+  const active=f=>f.type==='checkbox'?!!f.checked:((f.value||'').trim()!=='');
+  const c=fields.filter(active).length;
   const n=$('#'+view+'-ftl-n');n.textContent=c;
   n.classList.toggle('hide',!c);
   const tgl=$('#'+view+'-filter-tgl');
@@ -1474,18 +1708,22 @@ function _fchipsPaint(view){
         {id:'#hist-title',key:'h.title'},
         {id:'#hist-classroom',key:'hist.classroom'},
         {id:'#hist-student',key:'hist.student'},
-        {id:'#hist-assignment',key:'hist.assignment'}]};
+        {id:'#hist-assignment',key:'hist.assignment'},
+        {id:'#hist-unmatched',key:'hist.matchNone',chk:1}]};
   const items=spec.fields.map(f=>{
     const el=$(f.id);if(!el)return null;
-    const v=(el.value||'').trim();if(!v)return null;
-    const disp=(el.tagName==='SELECT')
-      ?((el.options[el.selectedIndex]&&el.options[el.selectedIndex].text)||v)
-      :v;
-    return `<button class="fchip" data-fchip="${f.id}" `
+    const on=f.chk?!!el.checked:((el.value||'').trim()!=='');
+    if(!on)return null;
+    const disp=f.chk?t(f.key):((el.tagName==='SELECT')
+      ?((el.options[el.selectedIndex]&&el.options[el.selectedIndex].text)||el.value)
+      :el.value);
+    /* 2026-12-06 lot E: the checkbox filter renders as a bare tag ("Sans élève ✕")
+       — no "Label:" prefix, the value IS the label. */
+    const lbl=f.chk?'':`<span class="fchip-l">${esc(t(f.key))}:</span> `;
+    return `<button class="fchip" data-fchip="${f.id}" data-fchip-chk="${f.chk?1:''}" `
       +`title="${esc(t('fchip.clear').replace('{k}',t(f.key)))}" `
       +`aria-label="${esc(t('fchip.clear').replace('{k}',t(f.key)))}">`
-      +`<span class="fchip-l">${esc(t(f.key))}:</span> `
-      +`<span class="fchip-v">${esc(disp)}</span> `
+      +lbl+`<span class="fchip-v">${esc(disp)}</span> `
       +`<span class="fchip-x" aria-hidden="true">✕</span></button>`;
   }).filter(Boolean);
   spec.box.classList.toggle('hide',!items.length);
@@ -1500,7 +1738,9 @@ function _fchipClear(boxSel,view){
     if(!chip)return;
     const id=chip.dataset.fchip, el=$(id);
     if(!el)return;
-    el.value='';
+    /* 2026-12-06 lot E: the awaiting-matching chip is a checkbox — uncheck it,
+       not el.value. */
+    if(chip.dataset.fchipChk)el.checked=false;else el.value='';
     if(view==='asg')renderAssignmentsTable();else loadHistory();
   });
 }
@@ -2028,7 +2268,7 @@ $('#asg-add').onclick=async()=>{
    associations keep working on every panel; _reqFlash() re-opens the panel
    it flashes. States: .done = filled (✓) · .cur = active step · .open =
    expanded. */
-const WIZ_PANELS=['#what-panel','#who-panel','#work-panel','#settings-panel'];
+const WIZ_PANELS=['#what-panel','#who-panel','#work-panel'];
 /* 2026-11-28 round 2 (mobile feedback): the open step may now be 0 (every
    panel closed — the chevron is a true toggle), step 1 counts as filled
    when the ad-hoc subject title is entered (Direct mode), and the CTA band
@@ -2037,11 +2277,13 @@ const WIZ_PANELS=['#what-panel','#who-panel','#work-panel','#settings-panel'];
    panel is open — wizSync no longer force-reopens it (that was the chevron
    bug: every scroll/resize tick re-opened the persisted step). */
 function wizStep(){const n=parseInt(localStorage.getItem('babelgrade-wiz-step'),10);
-  return(n>=0&&n<=4)?n:1;}
+  return(n>=0&&n<=3)?n:1;}   /* 2026-12-09: 3 steps (was 4) — old "4" clamps */
 function wizSaveStep(n){try{localStorage.setItem('babelgrade-wiz-step',String(n));}catch(_){}}
 function wizFilled(){
-  /* Filled = an input that actually feeds the analysis:
-     1 a subject selected ("Nouveau sujet" = empty = NOT filled) ·
+  /* Filled = an input that actually feeds the analysis (3 steps since
+     2026-12-09):
+     1 a subject selected ("Nouveau sujet" = empty = NOT filled) AND a
+       rubric picked — the grid lives in step 1 now ("Sujet et grille") ·
      2 a student OR a target level the teacher EXPLICITLY set. The level
        auto-INHERITED from a subject does NOT count on its own — 2026-12-05
        (tibo): picking a subject that carries a target level marked this step
@@ -2050,20 +2292,28 @@ function wizFilled(){
        select on reload, re-applying the inherited level). The inherited level
        is still shown in the "Niveau cible … (hérité du sujet)" pill; it just
        no longer flips the .done badge / CTA gate by itself. ·
-     3 work (text/photo or audio) · 4 grid. */
+     3 work (text/photo or audio). */
   const student=$('#student').value!=='';
   const explicitLevel=
     ($('#assignment').value===''&&$('#target-level').value!=='')    /* no subject: the plain "target level" carousel was set */
     ||($('#lvl-override').checked&&$('#target-override').value!==''); /* subject: a specific (override) level was chosen */
   return[
-    $('#assignment').value!=='',
-    student||explicitLevel,
+    /* step 1 = subject + rubric ("Sujet et grille", 2026-12-09) */
+    $('#assignment').value!==''&&!!$('#rubric').value,
+    /* 2026-12-06 lot D: in a batch session the student is deliberately
+       UNKNOWN (the AI links it afterwards) — step 2 is "filled" without a
+       student. Outside batch mode the old rule stands: an explicit student
+       or an explicit target level. The INHERITED level never counts. */
+    (typeof batchActive==='function'&&batchActive())||student||explicitLevel,
     KIND==='oral'?!!currentAudio:($('#written-text').value.trim()!==''||currenasgnFiles.length>0||!!currentCopyPdf),
-    !!$('#rubric').value,
   ];
 }
 function wizOpen(n,scroll){
-  if(n<0)n=0;if(n>4)n=4;   /* n=0 = every panel closed */
+  if(n<0)n=0;if(n>3)n=3;   /* n=0 = every panel closed */
+  /* 2026-12-11 (tibo): an explicit step open/click lifts the run collapse —
+     otherwise the next repaint (scroll/resize tick) would re-collapse it and
+     the teacher could never open a step to edit during a run. */
+  if(_wizForceClosed&&n!==0){_wizForceClosed=false;}
   wizSaveStep(n);
   const p=n?$(WIZ_PANELS[n-1]):null;
   /* scroll-margin-top (CSS) clears the sticky header + sticky .wz-steps, so
@@ -2074,7 +2324,7 @@ function wizOpen(n,scroll){
 function wizSync(){
   if(!$('#view-analyze')||$('#view-analyze').classList.contains('hide'))return;
   /* display-only: open/cur + badges + hints + the CTA band. */
-  const n=wizStep();
+  const n=_wizForceClosed?0:wizStep();
   const filled=wizFilled();
   $$('.acc-item').forEach((it,i)=>{
     const on=(i+1)===n;
@@ -2083,12 +2333,19 @@ function wizSync(){
     it.classList.toggle('done',filled[i]);
     const hd=it.querySelector('.acc-hd');if(hd)hd.setAttribute('aria-expanded',on?'true':'false');
     const hint=it.querySelector('[data-wz-hint]');
-    if(hint)hint.textContent=on?t('wz.of').replace('{a}',String(i+1)).replace('{b}','4'):'';
+    if(hint)hint.textContent=on?t('wz.of').replace('{a}',String(i+1)).replace('{b}','3'):'';
   });
   /* the CTA band is only useful once the 4 steps are filled — hidden while
-     not (.cta-waiting). The run guards stay authoritative either way. */
+     not (.cta-waiting). The run guards stay authoritative either way.
+     2026-12-06 (tibo mobile): inside a batch session the band must NEVER hide
+     — after each filing the media is remised, step 3 goes unfilled, and the
+     "Ajouter au lot" CTA would vanish mid-batch (on mobile, where it is the
+     only reachable copy of the button, the teacher is stuck: "l'interface ne
+     me permet plus de cliquer"). The work guard still rejects an empty
+     filing (an.missingWorkWritten flash); the band just stays put. */
+  const inBatch=(typeof batchActive==='function'&&batchActive());
   const bar=$('#view-analyze .card.an-actions');
-  if(bar)bar.classList.toggle('cta-waiting',!filled.every(Boolean));
+  if(bar)bar.classList.toggle('cta-waiting',!inBatch&&!filled.every(Boolean));
 }
 /* 2026-12-05 (tibo): wizInit is called on EVERY evaluator re-entry
    (_evaluatorEnter → ui-nav.js), but it MUST attach its listeners only ONCE.
@@ -2125,19 +2382,17 @@ function wizInit(){
      always open. */
   $('#what-panel .wz-next').onclick=()=>wizOpen(2,true);
   $('#who-panel .wz-next').onclick=()=>{
-    if($('#student').value===''){
+    /* 2026-12-06 lot D: in a batch session the student is deliberately
+       unknown — step 2 advances without one. */
+    if($('#student').value===''&&!(typeof batchActive==='function'&&batchActive())){
       const c=$('#who-panel');c.classList.remove('req-flash');void c.offsetWidth;c.classList.add('req-flash');
       toast(t('an.student'));return;
     }
     wizOpen(3,true);
   };
-  $('#work-panel .wz-next').onclick=()=>{
-    if(!wizFilled()[2]){
-      const c=$('#work-panel');c.classList.remove('req-flash');void c.offsetWidth;c.classList.add('req-flash');
-      toast(t(KIND==='oral'?'an.missingAudio':'an.missingWorkWritten'));return;
-    }
-    wizOpen(4,true);
-  };
+  /* 2026-12-09: step 3 is the LAST step ("Sujet et grille" absorbed the rubric
+     step) — its "Next step" button was removed from the HTML, so no handler.
+     The CTA band below the plan is the end of the journey. */
   $$('.wz-prev').forEach(b=>b.onclick=()=>wizOpen(+b.dataset.wzPrev,true));
   /* 2026-11-28 (round 4, tibo): the input/change/MutationObserver only
      REPAINT the .done badges + the CTA band — they NEVER open or close a
@@ -2507,9 +2762,12 @@ function lbCropApply(){
 }
 function lbCropStartDrag(e){
   if(e.target.classList.contains('lb-ch'))return;  // handles handle themselves
-  LBdrag={sx:e.clientX,sy:e.clientY,x0:LBC.x0,y0:LBC.y0,w:LBC.x1-LBC.x0,h:LBC.y1-LBC.y0};
-  document.addEventListener('mousemove',lbCropDrag);
-  document.addEventListener('mouseup',lbCropDragEnd,{once:true});
+  const el=e.currentTarget;
+  el.setPointerCapture(e.pointerId);   // capture: move/up/cancel land on this element even off-box
+  LBdrag={sx:e.clientX,sy:e.clientY,x0:LBC.x0,y0:LBC.y0,w:LBC.x1-LBC.x0,h:LBC.y1-LBC.y0,el:el,pid:e.pointerId};
+  el.addEventListener('pointermove',lbCropDrag);
+  el.addEventListener('pointerup',lbCropDragEnd,{once:true});
+  el.addEventListener('pointercancel',lbCropDragEnd,{once:true});
   e.preventDefault();e.stopPropagation();
 }
 function lbCropDrag(e){
@@ -2522,12 +2780,20 @@ function lbCropDrag(e){
   LBC.x0=x0;LBC.y0=y0;LBC.x1=x0+LBdrag.w;LBC.y1=y0+LBdrag.h;
   lbCropPaint();
 }
-function lbCropDragEnd(){document.removeEventListener('mousemove',lbCropDrag);LBdrag=null;}
+function lbCropDragEnd(e){
+  const el=LBdrag&&LBdrag.el;
+  if(el){el.removeEventListener('pointermove',lbCropDrag);
+    try{el.releasePointerCapture(e.pointerId);}catch(_){}}
+  LBdrag=null;
+}
 function lbCropStartResize(e){
   if(e.target.classList.contains('lb-ch')===false)return;
-  LBresize={ch:e.target.dataset.ch,x0:LBC.x0,y0:LBC.y0,x1:LBC.x1,y1:LBC.y1};
-  document.addEventListener('mousemove',lbCropResize);
-  document.addEventListener('mouseup',lbCropResizeEnd,{once:true});
+  const el=e.currentTarget;
+  el.setPointerCapture(e.pointerId);
+  LBresize={ch:e.target.dataset.ch,x0:LBC.x0,y0:LBC.y0,x1:LBC.x1,y1:LBC.y1,el:el,pid:e.pointerId};
+  el.addEventListener('pointermove',lbCropResize);
+  el.addEventListener('pointerup',lbCropResizeEnd,{once:true});
+  el.addEventListener('pointercancel',lbCropResizeEnd,{once:true});
   e.preventDefault();e.stopPropagation();
 }
 function lbCropResize(e){
@@ -2547,7 +2813,12 @@ function lbCropResize(e){
   LBC.x0=x0;LBC.y0=y0;LBC.x1=x1;LBC.y1=y1;
   lbCropPaint();
 }
-function lbCropResizeEnd(){document.removeEventListener('mousemove',lbCropResize);LBresize=null;}
+function lbCropResizeEnd(e){
+  const el=LBresize&&LBresize.el;
+  if(el){el.removeEventListener('pointermove',lbCropResize);
+    try{el.releasePointerCapture(e.pointerId);}catch(_){}}
+  LBresize=null;
+}
 (function initLightbox(){
   const ov=$('#lightbox');
   const close=()=>lbClose();
@@ -2562,8 +2833,8 @@ function lbCropResizeEnd(){document.removeEventListener('mousemove',lbCropResize
   $('#lb-crop-apply').addEventListener('click',e=>{e.stopPropagation();lbCropApply();});
   $('#lb-crop-cancel').addEventListener('click',e=>{e.stopPropagation();lbCropCancel();});
   const frame=$('#lb-crop-frame');
-  frame.addEventListener('mousedown',lbCropStartDrag);
-  $$('#lb-croplay .lb-ch').forEach(h=>h.addEventListener('mousedown',lbCropStartResize));
+  frame.addEventListener('pointerdown',lbCropStartDrag);
+  $$('#lb-croplay .lb-ch').forEach(h=>h.addEventListener('pointerdown',lbCropStartResize));
   ov.addEventListener('click',e=>{if(e.target===ov)close();});   // backdrop
   document.addEventListener('keydown',e=>{
     if(!ov.classList.contains('show'))return;
@@ -2660,14 +2931,12 @@ document.addEventListener('click',e=>{
      pdfInput:'copypdf-file',pdfLabel:'an.copyPdf',
      getPDF:()=>currentCopyPdf,setPDF:f=>currentCopyPdf=f,
    });
-  /* card 4 "evaluation settings": what to check in THIS work (text or PDF) */
-  renderMField($('#mfield-eval'),{
-    id:'eval',labelKey:'an.evalNotes',modes:['text','pdf'],
-    textId:'eval-notes',phKey:'ph.evalNotes',rows:3,
-    pdfInput:'evalpdf-file',pdfLabel:'an.evalPdf',
-    getPDF:()=>currentEvalPdf,setPDF:f=>currentEvalPdf=f,
-  });
-}
+   /* 2026-12-09 (tibo): the step-4 "evaluation instructions" field was REMOVED
+      — it was dead when a subject was selected (the backend always resolves
+      the eval notes from the subject row), and a subject is now required.
+      The subject's own eval notes (text/PDF) live in the subject editor and
+      are shown in the report's context card. */
+  }
 /* "Nouveau sujet" editor fields (assignment-edit modal). Same engine, same
    state store (asgnFiles) + rm flags as the old fileboxes: a new file
    REPLACES the stored one, × REMOVE marks rm_<slot> (edit mode only). */
@@ -2812,11 +3081,15 @@ function _reqFlash(cardSel, msgKey){
 /* ---------------- run analysis (SSE stream) ---------------- */
 $('#run').onclick=async()=>{
   const rubric=$('#rubric').value;
-  if(!rubric)return _reqFlash('#settings-panel','an.chooseRubric');
+  if(!rubric)return _reqFlash('#what-panel','an.chooseRubric');
   /* 2026-11-30 (tibo): the ad-hoc/Direct variant was REMOVED — a subject is now
      REQUIRED (the instruction + document come from the subject row). If none is
      selected, flash step 1 and ask the teacher to create/pick one. */
   if(!selectedAssignment())return _reqFlash('#what-panel','an.pickSubject');
+  /* 2026-12-06 lot D: inside a batch session the work is filed WITHOUT a
+     student (POST /api/analyze/batch, then remisé for the next work) — the
+     normal /api/analyze/stream flow below only runs outside batch mode. */
+  if(typeof batchActive==='function'&&batchActive())return batchRun();
   const fd=new FormData();
   fd.append('kind',KIND);fd.append('rubric_id',rubric);
   fd.append('student_id',$('#student').value||'0');
@@ -2834,8 +3107,9 @@ $('#run').onclick=async()=>{
   if(currentDocPdf)fd.append('doc_pdf',currentDocPdf);
   if(currentInstrPdf)fd.append('instruction_pdf',currentInstrPdf);
   if(currentCopyPdf)fd.append('written_pdf',currentCopyPdf);
-  fd.append('eval_notes',$('#eval-notes').value);
-  if(currentEvalPdf)fd.append('eval_notes_pdf',currentEvalPdf);
+  /* 2026-12-09: the inline eval_notes fields were removed — when a subject is
+     selected (required) the backend resolves the eval notes from the subject
+     row. The API still accepts the fields; they just stay empty. */
   currentInstrPhotos.forEach(f=>fd.append('instruction_photos',f));
   currentDocPhotos.forEach(f=>fd.append('doc_photos',f));
   if(KIND==='written')currenasgnFiles.forEach(f=>fd.append('images',f));
@@ -2847,6 +3121,11 @@ $('#run').onclick=async()=>{
     return _reqFlash('#work-panel','an.missingWorkWritten');
   /* point 9: the run is DECOUPLED from the view — #run stays enabled, the
      teacher may navigate away; the SSE keeps streaming in the background. */
+  /* 2026-12-11 (tibo): the run IS the priority now — collapse the accordion
+     (every step, including step 3) so the LIVE stream #work takes the screen
+     instead of the form the teacher already filled. Session-only override,
+     the persisted step preference survives a reload; cleared on terminal. */
+  _wizForceClosed=true;wizSync();
   RUNOBJ.active=true;
   $('#work').classList.remove('hide');$('#report').innerHTML='';
   /* round 4: a fresh run clears the old report → the sticky accordion plan +
@@ -2884,7 +3163,7 @@ $('#run').onclick=async()=>{
         else if(ev==='result'){report=d;}
         else if(ev==='done'){
           elapsed=((Date.now()-(t0||RUNOBJ.t0||Date.now()))/1000).toFixed(0);
-          if(report){renderReport(report);showEvalNotesCard();showAssignmentContextCard();}
+          if(report){renderReport(report);showAssignmentContextCard();}
           $('#work').classList.add('hide');ok=true;
           finishRunClock(true);
         }
@@ -2912,21 +3191,44 @@ $('#run').onclick=async()=>{
     loadHistory();
   }
 };
-/* point 9: header chip → back to the Analyze view; work-card back button */
-$('#run-chip').addEventListener('click',goEvaluate);
+/* point 9: header chip → back to the Analyze view; work-card back button.
+   2026-12-11 (tibo): when the chip tracks a JOB (batch filing — the batch flow
+   does not open the SSE stream, so there is no live analysis view to return
+   to), it points to the Tâches view with that job's LIVE FOLLOW CARD instead:
+   the teacher sees the queue position / phase / live LLM stream. The
+   single-work flow keeps the "back to the analysis" behaviour. */
+$('#run-chip').addEventListener('click',()=>{
+  if(RUNOBJ.jobId){
+    navGo('jobs',null);
+    followJob(RUNOBJ.jobId);
+    requestAnimationFrame(()=>{$('#job-follow').scrollIntoView(
+      {behavior:'smooth',block:'start'});});
+  }
+  else{
+    goEvaluate();
+    /* 2026-12-11 (tibo): single-work run — the chip must land on the LIVE
+       analysis stream (#work, the text being written), NOT at the top of
+       the form; only when the run already finished, land on the report. */
+    requestAnimationFrame(()=>{
+      const w=$('#work');
+      if(w&&!w.classList.contains('hide'))
+        w.scrollIntoView({behavior:'smooth',block:'start'});
+      else{
+        const r=$('#report');
+        if(r&&r.children.length)
+          r.scrollIntoView({behavior:'smooth',block:'start'});
+      }
+    });
+  }
+});
 $('#work-back').addEventListener('click',()=>{$('#nav').querySelector('button[data-view="history"]').click();});
 
 /* ---------------- report rendering ---------------- */
-function showEvalNotesCard(){
-  const R=$('#report');if(!R)return;
-  const notes=($('#eval-notes').value||'').trim();
-  if(!notes&&!currentEvalPdf)return;
-  let card=`<div class="card"><h2>${esc(t('rep.evalUsedFor'))}</h2>`;
-  if(notes)card+=`<pre style="white-space:pre-wrap;font-size:14px;margin:0 0 8px">${esc(notes)}</pre>`;
-  if(currentEvalPdf)card+=`<div><b>${t('rep.evalPdf')}</b> <span class="muted">${esc(currentEvalPdf.name)}</span></div>`;
-  card+=`</div>`;
-  R.insertAdjacentHTML('afterbegin',card);
-}
+/* 2026-12-09 (tibo): the inline eval-notes field was removed from the
+   evaluator (the subject is required, the backend resolves the eval notes
+   from the subject row). The subject's OWN eval notes (text + PDF) are now
+   shown in the context card (showAssignmentContextCard) — the old separate
+   "Evaluation instructions used" card is gone. */
 
 function showAssignmentContextCard(){
   const R=$('#report');if(!R)return;
@@ -2941,6 +3243,12 @@ function showAssignmentContextCard(){
     card+=`<div style="margin-bottom:10px"><span class="pill soft">📋 ${esc(asgnObj.name)}</span>
       ${asgnObj.target_level?`<span class="pill">${t('an.assignmentTarget')}: ${levelPill(asgnObj.target_level)}</span>`:''}
       <span class="muted">${t('an.savedMedia')}</span></div>`;
+  /* 2026-12-09: the subject's OWN eval notes (text / PDF) are shown here now —
+     the old inline evaluator field was dead (subject is required). */
+  if(asgnObj&&asgnObj.eval_notes)
+    card+=`<div style="margin-bottom:8px"><b>${esc(t('td.eval'))}</b><pre style="white-space:pre-wrap;font-size:14px;margin:4px 0 0">${esc(asgnObj.eval_notes)}</pre></div>`;
+  if(asgnObj&&asgnObj.eval_notes_pdf_name)
+    card+=`<div style="margin-bottom:8px"><b>${esc(t('td.eval'))} — PDF</b> <span class="muted">${esc(asgnObj.eval_notes_pdf_name)}</span></div>`;
   if(instr)card+=`<div style="margin-bottom:10px"><b>${t('hist.instruction')}</b><pre style="white-space:pre-wrap;font-size:14px;margin:4px 0 0">${esc(instr)}</pre></div>`;
   if(doctext)card+=`<div style="margin-bottom:8px"><b>${t('hist.doc')}</b> <span class="muted">(text)</span><details style="margin-top:4px"><summary style="cursor:pointer;color:var(--acc)">${t('hist.showDoc')} (${doctext.length})</summary><pre style="white-space:pre-wrap;font-size:14px;margin:6px 0 0">${esc(doctext)}</pre></details></div>`;
   if(currentDocAudio)card+=`<div style="margin-bottom:8px"><b>${t('hist.doc')} — audio</b> <span class="muted">${esc(currentDocAudio.name)} · ${t('an.transcribed')}</span></div>`;
@@ -3688,8 +3996,12 @@ document.addEventListener('click',function(e){
 /* Evaluate first: create the skeleton evaluation (no LLM), then open the report.
    The report's AI banner is where the teacher optionally runs the AI after. */
 $('#run-eval').onclick=async()=>{
+  /* 2026-12-06 lot D: "Evaluate first" is out of the batch flow (AI-first,
+     the teacher confirms matching later). The button is hidden in batch
+     mode; this guard covers any stray activation (keyboard, deep link). */
+  if(typeof batchActive==='function'&&batchActive())return;
   const rubric=$('#rubric').value;
-  if(!rubric)return _reqFlash('#settings-panel','an.chooseRubric');
+  if(!rubric)return _reqFlash('#what-panel','an.chooseRubric');
   /* 2026-11-30 (tibo): a subject is now REQUIRED (same as #run). */
   if(!selectedAssignment())return _reqFlash('#what-panel','an.pickSubject');
   if(KIND==='written'&&!$('#written-text').value.trim()&&!currenasgnFiles.length&&!currentCopyPdf)
@@ -3712,13 +4024,16 @@ $('#run-eval').onclick=async()=>{
   if(currentDocPdf)fd.append('doc_pdf',currentDocPdf);
   if(currentInstrPdf)fd.append('instruction_pdf',currentInstrPdf);
   if(currentCopyPdf)fd.append('written_pdf',currentCopyPdf);
-  fd.append('eval_notes',$('#eval-notes').value);
-  if(currentEvalPdf)fd.append('eval_notes_pdf',currentEvalPdf);
+  /* 2026-12-09: inline eval_notes fields removed (subject is required — the
+     backend resolves them from the subject row). */
   currentInstrPhotos.forEach(f=>fd.append('instruction_photos',f));
   currentDocPhotos.forEach(f=>fd.append('doc_photos',f));
   if(KIND==='written')currenasgnFiles.forEach(f=>fd.append('images',f));
   if(KIND==='oral')fd.append('audio',currentAudio);
   $('#run-eval').disabled=true;$('#work').classList.remove('hide');$('#report').innerHTML='';
+  /* 2026-12-11 (tibo): same as #run — collapse the accordion during the run
+     so the live card #work takes the screen. Cleared on terminal state. */
+  _wizForceClosed=true;wizSync();
   /* round 4: a fresh run clears the old report → the sticky accordion plan +
      mobile CTA band come back. */
   $('#view-analyze').classList.remove('report-open');
@@ -3750,7 +4065,7 @@ $('#run-eval').onclick=async()=>{
         else if(ev==='result'){report=d;}
         else if(ev==='done'){
           if(report){
-            renderReport(report);showEvalNotesCard();showAssignmentContextCard();
+            renderReport(report);showAssignmentContextCard();
             toast(t('ai.evalReady'),5000);
             $('#report').scrollIntoView({behavior:'smooth',block:'start'});
           }
@@ -4014,7 +4329,69 @@ async function loadJobs(){
     JOBS.list=r.jobs;JOBS.counts=r.counts;
     $('#jobs-max-workers').value=String(r.max_workers||1);
     renderJobs();
+    loadJobsLLM();
   }catch(e){}
+}
+async function loadJobsLLM(){
+  const sel=$('#jobs-llm-server'), msel=$('#jobs-llm-model');
+  if(!sel)return;
+  let data;
+  try{data=await api('/api/jobs/llm-servers');}catch(e){return;}
+  const servers=data.servers||[];
+  const active=data.default||{};
+  const override=data.model_override||'';
+  const fillModels=async()=>{
+    if(!msel)return;
+    msel.innerHTML='';
+    let ids=[];
+    try{
+      const p=await api(active.id?'/api/jobs/llm-servers/'+encodeURIComponent(active.id)+'/probe':'/api/jobs/llm-servers/probe',{method:'POST'});
+      ids=(p&&p.models)||[];
+    }catch(e){ids=[];}
+    if(!ids.length){
+      const o=document.createElement('option');
+      o.value=active.model||'';
+      o.textContent=active.model||t('jobs.model.builtin');
+      msel.appendChild(o);
+      msel.title=(active.base_url||'');
+      return;
+    }
+    ids.forEach(id=>{
+      const o=document.createElement('option');
+      o.value=id;o.textContent=id;msel.appendChild(o);
+    });
+    // the effective active model (override or profile model) may not be in
+    // the served list — make sure it is selectable.
+    if(active.model&&![...msel.options].some(o=>o.value===active.model)){
+      const o=document.createElement('option');
+      o.value=active.model;o.textContent=active.model+' (∅)';msel.appendChild(o);
+    }
+    msel.value=active.model||'';
+  };
+  sel.innerHTML='';
+  if(!servers.length){
+    sel.innerHTML=`<option value="">${esc(active.name||t('jobs.llm.builtin'))}</option>`;
+    sel.disabled=true;sel.title=active.base_url||'';
+    if(msel){msel.innerHTML='';msel.disabled=true;}
+    return;
+  }
+  sel.disabled=data.env_overridden===true;
+  if(msel)msel.disabled=data.env_overridden===true;
+  servers.forEach(s=>{
+    const o=document.createElement('option');
+    o.value=s.id;
+    o.textContent=(s.is_active?'✓ ':'')+s.name;
+    o.title=s.base_url+' · '+s.model;
+    sel.appendChild(o);
+  });
+  // prefer the in-app default (source==='setting' or file-default); the API
+  // reports the EFFECTIVE active server, so select its id when it exists.
+  sel.value=(servers.find(s=>s.is_active)||{}).id||active.id||'';
+  if(data.env_overridden){
+    sel.title=t('jobs.llm.env')+' ('+(active.base_url||'')+')';
+    if(msel)msel.title=t('jobs.model.env');
+  }
+  await fillModels();
 }
 function renderJobs(){
   const c=JOBS.counts||{};
@@ -4035,7 +4412,7 @@ function renderJobs(){
       <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(sub)}">${esc(sub)||'—'}</td>
       <td class="muted" style="font-size:12.5px">${jobWhen(j.created_at)}</td>
       <td style="font-variant-numeric:tabular-nums">${jobDur(j)}</td>
-      <td class="muted" style="font-size:12.5px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.error||'')}">${esc((j.error||'').slice(0,80))}</td>
+      <td class="muted" style="font-size:12.5px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.error||'') + (j.retry_count>0?' (retry '+j.retry_count+'/2)':'')}">${(j.retry_count>0?'⟳'+j.retry_count+' ':'') + (esc((j.error||'').slice(0,140)) || '—')}</td>
       <td style="white-space:nowrap">${active
         ?`<button class="btn sm" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">${esc(t('jobs.open'))}</button>
           <button class="btn ghost sm" data-jcancel="${j.id}" title="${esc(t('jobs.cancel'))}">✕</button>`
@@ -4251,6 +4628,24 @@ $('#jobs-max-workers').addEventListener('change',async e=>{
     body:JSON.stringify({max_workers:+e.target.value})});
     toast('✓ '+t('jobs.workers')+': '+e.target.value,3000);}
   catch(err){toast('Settings: '+err.message,5000);}
+});
+$('#jobs-llm-server').addEventListener('change',async e=>{
+  const sel=e.target;
+  try{
+    await api('/api/jobs/llm-servers',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({default:sel.value||null})});
+    toast('✓ '+t('jobs.llm')+': '+esc(sel.options[sel.selectedIndex].textContent.replace('✓ ','')),3000);
+    await loadJobsLLM();
+  }catch(err){toast(t('jobs.llm')+' — '+err.message,5000);}
+});
+$('#jobs-llm-model').addEventListener('change',async e=>{
+  const sel=e.target;
+  try{
+    await api('/api/jobs/llm-servers/model',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({model:sel.value||null})});
+    toast('✓ '+t('jobs.model')+': '+esc(sel.value||t('jobs.model.profile')),3000);
+    await loadJobsLLM();
+  }catch(err){toast(t('jobs.model')+' — '+err.message,5000);}
 });
 
 

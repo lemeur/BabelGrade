@@ -229,6 +229,34 @@ function anPageLineStarts(){
   lines.forEach(ln=>{firstWord[ln.i]=g;g+=(ln.text||'').split(' ').length;});
   return {lines,pos,firstWord};
 }
+/* 2026-12-10 word-annotation chip fix — the EXACT set of stored line indices
+   an annotation's WORD span covers, instead of the server's contiguous
+   [start_line..end_line] range. The range is only valid when the OCR logical
+   line order equals the box reading order; when it does NOT (a page whose
+   lines' y0 order differs from their stored index `i`), the range over-covers
+   intermediate lines and can MISS lines that actually hold selected words.
+   `ANNOT._wlineOf` (page-scoped, global word idx -> stored line i) is the
+   byte-identical mirror of the server's `_page_words()`, so iterating the
+   word range gives the precise covered lines. Returns null when the span is
+   not word-based or the page word map is unavailable (text-mode copies /
+   legacy), in which case callers fall back to the contiguous range. */
+function anWordCoveredSet(s){
+  if(!s||s.start_word==null)return null;
+  const m=ANNOT&&ANNOT._wlineOf;
+  if(!m||!m.length||((s.page||0)!==ANNOT.page))return null;
+  const set=new Set();
+  for(let i=+s.start_word;i<=+s.end_word&&i<m.length;i++)set.add(m[i]);
+  return set.size?set:null;
+}
+/* Does annotation `a` cover stored line `lineI`? Word-based spans use the
+   exact word->line map; legacy line/char spans keep the contiguous range. */
+function annCoversLine(a,lineI){
+  const s=a.span||{};
+  const ws=anWordCoveredSet(s);
+  if(ws)return ws.has(lineI);
+  const sl=s.start_line||0,el=s.end_line!=null?s.end_line:sl;
+  return lineI>=sl&&lineI<=el;
+}
 function anOcrWordsHtml(txt,globalStart){
   /* render the line's text as clickable .an-w word spans; `globalStart` is
      the global word index of the first token (page-scoped). Marker tokens
@@ -279,7 +307,16 @@ async function anRenderWritten(){
   ANNOT._wwords=pw.words;ANNOT._wlineOf=pw.lineOf;
   const anns=ANNOT.annotations.filter(a=>((a.span||{}).page||0)===ANNOT.page);
   const annLines=new Set();
-  anns.forEach(a=>{const s=a.span||{};const sl=s.start_line||0,el=s.end_line!=null?s.end_line:sl;for(let i=sl;i<=el;i++)annLines.add(i);});
+  /* 2026-12-10: highlight (.an-hl) only the lines an annotation ACTUALLY
+     covers. Word-based spans use the exact word->line map (anWordCoveredSet)
+     so a page whose logical order != box order doesn't over/under-highlight;
+     legacy line/char spans keep the contiguous [start_line..end_line] range. */
+  anns.forEach(a=>{
+    const ws=anWordCoveredSet(a.span||{});
+    if(ws){ws.forEach(li=>annLines.add(li));return;}
+    const s=a.span||{};const sl=s.start_line||0,el=s.end_line!=null?s.end_line:sl;
+    for(let i=sl;i<=el;i++)annLines.add(i);
+  });
   /* render token: a fast page switch must not let a stale async render win */
   ANNOT._writTok=(ANNOT._writTok||0)+1;
   const tok=ANNOT._writTok,myPage=ANNOT.page;
@@ -308,9 +345,12 @@ async function anRenderWritten(){
   if(!host)return;
   const starts=anPageLineStarts();
   for(const ln of lines){
-    const annsL=anns.filter(a=>{
-      const s=a.span||{};const sl=s.start_line||0,el=s.end_line!=null?s.end_line:sl;
-      return ln.i>=sl&&ln.i<=el;});
+    /* 2026-12-10: chip a line card only when the annotation ACTUALLY covers
+       that line. Word-based spans -> exact word->line set (annCoversLine),
+       so the chip count = the distinct covered lines the test counts from
+       .an-w.an-wsel; the old contiguous [start_line..end_line] range
+       over-covered when the OCR logical order != the box reading order. */
+    const annsL=anns.filter(a=>annCoversLine(a,ln.i));
     const chips=annsL.map(a=>`<span class="an-chip" data-ann="${a.id}">${a.sticker||'✏️'}${a.level?`<b class="an-chip-lvl">${esc(a.level)}</b>`:''}</span>`).join('');
     /* is this line touched by the word selection? Mirror the server's
        start_line/end_line derivation: covered lines = [lineOf[i0] ..
@@ -362,13 +402,18 @@ async function anPaintPhotoBoxes(){
    Without a selection the full photo shows. */
 function anSyncPhotoSel(){
   if(!ANNOT||ANNOT.kind!=='written')return;
-  /* covered line range: the word span's owning lines (mirrors the server's
-     start_line/end_line derivation) */
-  let lo=null,hi=null;
+  /* covered line SET: for a word selection, the exact lines the selected
+     words own (via the _wlineOf map). The old code used the contiguous
+     [lineOf[i0]..lineOf[i1]] range, which over-lights intermediate lines and
+     over-crops the photo when the OCR logical order != the box reading order
+     (same root cause as the 2026-12-10 chip fix). Legacy (no word selection)
+     falls back to a single-line peek range. */
+  let covered=null;
   if(ANNOT.wsel&&ANNOT._wlineOf){
-    lo=ANNOT._wlineOf[ANNOT.wsel.i0];hi=ANNOT._wlineOf[ANNOT.wsel.i1];
+    covered=new Set();
+    for(let i=ANNOT.wsel.i0;i<=ANNOT.wsel.i1&&i<ANNOT._wlineOf.length;i++)covered.add(ANNOT._wlineOf[i]);
   }
-  const inSel=i=>lo!=null&&i>=lo&&i<=hi;
+  const inSel=i=>covered&&covered.has(i);
   $$('#an-phwrap .ph-box').forEach(b=>{
     const i=+b.dataset.line;
     const sel=inSel(i);
@@ -376,12 +421,12 @@ function anSyncPhotoSel(){
     b.classList.toggle('on',sel);
     b.classList.toggle('peek',peek&&!sel);
   });
-  anCropPhoto(lo,hi);
+  anCropPhoto(covered);
 }
-/* (re)build the crop masks for the covered line range [lo,hi] (null = no
-   selection -> full photo). The mask host is a position:relative div that
-   wraps the <img> so percentages map to the image pixels, NOT the column. */
-function anCropPhoto(lo,hi){
+/* (re)build the crop masks for the covered line SET (null = no selection ->
+   full photo). The mask host is a position:relative div that wraps the <img>
+   so percentages map to the image pixels, NOT the column. */
+function anCropPhoto(covered){
   const wrap=$('#an-phwrap');if(!wrap)return;
   const img=$('#an-phimg');if(!img)return;
   /* always rebuild (cheap: a handful of divs) so page/selection changes
@@ -390,17 +435,17 @@ function anCropPhoto(lo,hi){
      the wrapper would delete the image with it. */
   const stale=wrap.querySelector('.an-croph');
   if(stale){wrap.insertBefore(img,stale);stale.remove();}
-  if(lo==null)return;
+  if(!covered||!covered.size)return;
   const lines=anPageLines();
-  const covered=[];
-  for(let i=lo;i<=hi;i++){const ln=lines.find(l=>l.i===i);if(ln&&Array.isArray(ln.box)&&ln.box.length===4)covered.push(ln.box);}
-  if(!covered.length)return;
+  const boxes=[];
+  covered.forEach(i=>{const ln=lines.find(l=>l.i===i);if(ln&&Array.isArray(ln.box)&&ln.box.length===4)boxes.push(ln.box);});
+  if(!boxes.length)return;
   /* margins in 0..1000 space (~ a few px on real pages) */
   const MX=20,MY=45;
-  const x0=Math.max(0,Math.min(...covered.map(b=>b[0]))-MX);
-  const x1=Math.min(1000,Math.max(...covered.map(b=>b[2]))+MX);
-  const y0=Math.max(0,Math.min(...covered.map(b=>b[1]))-MY);
-  const y1=Math.min(1000,Math.max(...covered.map(b=>b[3]))+MY);
+  const x0=Math.max(0,Math.min(...boxes.map(b=>b[0]))-MX);
+  const x1=Math.min(1000,Math.max(...boxes.map(b=>b[2]))+MX);
+  const y0=Math.max(0,Math.min(...boxes.map(b=>b[1]))-MY);
+  const y1=Math.min(1000,Math.max(...boxes.map(b=>b[3]))+MY);
   const host=document.createElement('div');
   host.className='an-croph';host.style.cssText='position:relative;display:inline-block;line-height:0';
   wrap.insertBefore(host,img);

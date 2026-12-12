@@ -52,9 +52,33 @@ def _apply_v1(conn: sqlite3.Connection) -> None:
     return None
 
 
+def _apply_v2(conn: sqlite3.Connection) -> None:
+    """Batch-eval (2026-12-05): two additive columns on `submissions`.
+
+    - `classroom`: the class a submission is FILED under, kept even when
+      `student_id` is NULL (a batch submission has no student yet). This is
+      the "bien ranger" key that lets the class filter work without a
+      student link. Denormalised by design: it is the class at batch time,
+      not the student's current class.
+    - `student_match_json`: the student-matching audit (AI suggestion +
+      confidence + alternatives + evidence + matched_by). Pure audit; the
+      authoritative student link is still `student_id` (set by the teacher's
+      confirmation or by the high-confidence heuristic).
+
+    Both are plain ADD COLUMN (additive, idempotent) — safe without a
+    snapshot. A fresh DB already has them from the CREATE TABLE DDL, so this
+    apply is a no-op there and only stamps the registry row."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(submissions)")}
+    if "classroom" not in cols:
+        conn.execute("ALTER TABLE submissions ADD COLUMN classroom TEXT")
+    if "student_match_json" not in cols:
+        conn.execute("ALTER TABLE submissions ADD COLUMN student_match_json TEXT")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline-2026-12-05", _apply_v1),
-    # M002+ : chaque future migration = une entrée ici (apply idempotent
+    Migration(2, "batch-eval-submissions-classroom-and-match", _apply_v2),
+    # M003+ : chaque future migration = une entrée ici (apply idempotent
     # et convergent, même transaction que la ligne de registre).
     # Marquer `destructive=True` tout rebuild/rewrite de données.
 )

@@ -44,11 +44,13 @@ L'action **Évaluer** (✍️) commence par un petit choix :
 
 ![Sous-menu Évaluer — BabelGrade](assets/ug-home-radial-eval-annot.png)
 
-**Légende** — 1. *Évaluer* (action sélectionnée) · 2. *Sur un sujet* (évaluer
-une production liée à un sujet existant) · 3. *Nouveau sujet*
-(définir le sujet dans l'Évaluateur avant de commencer).
+**Légende** — 1. *Évaluer* (action sélectionnée) · 2. *Un travail*
+(évaluer une production : le sujet le plus récent est pré-sélectionné, on peut
+en choisir un autre ou en créer un dans l'Évaluateur) · 3. *Par lot*
+(ranger une série de productions sans élève pour les appairer ensuite — § « Évaluer
+par lot », plus bas dans ce guide).
 
-Les deux mènent au formulaire **Évaluateur** (§3). Vous y déposez le
+**« Un travail »** mène au formulaire **Évaluateur** (§3). Vous y déposez le
 travail de l'élève, et le bouton principal — **✦ Analyser avec l'IA** — lance
 l'analyse : l'IA propose un niveau par critère, avec des exemples cités dans la
 copie, et vous corrigez ce que vous voulez. **C'est le cas d'usage usuel** :
@@ -67,23 +69,30 @@ saisis.
 
 ## 3. L'Évaluateur (le formulaire)
 
-L'Évaluateur est un formulaire en **4 blocs**, du haut vers le bas.
+L'Évaluateur est un formulaire en **3 étapes**, du haut vers le bas. Chaque
+étape s'ouvre en accordéon ; les étapes déjà remplies se marquent d'un ✓.
 
-![Évaluateur — blocs 1 et 2](assets/ug-evaluator-top-annot.png)
+![Évaluateur — étapes 1 et 2](assets/ug-evaluator-top-annot.png)
 
 **Légende** — 1. L'indicateur des étapes déjà remplies · 2. *Sujet* (choisissez
-le sujet enregistré, ou sur un nouveau sujet) · 3. *Niveau cible*
-du devoir · 4. *Niveau spécifique et aménagements* (changer le niveau
-pour cet élève, préciser les aménagements) · 5. *Élève*.
+le sujet enregistré, ou créez-en un nouveau) · 3. *Grille d'évaluation*
+(LVA/LVB, Bac, BTS…) — elle est **suggérée automatiquement** depuis le type
+du sujet (compréhension/expression × écrit/oral) · 4. *Niveau cible*
+(hérité du sujet) · 5. *Niveau spécifique et aménagements* (changer le niveau
+pour cet élève, préciser les aménagements) · 6. *Élève*.
 
-![Évaluateur — blocs 3 et 4 + boutons](assets/ug-evaluator-work-annot.png)
+![Évaluateur — étape 3 + boutons](assets/ug-evaluator-work-annot.png)
 
 **Légende** — 1. *Travail de l'élève* : photo(s) de la copie manuscrite, du PDF 
-rendu par l'élève ou encore du texte collé · 2. *Grille d'évaluation* (LVA/LVB, Bac, BTS…) · 
-3. **✦ Analyser avec l'IA** · 4. **✍️ Évaluer d'abord**.
+rendu par l'élève ou encore du texte collé · 2. **✦ Analyser avec l'IA** · 
+3. **✍️ Évaluer d'abord**.
 
 Ce qu'il faut retenir :
 
+- **L'étape 1 « Sujet et grille »** : la grille est choisie **avec** le sujet,
+  c'est ici qu'on fixe aussi le niveau ciblé. C'est **le choix le plus
+  important** : il fixe la forme du rapport (attestation LVA/LVB, Bac, BTS…).
+  Le type du sujet suggère la bonne grille ; vous pouvez la changer.
 - **Photo(s) de la copie** : plusieurs pages possibles à ordonner dans l'ordre de lecture ; l'IA les lit
   directement, pas de saisie manuelle. Nous vous conseillons fortement de les retourner en utilisant le
   bouton ↻ dans l'interface de BabelGrade pour une lecture directe de haut en bas. L'IA de BabelGrade
@@ -91,10 +100,8 @@ Ce qu'il faut retenir :
 - **PDF du travail** : si le PDF contient du texte, il complète le texte saisi ;
   s'il est scanné, ses pages sont lues par l'IA.
 - **Le contexte du sujet** (consigne, document source, consignes d'évaluation)
-  est pré-rempli quand vous choisissez un sujet.
-- **La grille est le choix le plus important** : elle fixe la forme du rapport
-  (attestation LVA/LVB, Bac, BTS…). Le type du sujet (compréhension/expression ×
-  écrit/oral) suggère la bonne grille.
+  est pré-rempli quand vous choisissez un sujet — il figure aussi dans le
+  rapport, sous la carte « Contexte du sujet ».
 - **L'élève** : créez-le sur place s'il n'existe pas encore. Changer d'élève
   vide automatiquement son travail (photos, texte, audio).
 - Sur **mobile**, « Évaluer d'abord » passe en mode **un critère à l'écran**,
@@ -115,7 +122,7 @@ Une analyse écrite prend **2 à 4 minutes**, une orale **~5 minutes**
   **Évaluations** (§5).
 
 Pour suivre, relancer ou gérer plusieurs analyses à la fois, voir
-**§13 Les tâches en cours**.
+**§14 Les tâches en cours**.
 
 ---
 
@@ -301,7 +308,87 @@ son hétérogénéité et ce qui a fonctionné ou non.
 
 ---
 
-## 12. Astuces & dépannage
+## 12. Évaluer par lot (ranger sans élève, appairer ensuite)
+
+Quand vous avez une **série de productions** (une classe entière, un devoir
+collectif, des copies qui arrivent sans qu'on sache toujours à qui elles
+appartiennent), le mode **Évaluer ▸ Par lot** évite de choisir l'élève à
+chaque fois : on range les productions dans une classe, l'IA les appaire en
+arrière-plan, et on confirme qui a fait quoi quand c'est le moment.
+
+**1 — Démarrer le lot.** Depuis l'accueil, **Évaluer ▸ Par lot** ouvre une
+modale : on choisit **un sujet** et **une classe**. Ils restent **verrouillés**
+pour toute la session (on ne change plus de sujet/classe pendant le lot) ; on
+« Démarre le lot ».
+
+![Démarrer un lot — choix du sujet et de la classe](assets/ug-batch-setup-annot.png)
+
+**Légende** — 1. *Sujet* (verrouillé pour toute la session) · 2. *Classe*
+(code de classe, complété depuis la liste des élèves) · 3. *Démarrer le lot*.
+
+**2 — Ranger le travail.** L'Évaluateur affiche une **bande ambrée** (session
+de lot) et le bouton passe de « ✦ Analyser avec l'IA » à **« Ajouter au
+lot »**. On dépose le travail (photos, texte ou audio) comme à l'habitude —
+**sans choisir d'élève** — et on clique : le bouton passe « Ajout au lot en
+cours… » pendant le dépôt, puis le travail est rangé dans la classe et le
+bouton se libère pour le travail suivant. L'analyse et la tentative
+d'appairage se poursuivent **en arrière-plan** : le **chip en haut de page**
+suit le dernier travail rangé (position dans la file « ⏳ n°X », horloge,
+puis « Analyse IA terminée en N s » quand c'est prêt). Le chip porte une
+petite icône **⇱** : en le cliquant on ouvre les **Tâches** avec la
+**progression en direct** de ce travail (phases + sortie de l'IA), et le
+bouton rouge/vert rappelle l'état. Le média est remis pour ranger le travail
+suivant. La session survit au rechargement de la page.
+
+![Session de lot — bande ambrée + « Ajouter au lot »](assets/ug-batch-band-annot.png)
+
+**Légende** — 1. Bande de session de lot (sujet + classe verrouillés) ·
+2. « Ajouter au lot » (le travail est rangé sans élève) · 3. L'élève sera
+associé ensuite.
+
+**3 — Appairer.** Chaque travail rangé sans élève reste visible dans
+**Évaluations** avec une pastille **« En attente d'appairage »** 👤? et le
+résultat de l'IA. **✓ Confirmer** l'accepte ; **↪ Changer** ouvre la modale de
+la classe — une **liste déroulante filtrée** (tapez quelques lettres du nom,
+la liste de la classe se resserre, et on choisit l'élève d'un clic) — pour
+choisir l'élève. Le petit **▾** à droite de la boîte est le signe du
+dropdown : en le tapant (ou en tapant la boîte, même vide) la liste de la
+classe s'ouvre et se **fait défiler** si elle est plus longue que l'écran.
+Le choix est enregistré **enseignant** (il prévaut sur la
+proposition IA). Trois situations :
+
+- **L'IA a proposé un élève de la classe** → « L'IA propose *Camille* (90 %) —
+  nom lu sur la copie ». **✓ Confirmer** l'accepte d'un clic, ou **↪ Changer**
+  ouvre la modale (le nom est pré-rempli, vous pouvez en choisir un autre) ;
+- **L'IA a lu un nom absent de la classe** → « *Lucie* identifié(e), mais
+  absent(e) de la classe ». La modale propose **« Ajouter cet élève à la
+  classe »** (nom pré-rempli) : l'élève est créé dans la classe et le travail
+  lui est associé ; la liste reste disponible si vous préférez choisir un
+  autre élève ;
+- **L'IA n'a pas identifié d'élève** → « Élève non identifié(e) ». La modale
+  s'ouvre avec un champ vide : saisissez quelques lettres et choisissez dans
+  la **liste de la classe** qui se resserre, puis confirmez.
+
+![Pool en attente — confirmer / changer l'élève](assets/ug-batch-match-annot.png)
+
+**Légende** — 1. Pastille « En attente d'appairage » + proposition de l'IA ·
+2. ✓ Confirmer / ↪ Changer · 3. Filtre « Sans élève » (n'affiche que le pool
+en attente).
+
+À retenir :
+
+- **L'appairage est toujours une décision humaine.** L'IA ne lie jamais
+  automatiquement sauf quand le nom complet est lisible de façon certaine ;
+  sinon elle propose et c'est vous qui tranchez. Jamais de faux-appariement
+  automatique.
+- **Re-liez quand vous voulez** : on peut corriger l'élève après coup
+  (↪ Changer), la soumission reste associée au même sujet et à la même classe.
+- Les statistiques de classe (§11.2) et l'évolution d'un élève (§11.1) sont
+  alimentées dès que le travail est appairé.
+
+---
+
+## 13. Astuces & dépannage
 
 **Astuces**
 
@@ -310,7 +397,7 @@ son hétérogénéité et ce qui a fonctionné ou non.
 - **Une divergence n'est pas une erreur** : l'IA peut être plus généreuse sur
   la dimension communication — lisez sa justification avant de trancher.
 - **Un audio long** : la transcription peut prendre le temps de s'écouler ;
-  suivez la tâche dans l'onglet *Tâches* (§13) plutôt que d'attendre.
+  suivez la tâche dans l'onglet *Tâches* (§14) plutôt que d'attendre.
 - **Mobile** : sous 760 px, le rapport passe en cartes empilées ; le mode
   critère-par-critère a son mode portrait dédié (§6).
 - **Langue** : ce que produit l'IA suit la langue de l'interface.
@@ -319,7 +406,7 @@ son hétérogénéité et ce qui a fonctionné ou non.
 
 | Symptôme | Piste |
 |---|---|
-| « Tâche en erreur » | Le message est dans l'onglet *Tâches* (§13) ; souvent l'IA indisponible ou un audio illisible. |
+| « Tâche en erreur » | Le message est dans l'onglet *Tâches* (§14) ; souvent l'IA indisponible ou un audio illisible. |
 | Rapport « squelette » figé | L'évaluation n'a pas abouti — relancez-la. |
 | Colonne IA vide | Vérifiez dans *Tâches* que la tâche n'est ni annulée ni en erreur. |
 | Lenteur globale | Baissez le nombre de tâches simultanées à 1. |
@@ -327,7 +414,7 @@ son hétérogénéité et ce qui a fonctionné ou non.
 
 ---
 
-## 13. Les tâches en cours (file de traitement)
+## 14. Les tâches en cours (file de traitement)
 
 Si vous lancez plusieurs analyses à la fois, ou si vous voulez voir ce qui
 tourne en arrière-plan, l'onglet **Tâches** (visible dans le *Mode avancé*) est
@@ -356,7 +443,7 @@ dans la navigation du site, onglets « Architecture », « Async jobs »,
 
 ---
 
-## 14. Mises à jour & intégrité de la base
+## 15. Mises à jour & intégrité de la base
 
 Lorsque vous passez à une version plus récente de BabelGrade, l'application
 **vérifie et adapte sa base de données au démarrage** — sans rien perdre de

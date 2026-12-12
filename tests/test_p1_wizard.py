@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """P1.1 verify: evaluator accordion (replaces the old 4-chip stepper, 2026-11-28).
-- the 4 steps ARE the form: 4 .acc-item headers, step 1 open by default,
+2026-12-09 (tibo): the wizard went 4 -> 3 STEPS — the rubric moved into step 1
+("Subject & grid" / "Sujet et grille") and the dead step-4 eval-notes field was
+removed. This suite verifies the 3-step layout:
+- the 3 steps ARE the form: 3 .acc-item headers, step 1 open by default,
   the others collapsed (grid 0fr, height 0) but still in the DOM
+- step 1 carries the Rubric select + hint + note (moved from step 4)
+- the eval-notes <details> is GONE from the evaluator (#mfield-eval absent)
 - .wz-steps is sticky under the header
 - clicking a step header opens it; a collapsed panel gets height 0
-- 'advanced options' <details> panels exist in step 2 (accommodations) and
-  step 4 (evaluation notes) and are collapsed by default
-- P0.5 regression: '*' markers still on Rubric + work title; empty rubric #run
-  still flashes #settings-panel with the i18n toast (guards untouched)
+- 'advanced options' <details> panel exists in step 2 (accommodations) and is
+  collapsed by default
+- P0.5 regression: '*' marker on Rubric + work title; empty rubric #run
+  flashes #what-panel (step 1 now) with the i18n toast (guards untouched)
 - no JS errors; wz.next/wz.of + wiz.* keys defined 4x each
 """
 import os, re
@@ -74,23 +79,27 @@ with sync_playwright() as pw:
         details: document.querySelectorAll('#view-analyze details.opts-panel').length,
         detailsOpen: [...document.querySelectorAll('#view-analyze details.opts-panel')].filter(d=>d.open).length,
         accInDetails: !!document.querySelector('#view-analyze details #accommodations'),
-        evalInDetails: !!document.querySelector('#view-analyze details #mfield-eval'),
-        panelsInDom: ['#what-panel','#who-panel','#work-panel','#settings-panel']
+        evalGone: !document.querySelector('#mfield-eval'),
+        rubricInStep1: !!document.querySelector('.acc-item[data-step="1"] #rubric'),
+        rubricHintInStep1: !!document.querySelector('.acc-item[data-step="1"] #rubric-hint'),
+        panelsInDom: ['#what-panel','#who-panel','#work-panel']
           .every(sel=>{const el=document.querySelector(sel); return el && !el.classList.contains('hide');})
       };
     }""")
-    check("accordion: 4 step items", st["n"] == 4, st["labels"])
-    check("accordion: EN labels", st["labels"][0] == "Assignment" and "Student" in st["labels"][1]
-          and "work" in st["labels"][2] and st["labels"][3] == "Rubric", st["labels"])
+    check("accordion: 3 step items", st["n"] == 3, st["labels"])
+    check("accordion: EN labels (step1 = Subject & grid)", st["labels"][0] == "Subject & grid"
+          and "Student" in st["labels"][1] and "work" in st["labels"][2], st["labels"])
     check("accordion: .wz-steps sticky under header", st["sticky"] == "sticky", st["sticky"])
     check("accordion: step 1 open on entry", st["openStep"] == 1, st["openStep"])
     check("accordion: step 1 open (height>0), step 2 collapsed (height 0)",
           st["s1h"] > 0 and st["s2h"] == 0, (st["s1h"], st["s2h"]))
-    check("all 4 step panels stay in DOM, none .hide (P0.5 guard)", st["panelsInDom"], st["panelsInDom"])
-    check("advanced options: 2 <details> (accommodations + eval notes)", st["details"] == 2, st["details"])
+    check("all 3 step panels stay in DOM, none .hide (P0.5 guard)", st["panelsInDom"], st["panelsInDom"])
+    check("rubric select moved into step 1", st["rubricInStep1"], st["rubricInStep1"])
+    check("rubric hint moved into step 1", st["rubricHintInStep1"], st["rubricHintInStep1"])
+    check("eval-notes field GONE from evaluator (#mfield-eval absent)", st["evalGone"], st["evalGone"])
+    check("advanced options: 1 <details> (accommodations only)", st["details"] == 1, st["details"])
     check("advanced options: collapsed by default", st["detailsOpen"] == 0, st["detailsOpen"])
     check("accommodations lives inside a <details>", st["accInDetails"], st["accInDetails"])
-    check("eval notes live inside a <details>", st["evalInDetails"], st["evalInDetails"])
 
     # jump: click header 3 -> work panel opens
     pg.click('.acc-hd[data-wz-hd="3"]')
@@ -115,11 +124,11 @@ with sync_playwright() as pw:
     force_cta_visible(pg)
     pg.click('#run')
     pg.wait_for_timeout(700)
-    st2 = pg.evaluate("() => ({flash:document.querySelector('#settings-panel').classList.contains('req-flash'),"
+    st2 = pg.evaluate("() => ({flash:document.querySelector('#what-panel').classList.contains('req-flash'),"
                       "open:document.querySelector('.acc-item.open')?.dataset.step})")
     tt = toast_text(pg)
-    check("P0.5 regression: empty rubric -> settings flash", st2["flash"], st2)
-    check("P0.5 regression: guard re-opened step 4 (settings)", str(st2["open"]) == "4", st2["open"])
+    check("P0.5 regression: empty rubric -> step 1 flash (rubric now in step 1)", st2["flash"], st2)
+    check("P0.5 regression: guard re-opened step 1 (what)", str(st2["open"]) == "1", st2["open"])
     check("P0.5 regression: empty rubric -> EN toast", tt and "rubric" in tt["text"].lower(), tt)
     check("EN: no page errors", not errs, errs[:2])
     pg.screenshot(path=os.path.join(OUT, "p11_evaluator_en.png"))
@@ -136,11 +145,10 @@ with sync_playwright() as pw:
     st = pg.evaluate("""() => ({labels:[...document.querySelectorAll('#wz-steps .wz-lab')].map(c=>c.textContent.trim()),
       next: document.querySelector('#what-panel .wz-next span[data-i18n]').textContent.trim(),
       adv: [...document.querySelectorAll('#view-analyze details.opts-panel summary')].map(s=>s.textContent.trim())})""")
-    check("FR: step labels translated", st["labels"][0] == "Sujet" and "Élève" in st["labels"][1]
-          and st["labels"][3] == "Grille", st["labels"])
+    check("FR: step labels translated", st["labels"][0] == "Sujet et grille"
+          and "Élève" in st["labels"][1] and "Travail" in st["labels"][2], st["labels"])
     check("FR: Next button translated (Étape suivante)", st["next"] == "Étape suivante", st["next"])
-    check("FR: advanced options labels translated", "Niveau spécifique et aménagements" in st["adv"][0]
-          and "Consignes" in st["adv"][1], st["adv"])
+    check("FR: advanced options label translated", "Niveau spécifique et aménagements" in st["adv"][0], st["adv"])
     pg.evaluate("() => { document.querySelector('#rubric').value=''; }")
     force_cta_visible(pg)
     pg.click('#run')
@@ -154,9 +162,9 @@ with sync_playwright() as pw:
     # ---------- static: i18n balance ----------
     # P2.8 gen 2 (2026-12-03): i18n packs extracted to static/ui-i18n.js
     js = open(os.path.join(OUT, "..", "static", "ui-i18n.js"), encoding="utf-8").read()
-    keys = ["wiz.s1","wiz.s2","wiz.s3","wiz.s4","wiz.specificOpts","wiz.evalNotes","wz.next","wz.of"]
+    keys = ["wiz.s1","wiz.s2","wiz.s3","wiz.specificOpts","wz.next","wz.of"]
     counts = {k: len(re.findall(r"'\s*" + re.escape(k) + r"\s*':", js)) for k in keys}
-    check("i18n: 8 accordion/wizard keys defined 4x each", all(v == 4 for v in counts.values()), counts)
+    check("i18n: 6 accordion/wizard keys defined 4x each", all(v == 4 for v in counts.values()), counts)
 
     b.close()
 

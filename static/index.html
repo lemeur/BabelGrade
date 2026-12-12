@@ -175,9 +175,11 @@
       </div>
     </div>
     <!-- point 9: background-analysis chip — visible from EVERY view while an
-         analysis runs (click → back to the Analyze view) -->
+         analysis runs. Single work: click → back to the Analyze view. Batch
+         filings (2026-12-11): the chip tracks a JOB — the "⇱" icon signals
+         that it points to the Tâches queue's live follow card instead. -->
     <div class="run-chip-wrap hide" id="run-chip-wrap">
-      <button class="run-badge" id="run-chip"><span class="dot"></span><span id="run-chip-label" aria-live="polite">…</span></button>
+      <button class="run-badge" id="run-chip"><span class="dot"></span><span class="run-chip-ico" aria-hidden="true"></span><span id="run-chip-label" aria-live="polite">…</span></button>
     </div>
     <div class="badges">
       <span class="badge" id="badge-llm"><span class="dot"></span>LLM…</span>
@@ -221,14 +223,24 @@
          and the a11y labels keep working on every panel; _reqFlash()
          re-opens the panel it flashes. -->
     <div class="wz-steps" id="wz-steps">
+      <!-- 2026-12-06 lot D: batch-session band — pinned on top of the sticky
+           wizard plan so the locked subject + class stay visible on every
+           step. Hidden outside a batch session (batchRender). -->
+      <div class="batch-band hide" id="batch-band">
+        <span class="batch-band-ico" aria-hidden="true">📦</span>
+        <span class="batch-band-tx"><b data-i18n="an.batchBand">Batch session</b>
+          <span class="batch-band-asg" id="batch-band-asg"></span>
+          <span class="pill" id="batch-band-class"></span></span>
+        <button type="button" class="btn sm ghost" id="batch-end" data-i18n="an.batchEnd">End the batch</button>
+      </div>
       <div class="acc-item" data-step="1">
         <button type="button" class="acc-hd" data-wz-hd="1" aria-expanded="true" aria-controls="what-panel">
           <span class="wz-num"><span>1</span></span>
-          <span class="wz-lab" data-i18n="wiz.s1">Assignment</span>
+          <span class="wz-lab" data-i18n="wiz.s1">Subject &amp; grid</span>
           <span class="wz-hint" data-wz-hint aria-hidden="true"></span>
           <span class="wz-chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
         </button>
-        <div class="acc-body" role="region" id="what-panel" aria-label="Assignment">
+        <div class="acc-body" role="region" id="what-panel" aria-label="Subject &amp; grid">
           <div class="acc-inner">
 
 
@@ -250,6 +262,17 @@
           </div>
         </div>
       </div>
+      <!-- 2026-12-09 (tibo): the RUBRIC moved from step 4 to step 1
+           ("Sujet et grille") — the grid and the target level belong to the
+           subject definition, so the 4-step wizard is now 3 steps. The old
+           step 4 "Evaluation instructions" field was REMOVED too: it was
+           dead when a subject was selected (the backend always resolves the
+           eval notes from the subject row), and since a subject is now
+           required, it could never be read. -->
+      <label for="rubric" data-i18n="an.rubric" data-i18n-suffix="1" style="font-size:13px;margin-top:14px">Rubric<span class="req" aria-hidden="true">*</span></label>
+      <select id="rubric" aria-required="true" style="max-width:560px"></select>
+      <div id="rubric-hint" class="muted hide" style="margin-top:4px;font-size:12.5px"></div>
+      <div class="muted" style="margin-top:4px" data-i18n="an.rubricNote">The rubric defines the criteria the AI will grade (and the report you'll review).</div>
       <div class="wz-nav"><button type="button" class="wz-next" data-wz-next="2"><span data-i18n="wz.next">Next step</span><span aria-hidden="true">→</span></button></div>
           </div>
         </div>
@@ -265,7 +288,11 @@
           <div class="acc-inner">
 
 
-      <h2><span data-i18n="an.2">Student & target level</span></h2>
+      <h2><span data-i18n="an.2">Student &amp; target level</span></h2>
+      <!-- 2026-12-06 lot D: batch-session note — the student is deliberately
+           unknown here (the AI links it afterwards, the teacher confirms in
+           the awaiting pool). Shown only inside a batch session. -->
+      <p class="muted batch-note hide" style="margin:8px 0 0;font-size:13px" data-i18n="an.batchWhoNote">The student will be linked afterwards (AI + your confirmation).</p>
       <div class="row">
         <div style="max-width:340px"><label for="student" data-i18n="an.student">Student</label>
           <select id="student"><option value="">&mdash; none &mdash;</option></select></div>
@@ -370,37 +397,11 @@
         </div>
         <div class="muted" style="margin-top:8px" data-i18n="an.audioNote">Audio is transcribed locally (offline Whisper) with timestamps before analysis.</div>
       </div>
-      <div class="wz-nav"><button type="button" class="wz-prev" data-wz-prev="2"><span aria-hidden="true">←</span><span data-i18n="wz.prev">Previous step</span></button><button type="button" class="wz-next" data-wz-next="4"><span data-i18n="wz.next">Next step</span><span aria-hidden="true">→</span></button></div>
+      <!-- 2026-12-09 (tibo): step 3 is now the LAST step (the old rubric step
+           was merged into step 1) — no "Next step" button: the CTA band below
+           the wizard plan is the end of the journey. -->
+      <div class="wz-nav"><button type="button" class="wz-prev" data-wz-prev="2"><span aria-hidden="true">←</span><span data-i18n="wz.prev">Previous step</span></button></div>
           </div>
-        </div>
-      </div>
-      <div class="acc-item" data-step="4">
-        <button type="button" class="acc-hd" data-wz-hd="4" aria-expanded="false" aria-controls="settings-panel">
-          <span class="wz-num"><span>4</span></span>
-          <span class="wz-lab" data-i18n="wiz.s4">Rubric</span>
-          <span class="wz-hint" data-wz-hint aria-hidden="true"></span>
-          <span class="wz-chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
-        </button>
-        <div class="acc-body" role="region" id="settings-panel" aria-label="Rubric">
-          <div class="acc-inner">
-
-
-      <h2><span data-i18n="an.4">Evaluation settings</span></h2>
-      <!-- the rubric is the single most impactful choice for the report: it
-           defines the whole output. It now leads the card (UX audit 2026-10-03
-           pt.1) instead of sitting beside a text area. -->
-      <label for="rubric" data-i18n="an.rubric" data-i18n-suffix="1" style="font-size:13px">Rubric<span class="req" aria-hidden="true">*</span></label>
-      <select id="rubric" aria-required="true" style="max-width:560px"></select>
-      <div id="rubric-hint" class="muted hide" style="margin-top:4px;font-size:12.5px"></div>
-      <div class="muted" style="margin-top:4px" data-i18n="an.rubricNote">The rubric defines the criteria the AI will grade (and the report you'll review).</div>
-      <!-- P1.1 options avancées: evaluation notes (long tail) behind a <details> -->
-      <details class="opts-panel" style="margin-top:12px">
-        <summary data-i18n="wiz.evalNotes">Evaluation instructions (optional)</summary>
-        <div class="mfield" id="mfield-eval" style="margin-top:12px"></div>
-        <div class="muted" style="margin-top:4px" data-i18n="an.evalNotesHelp">Tell the model what to check in this specific work &mdash; each point is verified one by one with cited evidence.</div>
-      </details>
-      <div class="wz-nav"><button type="button" class="wz-prev" data-wz-prev="3"><span aria-hidden="true">←</span><span data-i18n="wz.prev">Previous step</span></button></div>
-              </div>
         </div>
       </div>
     </div>
@@ -442,6 +443,11 @@
           <select id="hist-student"><option value="">— all —</option></select></div>
         <div style="flex:1.2"><label data-i18n="hist.assignment">Assignment</label>
           <select id="hist-assignment"><option value="">— all —</option></select></div>
+        <!-- 2026-12-06 lot E: awaiting-matching filter (pool without student) -->
+        <div style="flex:0 0 auto;align-self:flex-end">
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;margin:0;cursor:pointer">
+            <input type="checkbox" id="hist-unmatched" style="width:16px;height:16px;margin:0">
+            <span data-i18n="hist.matchNone">No student</span></label></div>
         <div style="flex:0 0 auto;align-self:flex-end"><button class="btn ghost" id="hist-clear" data-i18n="hist.reset">Reset</button></div>
       </div>
       <div class="hist-back-row" id="hist-back-row">
@@ -557,6 +563,72 @@
     </div>
   </div>
 
+  <!-- Batch-session start modal (2026-12-06 lot D): pick the subject + class
+       that stay LOCKED for the whole "Par lot" session. The subject select is
+       filled from ASSIGNMENTS; the class input autocompletes from the known
+       student classrooms (datalist #batch-classes) but accepts any code. -->
+  <div id="batch-setup-overlay" class="modal-overlay hide">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
+        <h3 style="margin:0" data-i18n="an.batchSetup">Start a batch</h3>
+        <button class="btn sm ghost" id="batch-setup-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
+      <p class="muted" data-i18n="an.batchSetupHelp" style="margin:6px 0 0">Pick a subject and a class: they stay locked for the whole batch session.</p>
+      <div class="row" style="margin-top:12px">
+        <div style="flex:1"><label for="batch-asg" data-i18n="an.batchSubject">Subject</label>
+          <select id="batch-asg" style="width:100%"></select></div>
+        <div style="flex:1"><label for="batch-class" data-i18n="an.batchClass">Class</label>
+          <input type="text" id="batch-class" list="batch-classes" data-i18n-ph="ph.histClass" placeholder="e.g. 26/27-LMY" style="width:100%"><datalist id="batch-classes"></datalist></div>
+      </div>
+      <div style="margin-top:14px;display:flex;justify-content:flex-end">
+        <button class="btn" id="batch-start" data-i18n="an.batchStart">Start the batch</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2026-12-06 lot E: pick-the-student modal for an awaiting-matching work.
+       2026-12-10 (tibo): the class list became a SEARCHABLE input (datalist
+       autocomplete from the class roster) instead of a radio list, and the
+       AI result drives the banner:
+       * status "suggested" -> banner "AI suggests {n} ({c})" + input pre-filled;
+       * status "unknown"   -> banner "{n} identified but not in the class" +
+         name pre-filled + an "Add this student" button (creates the student
+         in the class, then binds the work to them);
+       * status "unmatched" -> banner "student not identified" + empty input.
+       Confirming calls PUT /api/submissions/{id}/match (matched_by:"teacher")
+       then reloads the list. -->
+  <div id="match-overlay" class="modal-overlay hide">
+    <div class="modal-box" role="dialog" aria-modal="true" style="max-width:460px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
+        <h3 style="margin:0" data-i18n="hist.matchModalTitle">Pick the student</h3>
+        <button class="btn sm ghost" id="match-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
+      <p class="muted" data-i18n="hist.matchModalHelp" style="margin:6px 0 10px">Confirm who did this work.</p>
+      <div id="match-ai-banner" class="match-ai-banner hide"></div>
+      <div id="match-add-row" class="match-add-row hide" style="margin-top:8px">
+        <button class="btn sm" id="match-add-stu" data-i18n="hist.matchAddIdentified">Add this student to the class</button>
+        <span class="muted" style="font-size:12px" data-i18n="hist.matchAddNote">Creates the student in the class and links this work to them.</span>
+      </div>
+      <label style="display:block;font-size:13px;margin:10px 0 6px" for="match-stu-input" data-i18n="hist.matchStudents">Class list</label>
+      <div class="match-picker">
+        <input type="text" id="match-stu-input" data-i18n-ph="ph.matchStudent" placeholder="Type the student's name" style="width:100%">
+        <!-- 2026-12-11 (tibo): the <datalist> was a TEXT BOX, not a dropdown —
+             now a filtered LIST: typing narrows the class roster, an option is
+             picked by click or ArrowDown/Enter (custom #match-stu-list).
+             2026-12-11 (tibo, bug 2): the ▾ chevron on the box is the
+             DROPDOWN AFFORDANCE — without it a closed/empty box looked like a
+             plain text input, and the teacher couldn't re-open it to scroll
+             the class list. It toggles #match-stu-list on tap. -->
+        <button type="button" id="match-stu-toggle" class="match-chev" data-i18n-aria="hist.matchToggle">▾</button>
+        <ul id="match-stu-list" class="match-list hide" role="listbox"></ul>
+      </div>
+      <p id="match-modal-empty" class="muted hide" style="margin:8px 0 0;font-size:13px" data-i18n="hist.matchEmpty"></p>
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn" id="match-confirm" disabled data-i18n="hist.matchConfirm">Confirm</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Purge-by-classroom-prefix modal (2026-11-30, tibo: moved out of the
        Students toolbar into the Data menu; the flow itself is unchanged). -->
   <div id="student-purge-overlay" class="modal-overlay hide">
@@ -630,16 +702,43 @@
 
   <!-- ================= JOBS (async processing queue) ================= -->
   <section id="view-jobs" class="hide">
+    <!-- 2026-12-11 (tibo, bug 1): the LIVE FOLLOW CARD leads the Tâches view,
+         ABOVE the (up-to-100-row) queue table. It was after the table: when
+         the header run-chip opened it on a phone (390px), the card sat below
+         the fold and the one-shot scrollIntoView raced the async table
+         render, so the teacher landed back on the top of the queue list with
+         no visible live card ("ça ne fonctionne pas sur mobile/tactile").
+         First child = visible immediately, from any entry point; it is
+         .hide by default, so a plain nav-tab entry still shows the queue
+         first. (The header chip's scrollIntoView now has a settled DOM to
+         target on top of the position fix.) -->
+    <div class="card hide" id="job-follow">
+      <h2><span data-i18n="jobs.follow">Live job</span>
+        <span class="workmeta"><span class="clock" id="job-follow-clock">0:00</span>
+        <button class="btn sm ghost x" id="job-follow-close" data-i18n="jobs.close">✕ Close</button></span></h2>
+      <div id="job-follow-meta" class="muted" style="font-size:13px;margin:0 0 8px"></div>
+      <div id="job-follow-phases" style="margin-bottom:6px"></div>
+      <div class="streambox hide" id="job-follow-stream"></div>
+      <div id="job-follow-report"></div>
+      <p class="muted hide" id="job-follow-foot" style="margin:8px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span data-i18n="jobs.keepWorking">The job continues in the background — you can navigate away.</span>
+        <button class="btn ghost sm" id="job-json-open" style="margin-left:auto">📄 <span data-i18n="jobs.jsonBtn">Output (JSON)</span></button>
+      </p>
+    </div>
     <div class="card">
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
         <h2 style="margin:0" data-i18n="jobs.title">Processing queue</h2>
         <span id="jobs-counts" class="muted" style="font-size:13px"></span>
-        <span style="margin-left:auto;display:flex;gap:8px;align-items:center">
+        <span style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <label style="font-size:13px" data-i18n="jobs.workers">Simultaneous jobs</label>
           <select id="jobs-max-workers" style="padding:4px 8px">
             <option value="1">1</option><option value="2">2</option>
             <option value="3">3</option><option value="4">4</option>
           </select>
+          <label style="font-size:13px" data-i18n="jobs.llm">LLM server</label>
+          <select id="jobs-llm-server" style="padding:4px 8px;max-width:260px"></select>
+          <label style="font-size:13px" data-i18n="jobs.model">Model</label>
+          <select id="jobs-llm-model" style="padding:4px 8px;max-width:220px"></select>
         </span>
       </div>
       <p class="muted" data-i18n="jobs.help" style="margin:8px 0 12px">Long processing (Whisper transcription, document extraction, AI analysis) runs as background jobs. Click a running or queued job to follow its live progress.</p>
@@ -661,19 +760,6 @@
           <th scope="col"></th>
         </tr></thead><tbody></tbody></table>
       </div>
-    </div>
-    <div class="card hide" id="job-follow">
-      <h2><span data-i18n="jobs.follow">Live job</span>
-        <span class="workmeta"><span class="clock" id="job-follow-clock">0:00</span>
-        <button class="btn sm ghost x" id="job-follow-close" data-i18n="jobs.close">✕ Close</button></span></h2>
-      <div id="job-follow-meta" class="muted" style="font-size:13px;margin:0 0 8px"></div>
-      <div id="job-follow-phases" style="margin-bottom:6px"></div>
-      <div class="streambox hide" id="job-follow-stream"></div>
-      <div id="job-follow-report"></div>
-      <p class="muted hide" id="job-follow-foot" style="margin:8px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <span data-i18n="jobs.keepWorking">The job continues in the background — you can navigate away.</span>
-        <button class="btn ghost sm" id="job-json-open" style="margin-left:auto">📄 <span data-i18n="jobs.jsonBtn">Output (JSON)</span></button>
-      </p>
     </div>
   </section>
 

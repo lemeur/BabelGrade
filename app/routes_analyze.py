@@ -87,7 +87,8 @@ async def _stage_submission_payloads(
         eval_notes, eval_notes_pdf, eval_notes_photos,
         title: str, student_id: int, assignment_id: int,
         target_level: str, language: str, accommodations: str,
-        analyze_kind: str, ui_lang: str = "") -> dict:
+        analyze_kind: str, ui_lang: str = "",
+        classroom: str = "") -> dict:
     """Validate + persist ALL uploads and the placeholder submission/analysis
     rows; return the job payload. Long work (whisper/pymupdf/LLM) is
     deferred to the job worker — only file I/O + validation happens here.
@@ -133,6 +134,8 @@ async def _stage_submission_payloads(
     initial_meta: dict = {}
     if audio_name:
         initial_meta["audio_name"] = audio_name
+        if audio and audio.filename:
+            initial_meta["original_audio_name"] = audio.filename
     if image_paths:
         initial_meta["page_paths"] = image_paths
         initial_meta["page_count"] = len(image_paths)
@@ -150,6 +153,7 @@ async def _stage_submission_payloads(
         eval_notes=mats["eval_notes_persisted"],
         accommodations=(accommodations or "").strip() or None,
         payload_meta=initial_meta or None,
+        classroom=(classroom or "").strip() or None,
     )
     analysis_id = db.create_analysis(sub_id, rubric["id"], status="processing")
     db.update_analysis(analysis_id, status="queued")
@@ -172,7 +176,9 @@ async def _stage_submission_payloads(
         "written_text": written_text or "",
         "image_names": image_paths,
         "audio_name": audio_name,
+        "original_audio_name": (audio.filename if audio else None),
         "copy_pdf_name": copy_pdf_name,
+        "classroom": (classroom or "").strip(),
         "accommodations": (accommodations or "").strip(),
         "ui_language": assess._ui_language(ui_lang),
         # ad-hoc material names (ignored when assignment_id is set)
@@ -192,15 +198,21 @@ async def _stage_submission_payloads(
             "analysis_id": analysis_id}
 
 def _job_handle(job_id: int, job: dict, analysis: dict) -> dict:
-    return {"job_id": job_id,
-            "job_status": job.get("status"),
-            "job_kind": job.get("kind"),
-            "analysis_id": job.get("analysis_id"),
-            "submission_id": job.get("submission_id"),
-            "created_at": job.get("created_at"),
-            "enqueued": True,
-            "follow_url": f"/api/jobs/{job_id}/events",
-            "analysis": db.enrich_analysis(analysis) if analysis else None}
+    out = {"job_id": job_id,
+           "job_status": job.get("status"),
+           "job_kind": job.get("kind"),
+           "analysis_id": job.get("analysis_id"),
+           "submission_id": job.get("submission_id"),
+           "created_at": job.get("created_at"),
+           "enqueued": True,
+           "follow_url": f"/api/jobs/{job_id}/events",
+           "analysis": db.enrich_analysis(analysis) if analysis else None}
+    # 2026-12-11: queue position in the handle — the batch CTA shows the
+    # waiting position IMMEDIATELY (the batch flow does not open the SSE
+    # stream whose `meta` event is the only other carrier of queue_pos).
+    out["queue_pos"] = (db.job_queue_positions().get(job_id)
+                        if job.get("status") == "queued" else None)
+    return out
 
 async def _enqueue_and_handle(kind: str, payload: dict,
                               submission_id: int, analysis_id: int,
@@ -425,6 +437,54 @@ async def analyze(written_text: str = Form(""),
         eval_notes, eval_notes_pdf, eval_notes_photos,
         title, student_id, assignment_id, target_level, language,
         accommodations, "analysis", ui_language)
+    sub = db.get_submission(staged["submission_id"])
+    if db.job_active_for(staged["analysis_id"], ("analyze",)):
+        db.delete_submission(staged["submission_id"])
+        raise HTTPException(409, "an analysis for this submission is already in the queue")
+    return await _enqueue_and_handle("analyze", staged["payload"],
+                                     staged["submission_id"],
+                                     staged["analysis_id"], sub)
+
+# ---------------------------------------------------------------- analyze / batch
+@router.post("/api/analyze/batch")
+async def analyze_batch(written_text: str = Form(""),
+                        kind: str = Form("written"),
+                        rubric_id: str = Form(""),
+                        classroom: str = Form(""),
+                        assignment_id: int = Form(0),
+                        title: str = Form(""),
+                        language: str = Form("en"),
+                        target_level: str = Form(""),
+                        image: UploadFile | None = None,
+                        images: List[UploadFile] = Form([]),
+                        audio: UploadFile | None = None,
+                        written_pdf: UploadFile | None = None,
+                        accommodations: str = Form(""),
+                        ui_language: str = Form("")):
+    """Batch-eval (2026-12-05): file a work INTO A CLASS, without a student.
+
+    The teacher is in the "Évaluer ▸ Par lot" session: subject + class are
+    fixed, the student is deliberately unknown (the AI will try to deduce it
+    afterwards — see the chained 'match' job). The submission is stored with
+    `student_id = NULL` + `classroom` (the "bien ranger" key) and goes
+    through the full pipeline: OCR / transcription → AI analysis → student
+    matching. Returns the analyze job handle like /api/analyze.
+    """
+    if not (classroom or "").strip():
+        raise HTTPException(422, "classroom required for a batch submission")
+    if not assignment_id:
+        raise HTTPException(422, "assignment required for a batch submission")
+    if not db.get_assignment(assignment_id):
+        raise HTTPException(422, "assignment not found")
+    # student_id is ALWAYS 0 here (batch = no student yet); the teacher may
+    # set it later via PUT /api/submissions/{id}/match.
+    staged = await _stage_submission_payloads(
+        kind, written_text, rubric_id, image, images, audio, written_pdf,
+        None, None, None,      # instruction, instruction_pdf, instruction_photos
+        None, None, None, None,   # doc_text, doc_audio, doc_pdf, doc_photos
+        None, None, None,     # eval_notes, eval_notes_pdf, eval_notes_photos
+        title, 0, assignment_id, target_level, language,
+        accommodations, "analysis", ui_language, classroom)
     sub = db.get_submission(staged["submission_id"])
     if db.job_active_for(staged["analysis_id"], ("analyze",)):
         db.delete_submission(staged["submission_id"])

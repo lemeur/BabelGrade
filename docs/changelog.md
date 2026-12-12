@@ -8,6 +8,933 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-11 — Accordéon : tout se replie au lancement d'un run (`70ace1e`, branch `batch-eval`)
+
+Demande tibo (2026-12-11) : après avoir cliqué sur « Analyser avec l'IA »,
+l'étape 3 de l'accordéon restait ouverte au-dessus du stream live — il
+voulait que l'analyse (ce qui s'écrit en direct) prenne l'écran.
+
+Fix : override de session `_wizForceClosed`, posé au début du run (`#run`
+ET `#run-eval`, après leurs gardes) et consulté par `wizSync()` — tant
+qu'il est vrai, TOUTES les étapes sont fermées. Override de session uniquement
+: la préférence persistée `babelgrade-wiz-step` n'est jamais écrasée (un
+rechargement restaure la dernière étape de l'enseignant). Levé à l'état
+terminal du run (`finishRunClock`, point central des deux flux) et par un
+clic explicite sur une étape (on peut donc éditer une étape en cours de
+run). Le flux batch (`batchRun`) reste inchangé — l'enseignant enchaîne
+les remises là.
+
+Test `tests/test_wiz_collapse_on_run.py` (9 checks live, 390×844,
+CANONICAL) : tout se replie au run start, se rouvre au terminal, préférence
+= 3 préservée, tap explicite lève le repli. Régressions : suites
+accordéon 9/9 + 10/10, wizard 26/26 + 7/7.
+
+## 2026-12-11 — UX mobile : vue run en direct (CTA band + run-chip) (`ce03a9a`, branch `batch-eval`)
+
+Demande tibo (téléphone) : juste après avoir lancé l'analyse, le tap sur le
+chip « Analyse IA en cours » revenait en haut du formulaire, et en faisant
+défiler le live, les boutons « Analyser avec l'IA / Évaluer d'abord »
+flottaient au-dessus du texte qui s'écrit (le bandeau CTA mobile est
+`position:sticky;bottom`). L'enseignant veut surtout lire ce qui est ajouté
+en direct = l'analyse IA.
+
+Fixes : (1) `style.css` — pendant que la carte live `#work` est à l'écran,
+le bandeau CTA mobile passe en `position:static` (in flow, au-dessus du
+stream) via `:has(+ #work:not(.hide))` — suivi d'état sans JS, `#work` étant
+le sibling `.hide`/`.no-hide` du bandeau à chaque début/fin de run ;
+(2) `#work{scroll-margin-top:104px}` pour que le header sticky ne recouvre
+pas son header « Working… » ; (3) `app.js` — le clic run-chip (flux
+single-work) scroll désormais sur le STREAM live `#work` (sur le rapport
+seulement si le run est déjà terminé), au lieu d'atterrir en haut du
+formulaire.
+
+Test `tests/test_live_follow_mobile.py` (11 checks live, 390×844 tactile,
+CANONICAL) : bandeau sticky au repos / static pendant run live / sticky à
+nouveau après ; chip → scroll vers le bas du document sur le stream.
+Regressions : `test_batch_eval_ui_mobile` 19/19.
+
+## 2026-12-11 — Fix 400 photos trop grandes sur halogen-qwen4 (`85d28b8`, branch `batch-eval`)
+
+PITFALL : le serveur `halogen-qwen4` (192.168.1.29:8731) refuse en HTTP 400
+toute image dont le nombre de pixels BRUT dépasse 14 745 600
+(`"image is WxH; the limit before resizing is 14745600 pixels"`),
+avant son propre redimensionnage côté serveur. Les photos réelles d'élèves
+(3588×4658 = 16,7 Mpx) le déclenchent → jobs analyze 500/503/504 en
+`HTTP Error 400: Bad Request` le 11/12 dès que le serveur actif = halogen-qwen4
+(le SGLang qwen38 local acceptait les mêmes images).
+
+Fix (`app/llm_client.py`) : `_fit_images_in_messages()` pré-ajuste chaque
+image data-URL inline du body chat (chemins NON-streaming ET streaming) :
+côté max plafonné à 3000 px (pire cas 9 Mpx, sous la limite), JPEG q85 —
+suffisant pour OCR/rubric sur copie manuscrite et payloads LAN plus légers.
+Images petites, URLs non-data et messages non-liste passés tels quels ;
+échec de décodage = warning log + envoi de l'originale. Vérifié live :
+analyse 998 (photo 3588×4658) relancée via run-ai → job 505 done en 154 s.
+
+## 2026-12-11 (suite) — Fixes mobile du lot : chip → Tâches tactile + vrai dropdown élève (branch `batch-eval`)
+
+Demande tibo (2026-12-11, sur téléphone) : sur la feature du matin,
+(1) le chip « Analyse IA en cours / terminée » → Tâches **ne fonctionnait pas
+sur mobile/tactile** ; (2) dans la modale élève, un tap **en dehors** de la
+boîte refermait le dropdown (filtre vide → liste masquée) et **rien n'indiquait
+que la boîte était un dropdown** — impossible de faire défiler les élèves avec
+la boîte vide.
+
+**Bug 1 — la carte de suivi live était sous le fold.** Le tap naviguait bien
+(`#jobs` + carte ouverte dans le DOM), mais la carte `#job-follow` était
+placée **après** le tableau de file (jusqu'à 100 lignes) : sur 390 px elle
+sortait du viewport et le `scrollIntoView` one-shot (un rAF) courait avec le
+rendu **asynchrone** du tableau (`loadJobs()` fetch) → l'enseignant retombe
+en haut de la file, sans carte visible. **Fix** : `#job-follow` est désormais
+le **premier** enfant de `#view-jobs` (carte masquée par défaut, donc une
+entrée par l'onglet Tâches est inchangée ; arrivée via le chip ou le ▶ d'une
+ligne, elle est immédiatement en tête, au-dessus du tableau, sans dépendre
+d'un scroll). Vérifié E2E 390×844 tactile : `cardTop` en viewport + au-dessus
+de `.tbl-wrap`.
+
+**Bug 2 — la boîte élève était une boîte texte déguisée en dropdown.** La
+liste ne se rouvrait que sur **frappe** (l'event `input`) : après un tap
+extérieur (fermeture), l'input au focus ne la relançait pas, et aucun signe
+visuel (chevron) ne disait que c'était un dropdown. **Fix** :
+- `#match-stu-toggle` (`▾`, `.match-chev`) ajouté sur la boîte = l'affordance
+  du dropdown ; tap = toggle (ferme si ouverte, sinon focus la boîte qui la
+  rouvre) ; `aria-label` i18n `hist.matchToggle` ×4.
+- listener `focus` sur `#match-stu-input` : un tap/clic sur la boîte (même
+  vide) re-rend + **rouvre** la liste filtrée sur le texte courant → la liste
+  reste parcourable/scrollable (max-height 220 px, scroll interne) quel que
+  soit l'état du filtre.
+- `#match-stu-input` : `padding-right` 34 px (le chevron vit dans le padding).
+
+### Fichiers
+- `static/index.html` : `#job-follow` déplacé en tête de `#view-jobs`
+  (commentaire de cause) + `#match-stu-toggle` (commentaire de cause).
+- `static/style.css` : `.match-chev` (+ `:active`) + padding du input.
+- `static/ui-history.js` : `focus` → réouverture de la liste + toggle
+  `#match-stu-toggle` (stopPropagation, ne déclenche pas le « tap extérieur »
+  qui masquerait la liste).
+- `static/ui-i18n.js` : `hist.matchToggle` ×4 (aria-label du chevron).
+- `tests/test_batch_eval_ui.py` +1 check (la carte est la 1ʳᵉ carte de la
+  vue Tâches) — 27/27.
+- `tests/test_batch_eval_ui_mobile.py` +9 checks (390×844 tactile) : carte en
+  tête du DOM ; **tap tactile** du chip → `#jobs` + carte visible **en
+  viewport** et au-dessus du tableau ; chevron présent ; liste ouverte à
+  l'ouverture de la modale ; tap chevron → fermeture ; **tap boîte vide →
+  réouverture** de la liste scrollable — 19/19.
+- `tests/test_batch_eval_ui_match.py` 39/39 + `test_v5_queue_position_ui` 10/10
+  inchangés (le ▶ ligne → `scrollIntoView` reste valide, la carte est juste
+  plus haut dans le DOM).
+
+## 2026-12-11 — Lot : feedback immédiat + chip → Tâches + élève en liste déroulante (branch `batch-eval`)
+
+Demande tibo (2026-12-11) : trois retours du mode « Par lot » :
+
+1. **« Ajouter au lot » sans feedback immédiat** — il fallait attendre le POST
+   (qui stage les médias en synchrone) pour savoir que c'était rangé ;
+2. **le chip header « Analyse IA en cours » / « terminée » ne menait nulle
+   part** (le clic renvoyait à la vue Analyse, où il n'y a rien de vivant en
+   mode lot) ;
+3. **l'auto-complétion de la modale élète était une boîte texte** (datalist),
+   pas une liste déroulante filtrée/sélectionnable.
+
+### Backend — `app/routes_analyze.py`
+`_job_handle` porte désormais `queue_pos` (position 1-based si le job est en
+file, sinon None) — le handle de POST est le seul point d'entrée du flux lot
+(le lot n'ouvre pas le SSE dont l'événement `meta` est le seul autre porteur
+de la position), donc le chip peut afficher « ⏳ n°X, en file » **immédiatement**.
+
+### Frontend — feedback immédiat + chip → Tâches (`static/`)
+- `static/app.js` :
+  - CTA in-flight : au tap, `BATCH_FILING` → le bouton passe « Ajout au lot
+    en cours… » (`an.batchFiling`) et se désactive pendant le POST (garde
+    anti double-clic) ; au retour du handle il se libère pour le travail
+    suivant (le toast 📦 « Travail ajouté au lot » confirme le rangement,
+    comme avant — la suite mobile l'attendait).
+  - **un poller par travail rangé** (`_batchPolls` Map jid→interval) : le
+    chip de l'enseignant suit toujours le travail le plus récent
+    (`_batchCurrentJid`) ; `batchJobDone` (toast « Analyse IA terminée en N s
+    » + chip verte persistante + `loadHistory()`) et `batchJobFailed` (chip
+    rouge auto-masquée, comme `finishRunClock(false)`).
+  - `RUNOBJ.jobId` : quand le chip suit un **job** (flux lot), il porte la
+    classe `.hint` + l'icône « ⇱ » et son titre passe à `an.runChipHint`
+    (« Ouvrir la file de traitement (Tâches) — progression en direct ») ; le
+    clic ouvre alors la vue **Tâches** + la **carte de suivi live** du job
+    (`navGo('jobs')` + `followJob(jobId)` + scroll). Hors lot (flux
+    un-travail, qui suit le SSE), le comportement d'origine est conservé :
+    retour à la vue Analyse. `startRunClock` remet `jobId=null` ;
+    `finishRunClock(false)` l'efface.
+- `static/index.html` : span `.run-chip-ico` dans le chip (l'icône ⇱ n'existe
+  que pour les jobs ; vide → largeur 0 en flux un-travail).
+- `static/style.css` : `.run-chip-ico` (+ `.run-badge.hint .run-chip-ico`).
+- `static/ui-i18n.js` : `an.runChipHint` ×4 + `an.batchFiling` ×4 (FR sans
+  apostrophe typographique pour rester valide dans la chaîne JS simple-quoted
+  — guillemets « » utilisés).
+
+### Frontend — modale élève : datalist → liste déroulante filtrée (`static/`)
+- `static/index.html` : `#match-stu-list` devient `<ul class="match-list"
+  role="listbox">` dans `.match-picker` (plus de `<datalist>`).
+- `static/ui-history.js` : `_matchPickRoster(all)` cache le roster (règle de
+  repli « classe vide → roster complet » conservée), `_matchPickFilter()`
+  re-rend la liste à chaque frappe (préfixe-insensible, accents normalisés
+  NFKD comme `_matchByName`) et met en surbrillance la 1ʳᵉ ligne ;
+  `_matchPickCommit(li)` (clic ligne OU Entrée) enregistre le nom dans
+  l'input puis `_matchSyncSel()` — le gate de ✓ Confirmer est inchangé (la
+  valeur de l'input est la sélection). Échap masque la liste sans fermer la
+  modale (le 2ᵉ Échap la ferme) ; clic hors `.match-picker` masque la liste.
+  `_matchSyncSel` utilise le cache `_match.roster` au lieu de re-filtrer
+  STUDENTS par classe.
+- `static/style.css` : `.match-picker` / `.match-list` (liste absolue sous
+  l'input, max-height 220 px, surbrillance hover/`.hi` = `--acc-soft`).
+
+### Tests
+- `tests/test_batch_eval_ui.py` (+5 checks live) : chip visible immédiate
+  après le filing, classe `.hint`, icône ⇱, label d'état FR ; clic →
+  `#jobs` + carte de suivi ouverte. 26/26 live.
+- `tests/test_batch_eval_ui_match.py` (refonte §4, +5 checks) : liste `<ul>`
+  visible et peuplée du roster, frappe libre → 0 ligne + Confirm désactivé,
+  frappe partielle « Alpha » → liste resserrée au bon élève, clic ligne →
+  nom dans l'input + Confirm actif → re-bind. 39/39 live.
+- `tests/test_batch_eval_ui_mobile.py` : inchangé, 10/10 (le toast 📦 est
+  gardé — il le vérifiait).
+- `tests/test_batch_eval_endpoints.py` (+1 check in-process) : le handle
+  porte `queue_pos` (None ou int ≥ 1). 37/37.
+
+## 2026-12-10 — Appairage lot : les 3 états IA dans l'interface (branch `batch-eval`)
+
+Demande tibo (2026-12-10) : l'interface d'appairage copie/élève du lot devait
+distinguer **trois** résultats de l'IA, pas juste « proposé » / « non trouvé » :
+
+1. **IA a identifié un élève présent dans la classe** → « L'IA propose {n}
+   ({conf}%) » avec ✓ Confirmer **et** la possibilité de choisir un autre élève
+   (la modale pré-remplit le nom, l'enseignant peut taper un autre nom) ;
+2. **IA a lu un nom ABSENT de la classe** → « {n} identifié(e), mais absent(e)
+   de la classe » + un bouton **« Ajouter cet élève à la classe »** (nom
+   pré-rempli) ; la liste des élèves reste disponible pour choisir un autre ;
+3. **IA n'a pas identifié d'élève** → « Élève non identifié(e) » + saisie avec
+   **auto-complétion** (input + datalist sur le roster de la classe) pour
+   trouver facilement un élève.
+
+### Backend — `app/matching.py` (lot B)
+Le prompt LLM de disambiguation autorise désormais le LLM à renvoyer un nom
+**lu sur le travail qui n'est pas dans le roster** (avant : verbatim du roster
+ou null, donc le nom inconnu était perdu). `llm_disambiguate` détecte ce cas
+(nom lisible, pas dans le roster, confiance ≥ 0.6) et renvoie le **nouveau
+statut `unknown`** : `suggested_student_id` = None (pas d'ID à lier) mais
+`suggested_name` = le nom lu. `run_student_match` persiste l'audit
+`{"status":"unknown","candidate_name":<nom lu>,"method":"llm"}` sans lier
+d'élève (jamais d'auto-link sur un inconnu). Confiance < 0.6 → reste
+`unmatched` (le nom flou n'est pas remonté). Tests `tests/test_batch_eval_matching.py`
++2 checks (cas 8/8b) : nom inconnu → `unknown` + nom persisté non lié ; nom
+inconnu faible confiance → `unmatched` sans nom.
+
+### Frontend — modale d'appairage → input auto-complétée (`static/`)
+- `static/index.html` : la modale `#match-overlay` abandonne la liste de radios
+  `#match-modal-list` au profit d'un **input + datalist**
+  (`#match-stu-input` + `#match-stu-list`, le datalist est peuplé par
+  `_matchLoad` à partir du roster de la classe). Ajout de `#match-ai-banner`
+  (le résultat IA : proposé / inconnu / non identifié) et de
+  `#match-add-row` (le bouton « Ajouter cet élève » + note, visible seulement
+  dans l'état `unknown`).
+- `static/ui-history.js` :
+  - `matchBlock(r)` — trois lignes dans la pool : `.match-suggest` (proposé),
+    `.match-unknown` (inconnu, montre le nom lu), `.match-unknown.muted`
+    (non identifié). Le bouton ✓ Confirmer n'apparaît que dans l'état proposé ;
+    les deux autres montrent ↪ Changer (qui ouvre la modale, pré-remplie selon
+    l'état).
+  - `_matchLoad` pré-remplit l'input : le nom lu (état `unknown`) ou le nom de
+    l'élève suggéré (état `suggested`) ; `_matchPaintBanner` peint le bandeau
+    + révèle `#match-add-row` pour `unknown` ; `_matchByName` compare le texte
+    saisi au roster (insensible casse + accents, comme le matcheur backend) ;
+    `_matchSyncSel` active ✓ Confirmer **uniquement** quand la saisie résout à
+    un élève connu de la classe (le texte libre reste désactivé → l'état
+    `unknown` passe par « Ajouter cet élève »).
+  - `matchAddIdentified()` — bouton « Ajouter cet élève à la classe » : crée
+    l'élève (`POST /api/students` avec le nom lu + la classe du lot) puis lie le
+    travail à ce nouvel élève (`PUT /match`, `matched_by:"teacher"`), dans une
+    seule action enseignant.
+- `static/style.css` : `.match-unknown` (ambre, cohérent avec la pastille lot),
+  `.match-ai-banner`, `.match-add-row`, `#match-stu-input`.
+- i18n : 7 nouvelles clés × 4 langues (en/fr/es/de) : `hist.matchUnknown`,
+  `hist.matchUnidentified`, `hist.matchChangeNote`, `hist.matchAddIdentified`,
+  `hist.matchAddNote`, `hist.matchNotInClass`, `ph.matchStudent` (le
+  placeholder de l'input).
+
+### Tests
+`tests/test_batch_eval_ui_match.py` (live Playwright, CANONICAL) : fixture
+portée à **3** travaux sans élève (un par état IA) + 34 checks, dont : les 3
+lignes de pool ; la modale (input+datalist) vide pour l'état non identifié,
+Confirm désactivé sur texte libre + hint « Absent(e) de la liste », puis
+re-liaison par saisie d'un nom connu ; l'état inconnu (bandeau + input
+pré-rempli + bouton ajouter → création élève dans la classe + liaison + audit
+teacher/matched). `tests/test_batch_eval_matching.py` (in-process, CI) : +2
+checks (cas 8/8b). Les 34 checks UI passent ; `test_batch_eval_endpoints`
+(36), `test_batch_eval_ui` (20), `test_batch_eval_ui_mobile` (10),
+`test_batch_eval_db` (lot A), `test_p0_state_i18n_js` (i18n 4×4 + node --check),
+`test_p1_wizard`, `test_students_*` : verts.
+
+## 2026-12-10 — Reprise après context-overflow : verdissement e2e + fix Annoter word-chips
+
+La session du 2026-12-09 (wizard 4→3) est morte **après** avoir commité le front
+(`26f31b0`) mais **avant** de re-lancer `make e2e` (qui avait tourné à 23:12 sur
+le code pré-commit → 7 échecs, dont 5 déjà corrigés par `26f31b0`). Cette reprise
+a re-qualifié chaque échec et verdis les 3 restants + corrigé un bug réel Annoter.
+
+### Bug Annoter : les chips word-selection suivaient un RANGE logique, pas les mots
+`tests/test_word_selection.py` échouait (`0->8` chips pour 3 lignes couvertes).
+Cause : quand l'ordre logique des lignes OCR ≠ l'ordre de lecture par box-y
+(copies manuscrites dont le LLM a numéroté les lignes autrement que dans le sens
+de lecture), la dérivation serveur `start_line..end_line =
+[lineOf[first_word] .. lineOf[last_word]]` donne un **intervalle logique
+contigu** qui sur-couvre les lignes intermédiaires et **manque** les lignes
+réellement touchées (le mot de la dernière ligne ne se trouve pas dans
+l'intervalle). Le test était calibré sur une copie 1-page propre où logique ==
+lecture ; le picker dynamique retient désormais une copie 2-pages non monotone.
+
+Fix `static/ui-annoter.js` (front uniquement, servie à chaud, pas de restart) :
+- `anWordCoveredSet(span)` — l'ensemble EXACT des lignes stockées couvertes par
+  un span word, via `ANNOT._wlineOf` (le miroir byte-identique de
+  `_page_words()` côté serveur). Renvoie `null` si le span n'est pas word-based
+  (copies texte / legacy) → les appelants retombent sur l'ancien range.
+- `annCoversLine(ann, lineI)` — helper partagé : word-based → membership dans
+  le set ; sinon range contigu.
+- Le rendu chips (`annsL`), le highlight `.an-hl` (`annLines`) et le crop photo
+  / highlight des boîtes (`.ph-box` + `anCropPhoto`) utilisent désormais
+  l'ensemble exact. `anCropPhoto` a basculé de `(lo,hi)` à `(covered:Set)`
+  (variable `boxes` locale pour éviter l'ombre du param).
+- Le serveur (routes_annotate) est **inchangé** : il garde
+  `start_line/end_line` (compat + le quote verbatim), seul le client corrige le
+  rendu. Invariant 1 de la ref `annoter-v5-word-selection` (byte-identical
+  tokenization) intact.
+
+### Tests e2e rendus auto-suffisants / déterministes
+- **3 `*_split_equivalence`** prenaient le monolithe pré-découpage P2.8 dans
+  un snapshot `/tmp/old_*.js` **perdu à chaque reboot** → rouge garanti sur
+  `make e2e`. Nouveau `tests/_pre_split.py` : `git_blob(commit, path)` tire le
+  monolithe du commit pinné pré-découpage (`0e95565^:static/app.js`,
+  `88666ff^:static/ui-i18n.js`, `4066dfb^:static/ui-evaluator.js`) — immuable,
+  reproductible, zéro /tmp. `_pre_split.py` porte un underscore → non détecté
+  comme suite live par le self-check de `run_e2e.py` (reste 53/53). Vérifié
+  SANS le /tmp : 10/10, 6/6, 9/9.
+- **`test_llm_model_selector_ui`** était flaky : le `<select>` modèle est
+  statique (visible à l'entrée de la vue) mais son peuplement attend le POST
+  `/probe` du serveur LLM **actif** (la box distante, latence parfois >1 s).
+  Le test lisait `state0` juste après « visible » → select vide. Corrigé par
+  `wait_for_function` sur `options.length>=1` à l'init + sur la valeur du modèle
+  après chaque switch de serveur (deterministic, `arg=` keyword-only).
+- **`scripts/ug_capture.py`** : (1) `annotate()` saigne désormais les badges
+  dont la box est `None` (élément hors viewport au re-shoot) au lieu de crasher
+  sur le `unpack NoneType` (ce qui faisait tomber TOUTES les captures
+  postérieures) ; (2) le shot `evaluator-work` ouvre l'étape 3 (avant : seule
+  l'étape 1 était ouverte, `#mfield-copy` en `display:none` → badges flottants)
+  **et** pré-remplit élève + 1 ligne de texte synthétique pour que le bandeau
+  CTA (`.cta-waiting`) se révèle (données synthétiques — RULE OF CONTENT).
+
+### Captures userguide régénérées
+`docs/userguide.md` §3 (3 étapes, légende 6 badges top dont « Grille », légende
+work 3 badges sans grille) + `scripts/ug_capture.py` bloques évaluateur
+métrisés. Seules les 4 images évaluateur (`ug-evaluator-{top,work}[-annot].png`)
+ont un contenu légitimement changé ; les autres ont été restaurées au commit
+(`git checkout --`) car le re-shoot global n'en modifie le contenu que par le
+bruit pixel de re-capture.
+
+PITFALL restant (hors ce lot) : le re-shoot `report-ai`/`report-ai-feedback`/
+`report-oral` de `ug_capture.py` perd ses badges quand le scroll cible (800/1300/
+700) ne tombe pas sur le bon élément — les `.att-ess`/`.att-table` renvoient
+`None` et le guard les saigne. Pré-existe le crash du 2026-12-10 07:11 ; à
+durcir en `scrollIntoView({block:'center'})` + `wait` par badge plutôt que
+`scroll=<px>`.
+
+## 2026-12-09 — Évaluateur : 4 → 3 étapes (« Sujet et grille »)
+
+Tibo a simplifié le parcours de configuration de l'évaluateur en **3 étapes**
+au lieu de 4, en redistribuant les éléments de l'ancienne étape 4 « Grille » :
+
+- **Étape 1 « Sujet et grille »** : la **sélection de la grille** (rubric)
+  s'y est déplacée. Logique : c'est là qu'on donne le niveau ciblé aussi, et
+  la grille + le type d'exercice du sujet se choisissent ensemble. La grille
+  est toujours auto-suggérée depuis le type du sujet
+  (`syncRubricSuggestion`), désormais aussi quand le canal bascule écrit↔oral
+  (fix : `loadRubrics().then(syncAssignmentForm)` — avant, la suggestion ne
+  se re-pointait que si le canal restait le même).
+- **Ancienne étape 4 supprimée**. Son champ « Consignes d'évaluation » (texte
+  + PDF) était **mort** : quand un sujet est sélectionné, le backend
+  (`_resolve_assignment_materials`) résout toujours les consignes depuis la
+  ligne du sujet, et un sujet est **obligatoire** (depuis la suppression du
+  mode ad-hoc, 2026-11-30). Le champ inline ne pouvait donc jamais être lu.
+  Les consignes du sujet (texte + PDF) sont désormais affichées dans la carte
+  **« Contexte du sujet »** du rapport (plus de carte séparée « Consignes
+  utilisées »).
+- **Étape 3 « Travail de l'élève » = dernière** : le bouton « Étape suivante »
+  est retiré, seul le bandeau CTA (Analyser / Évaluer d'abord) suit le plan.
+
+### Backend
+Aucun changement : les params `eval_notes`/`eval_notes_pdf` restent dans les
+signatures API (compat préservée) ; l'UI ne les envoie plus. Le sujet étant
+obligatoire, le backend en résout les consignes.
+
+### Front (`static/index.html` + `app.js` + `ui-i18n.js`)
+- `WIZ_PANELS` 4→3 ; clamps `wizStep`/`wizOpen` à 3 (le `4` restant en
+  localStorage est absorbé par le clamp).
+- `wizFilled()` : la grille est fusionnée dans l'indice 0 →
+  `sujet ET grille`. L'indice 3 (grille) disparaît.
+- Suppression de `currentEvalPdf`, du `renderMField('eval')`, des
+  `fd.append('eval_notes…')` (run + run-eval) et de `showEvalNotesCard`.
+- Les 3 gardes qui flashaient `#settings-panel` → `#what-panel`.
+- i18n : 9 clés mortes retirées ×4 (`wiz.s4`, `wiz.evalNotes`,
+  `an.evalNotes`, `an.evalNotesHelp`, `an.evalPdf`, `ph.evalNotes`,
+  `rep.evalUsedFor`, `rep.evalPdf`, `an.4`) + `wiz.s1` réécrites ×4
+  (« Sujet et grille » / "Subject & grid" / …). Équilibre 4×4 vérifié.
+
+### Tests
+Mises à jour : `test_p1_wizard.py` (3 étapes, grille dans l'étape 1,
+`#settings-panel`→`#what-panel`), `test_p0_required_fields.py`
+(garde → `#what-panel`, 3 étapes), `test_ux_desktop_ergonomics.py`
+(badge `.done` étape 1 = sujet+grille), `test_evaluator_accordion_mobile.py`
+(prev buttons 2-3, étape 1 = sujet+grille).
+
+## 2026-12-09 — Serveurs LLM nommés pour les workers
+
+Tibo pouvait n'en avoir qu'un : le endpoint LLM était figé par
+`BABELGRADE_LLM_BASE`/`MODEL`/`API_KEY` (SGLang local). Nouveau : on définit
+des **profils de serveurs LLM** commutables, et les workers (jobs async)
+utilisent celui choisi. Les valeurs locales (SGLang qwen3.8-27B local +
+Halogen qwen4-35B distant) vivent dans `data/llm_servers.json`, **gitignoré**
+(le repo ne shippe que `data/llm_servers.json.example`, template à
+placeholders).
+
+### Résolution (`app/llm_servers.py`, nouveau)
+Chaîne, résolue **à chaque appel LLM** (donc commutable à la volée, sans
+restart) :
+1. `BABELGRADE_LLM_*` env — **authoritative** ; les suites hermétiques qui
+   pinent le mock ne sont pas affectées par le fichier local ;
+2. le défaut en-app (`db.settings` key `llm_server`, set via la vue Jobs) ;
+3. le `default` du fichier ;
+4. le 1ᵉʳ profil ;
+5. les défauts built-in `llm_client`.
+
+Fichier relancé à chaque résolution (cache clé mtime, l'edite par le teacher
+entre deux jobs est repris sans restart). Fichier absent/corrompu → dégrade
+proprement aux built-in. Les `api_key` ne rentrent jamais dans les réponses
+API/UI (uniquement le booléen `has_api_key`).
+
+### Branchement (`app/llm_client.py`)
+`chat` / `stream_chat` / `health` résolvent le serveur actif à l'appel
+(`_active_server()`). Env d'abord, sinon `llm_servers.resolve()` (import
+lazy, pas de cycle). Les logs app.log `model=`/`base=` et le corps `model`
+suivent le serveur actif.
+
+**Bug évité (le live test l'a révélé) :** `base.rstrip("/v1")` — `rstrip`
+traite un *ensemble de caractères*, donc une base URL dont le port se
+termine par un des caractères de l'ensemble (ex. un port 873**1**) perdait ce
+caractère final avant `/v1` (port tronqué, « Connection refused »). Le SGLang
+(`…:8078/v1`) passait par chance. Remplacé par `removesuffix("/v1")`
+(2 call sites).
+
+### API (`app/routes_jobs.py`)
+- `GET /api/jobs/llm-servers` — liste des profils + lequel est actif +
+  `env_overridden`. Déclaré **avant** `/api/jobs/{job_id}` (sinon le
+  convertisseur int avale la route).
+- `POST /api/jobs/llm-servers` `{"default":"<id>"|null}` — set/clear le
+  défaut en-app (persisté). 422 si id inconnu / non-string / pas de profils.
+- `POST /api/jobs/llm-servers/{id}/probe` — sonde `/v1/models` d'un profil
+  (reachability check sans enqueuer un vrai job).
+- `/api/health` rapporte désormais le `profile` actif + `profile_source`.
+
+### UI (vue Jobs, `static/index.html` + `app.js` + i18n 4-lang)
+Un `<select id="jobs-llm-server">` à côté de « Tâches simultanées ». Peuplé
+par `loadJobsLLM()` (appelé depuis `loadJobs`) ; le change poste sur
+`/api/jobs/llm-servers`. Désactivé + titre informatif si un override env est
+actif. Clés `jobs.llm`, `jobs.llm.builtin`, `jobs.llm.env` ×4 (EN/FR/ES/DE).
+
+### Git (` .gitignore`)
+`data/` → `data/*` (on ignore le **contenu**, pas le dossier, sinon
+git n'autorise aucune ré-inclusion) + `!data/.gitkeep` +
+`!data/llm_servers.json.example`. Vérifié `git check-ignore` : le vrai
+`.json` est ignoré, le template + `.gitkeep` sont trackés.
+
+### Test `tests/test_llm_server_profiles.py` (nouveau, hermetic, 18 checks)
+Pointe `llm_servers.PROFILE_FILE` vers un fichier throwaway (NE JAMAIS
+toucher le `data/llm_servers.json` local) + DB temp + mock LLM in-process.
+Couvre : GET (liste, `is_active`, pas de fuite `api_key`), POST switch/restore/
+null, 422 inconnu+non-string, probes ok/ko, `/api/health` suit le profil actif,
+fichier corrompu → built-in, env gagne. ALL PASS ×3 (le 1ᵉʳ run d'origine
+était un flaky du thread du mock, pas de la feature).
+
+### Sélecteur de modèle (vue Jobs) — même lot, livré le 2026-12-09
+Un 2ᵉ `<select id="jobs-llm-model">` à côté du sélecteur de serveur, peuplé
+par la probe `/v1/models` du serveur **actif**. Le choix est un override de
+modèle **global** persisté en `db.settings` (key `llm_model`) — s'applique au
+profil actif quel qu'il soit (il survit au changement de serveur). Chaîne de
+résolution du modèle : env `BABELGRADE_LLM_MODEL` > override en-app >
+modèle du profil. Backend : `llm_servers.model_override()` / `set_model()`,
+`POST /api/jobs/llm-servers/model` (clear par `null`) + `POST
+/api/jobs/llm-servers/probe` (sonde le serveur actif — le fallback builtin
+n'a pas d'id, la variante `{profile_id}` ne le couvrait pas). UI :
+`loadJobsLLM()` remplit le 2ᵉ sélecteur et le listener `change` poste
+`/api/jobs/llm-servers/model` puis recharg. Clés i18n `jobs.model`,
+`jobs.model.builtin`, `jobs.model.env`, `jobs.model.profile` ×4. Tests :
+`tests/test_llm_server_profiles.py` +10 checks (28/28, override set/clear/
+persist/gain-env/422) + `tests/test_llm_model_selector_ui.py` (nouveau live,
+12 checks, UI pure sans job LLM, dans CANONICAL).
+
+### Maintenance collatérale
+`tests/test_p2_mock_llm_e2e.py` : l'assertion préexistante `max_workers == 3`
+était obsolète (le défaut est 2 depuis le commit `3282cbe`, 2026-12-07,
+« workers 2 »). Corrigée 3→2 — sans rapport avec cette feature.
+
+
+## 2026-12-08 — Crop de la lightbox au tactile (iPhone)
+
+Retour terrain de tibo (08/12, app testée sur un iPhone) : le cadre de crop (✂)
+dans la lightbox photo ne bougeait **jamais** au doigt — ni déplacement, ni
+redimensionnement. Le desktop (souris) était toujours bon.
+
+Diagnostic : le wiring crop était 100 % souris — `mousedown` sur le cadre/les
+9 poignées + `document mousemove/mouseup`. Sur un iPhone aucun `mousedown` ne
+se déclenche, et les poignées faisaient 14×14px (sous les ~44px requis pour un
+doigt). Le crop de la lightbox date du 2026-11-30, donc le bug est bien
+antérieur à la branche `batch-eval` — c'est un fix mobile indépendant.
+
+### Fix `static/app.js`
+- `pointerdown` / `pointermove` / `pointerup` + `pointercancel` (Pointer Events
+  unifient souris + doigt) sur le cadre (`#lb-crop-frame`) et les 9 poignées
+  (`.lb-ch`).
+- `setPointerCapture(e.pointerId)` au départ du geste → les moves hors du
+  cadre restent capturés par l'élément qui a déclenché (fin de drag/resize).
+- `lbCropDragEnd` / `lbCropResizeEnd` libèrent la capture (`releasePointerCapture`)
+  et nettoient `LBdrag`/`LBresize` sur `pointerup` **et** `pointercancel`.
+
+### Fix `static/style.css`
+- `touch-action:none` sur `#lb-crop-frame` et `.lb-ch` → le scroll de la page
+  ne « vole » plus le geste pendant un drag/resize.
+- `@media (pointer:coarse)` : chaque poignée 14px reçoit une hit-zone
+  transparente 44×44px en `::after` (visuel inchangé, doigt peut la saisir).
+
+### Test mobile `tests/test_photo_lightbox_crop_mobile.py` (nouveau, 29 checks)
+Contexte 390×844, `is_mobile=True`, `has_touch=True`, fixture PIL 800×1000 à
+encre connue. Vérifie : le contexte coarse + `touch-action:none` + la hit-zone
+44px ; le hit-test symétrique de la poignée `e` (±15px dans la zone, +30px
+hors zone) ; **un drag au doigt** (CDP `touchStart/Move/End` sur le centre du
+cadre) qui déplace la sélection de Δ=40px/`iw` (robuste à toute largeur
+rendue) et clampe à `x0=0` ; **un resize au doigt** sur la poignée `e` (élargit
+`x1` ~+0.07, `x0` fixe) et sur la poignée `s` (étire `y1` ~+0.04, `x` fixe) ;
+absence de handlers résiduels après chaque geste ; cohérence
+`#lb-crop-frame` rect ↔ `LBC` post-gestes. **Aucun endpoint LLM / analyse** —
+purement UI, sûr à lancer à tout moment. Ajouté à `CANONICAL` dans
+`scripts/run_e2e.py`.
+
+### Vérification
+- Desktop `tests/test_photo_lightbox_crop.py` : **24/24**.
+- Mobile `tests/test_photo_lightbox_crop_mobile.py` : **29/29**.
+
+## 2026-12-07 — Logs LLM riches + timeout 900 s + workers 2 + retry LLM (A + c1 + c2 + c3)
+
+Retour terrain de tibo (06/12, app testée sur le lot « Évaluer par lot ») :
+(1) ajout de 2 évaluations au lot → les 2 tâches en `error` « timed out » ;
+(2) photos stockées dans le mauvais sens ; (3) question : le niveau de logs
+est-il suffisant pour debug ces situations, et peut-on comprendre depuis
+l'interface des jobs ?
+
+Diagnostic (non modifié) : le modèle qwen38-27b était lent ce soir-là
+(appel vision trivial = 43 s) ; 3 jobs simultanés (`max_workers=3`) + 600 s
+de timeout `urllib` → les 2 analyze (jobs 393/394) et l'OCR 395 ont tous
+cassé à 600 s. Les photos sont stockées tordues (McCartney 180°, 3 pages
+du lot à 90°) mais `media._normalize_orientation` fonctionne (vérifié live
+: re-upload du même fichier → stocké pivoté). Les 4 fichiers sur disque
+sont « stales » (écrits par un serveur qui ne les a pas pivotés).
+
+### A — Logs LLM riches (observable)
+- `app/logging_setup.py` (nouveau) : `RotatingFileHandler` sur
+  `data/app.log` (5 Mo × 5), pattern UTC `%Y-%m-%dT%H:%M:%SZ %levelname
+  %name | msg`, idempotent, appelé dès `create_app()` dans `main.py`.
+  Le log access de uvicorn reste sur stdout — `app.log` porte la vie des
+  jobs et des appels LLM, réconstructible par grep.
+- `app/llm_client.py` : logger `elt.llm` ; chaque attempt `chat()` logue
+  durée + nb d'attempt ; chaque `stream_chat()` logue à la fin (chunks,
+  chars, finish_reason) ET sur erreur (durée + chunks/chars reçus avant
+  la panne + modèle + base_url + timeout). `context` = « job N <kind> »
+  (param optionnel) ou le contextvar `jobs._current_ctx`.
+- `app/jobs.py` : contextvar `_current_ctx` posé dans `run_job` (propagé
+  par `asyncio.to_thread` au worker) — `elt.jobs` logue chaque failure et
+  chaque retry.
+- **Rich error message** : `llm_client.stream_chat` re-raise maintenant
+  `RuntimeError("LLM stream timed out after Ns …")` au lieu du urllib
+  brut `timed out` → `jobs.error` porte le message riche → l'UI Jobs le
+  montre aussi.
+
+### c1 — Timeout LLM 600 s → 900 s
+`app/llm_client.py::_TIMEOUT = 900` (env `BABELGRADE_LLM_TIMEOUT`
+override). Les 2 analyze du lot 06/12 sont tombées à 600.2 s ;
+`max_tokens=10000` + `thinking_budget=4000` sous charge peut légitimement
+prendre plus. `roster_import` garde son timeout dédié 1200 s.
+
+### c2 — Workers par défaut 3 → 2
+`app/jobs.py::DEFAULT_MAX_WORKERS = 2` + one-shot `INSERT OR REPLACE INTO
+settings (max_workers) VALUES ('2')` sur la base live. 3 jobs LLM lourds
+simultanés sur un GPU unique SGLang partagent le prefill ; 2 gardent un
+wall-clock quasi-identique (SGLang batched ~1.6×) en donnant chaque job
+plus de budget. Override : `BABELGRADE_MAX_WORKERS` (1–4) ou panneau
+Jobs dans l'UI.
+
+### c3 — Retry LLM transitoire (anti-timeout)
+- Migration `jobs.retry_count INTEGER NOT NULL DEFAULT 0` (additive
+  `ALTER TABLE` dans `init_db` + déclaré dans `schema_spec.TABLES` —
+  le panneau admin « Base » + `verify()` restent verts).
+- `run_job` : sur `RuntimeError` transitoire LLM (détection par
+  `_is_transient_llm_error` : « timed out », « 5xx », « connection
+  reset », …) et non-cancellé → 2 retries avec backoff 30 s / 60 s,
+  `retry_count` bumpé, phase SSE `retry #N in Xs` poushé au client.
+  Staging idempotent (re-whisper + re-LLM) ; pas de re-création de
+  rows. Erreur déterministe (ValueError, parse failure, 4xx) n'est
+  PAS retryée (rejouerait le même échec).
+- UI Jobs (`static/app.js::renderJobs`) : colonne Error élargie
+  (max-width 280 px, 140 chars) + badge `⟳N` quand `retry_count>0` ;
+  `title` = message complet + « (retry N/2) ». `GET /api/jobs/{id}`
+  expose `retry_count`.
+- `tests/test_llm_retry.py` (in-process CI, 3 scénarios) :
+  retry-then-succeed (3 appels, retry_count=2), persistent failure
+  (3 attempts max, status=error, message riche conservé), deterministic
+  non retried (1 appel, retry_count=0). Mock via
+  `mock.patch.dict(jobs._RUNNERS, {"analyze": fake})`.
+
+### Non-fait (scopé, à discuter)
+- Réparation des 4 photos tordues (McCartney 180°, sub 910 p1/p2, sub 911)
+  : tibo préfère refaire son test E2E lui-même — pas de re-pivot, pas de
+  re-OCR.
+- `docs/app.log` : pas d'ajout au userguide (technique, pas utilisateur).
+
+## 2026-12-06 — Fix mobile du CTA « Ajouter au lot » + renommage du CTA lot (branche `batch-eval`)
+
+Retour terrain de tibo (app testée sur le téléphone, serveur local) : le bouton
+du mode lot portait le nom « Valider le travail » alors qu'il *ajoute* un
+travail au lot, et après la 1ʳᵉ rangée l'interface mobile ne permettait plus
+de cliquer sur le CTA. Deux bugs empilés, tous deux mobiles uniquement :
+
+- **Toast voleur de taps** (`static/style.css`) : sur mobile (`≤760px`), le
+  toast est une bande pleine largeur
+  (`left:14px;right:14px;bottom:calc(84px + safe-area)`, `z-index:50`) qui se
+  plaque exactement sur le bandeau CTA sticky
+  (`.card.an-actions`, `bottom:56px`, `z-index:40`). Le toast masqué
+  (`opacity:0`) conservait `pointer-events:auto` → il avalait les taps sur le
+  CTA **à la fois pendant son affichage (3,5 s) et après le fondu**
+  (le box reste dans l'arbre de hit-test). Le lot D n'avait jamais vu ça :
+  la suite `test_batch_eval_ui` tourne en 1280px desktop où le toast est une
+  petite boîte en bas à droite, sans recouvrement. Fix =
+  `.toast{pointer-events:none}` (le toast n'est jamais interactif — message
+  texte uniquement, aucun bouton/liens).
+- **Bandeau CTA masqué en pleine session de lot** (`static/app.js`,
+  `wizSync()`) : après chaque rangée, `batchRemise()` vide les médias →
+  l'étape 3 « Travail de l'élève » passe non remplie → la règle
+  `.cta-waiting` masquait le bandeau sticky, seule copie atteignable du
+  bouton sur mobile. Nouveau : **en session de lot, le bandeau ne se masque
+  jamais** (`cta-waiting` uniquement hors lot) ; la garde « travail vide »
+  (`an.missingWorkWritten` / `an.missingAudio`) reste authoritative au clic.
+- **Renommage du CTA lot D** : « Valider le travail » → « **Ajouter au lot** »
+  (`an.batchRun` dans les 4 langues : fr « Ajouter au lot », en « Add to the
+  batch », es « Añadir al lote », de « Zum Stapel hinzufügen ») — le verbe
+  décrit l'action réelle (ranger dans le pool sans élève, appairage après),
+  pas une validation. Synchronisé : `tests/test_batch_eval_ui.py`
+  (assertions `runLabel`), `docs/userguide.md` §12 (légende de la capture
+  `ug-batch-band`), `scripts/ug_capture.py` (labels d'annotation) — les
+  captures userguide devront être régénérées au prochain `make e2e` /
+  release (les PNG actuels portent encore l'ancien libellé).
+- **Nouvelle suite `tests/test_batch_eval_ui_mobile.py`** (10 checks, contexte
+  390×844 tactile) : CTA tactile avant tout toast (hit-test au centre du
+  bouton = `#run`) · libellé « Ajouter au lot » · toast affiché ne capture
+  plus de pointer events · **2ᵉ rangée réussie pendant que le toast est
+  encore up** (le symptôme exact de tibo) · toast fondu ne recouvre plus le
+  CTA · **bandeau toujours visible après la remise** · teardown complet
+  (analyses/jobs/submissions de la classe `26/27-LOT-MOB`). Ajoutée au
+  `CANONICAL` de `scripts/run_e2e.py` (self-check de l'engine).
+- **Vérifié** : `test_batch_eval_ui_mobile.py` 10/10 ·
+  `test_batch_eval_ui.py` 20/20 (nouveau libellé) ·
+  `test_p0_state_i18n_js.py` (i18n 4×4 + `node --check` ×10).
+- **Reste avant merge** : re-run des suites wizard (`cta-waiting` est leur
+  terrain : `test_p1_wizard`, `test_evaluator_accordion_mobile`,
+  `test_evaluator_accordion_no_autoclose`, `test_evaluator_report_open`,
+  `test_p0_required_fields`, `test_wiz_student_green`) + `make e2e` canonique
+  complet pour le feu vert.
+
+## 2026-12-06 — Lot F : fin du cycle batch-eval (tests durcis, userguide §12, captures)
+
+- `tests/test_p8_home.py` — **Durcissement du flaky « Par lot »** : le clic sur le
+  leaf idx 1 du fan-out radial était précédé d'un `wait_for_timeout(400)` fixe,
+  insuffisant sous charge (le leaf n'était pas toujours dans le viewport au
+  moment du clic → 49/50 au run canonique de 18 h). Remplacé par l'attente du
+  settle du leaf idx 1 dans le fan-out, et `#batch-setup-cancel` rendu
+  conditionnel (clic seulement si la modale setup est bien ouverte). 63/63 au
+  run isolé (2/2).
+- `tests/test_word_selection.py` — **Pick dynamique de l'analyse écrite** (même
+  famille de drift que `f53f8a9` / `4bfc870`) : l'id `592` codé en dur était
+  tombé en rang 214 de `sub.id desc`, hors de la fenêtre UI de 200 lignes →
+  `open_annoter` en timeout 20 s. Comme pour le picker oral, le test cherche
+  désormais une analyse **écrite** valide parmi les 500 plus récentes
+  (`/api/analyses?limit=500`), atteste rubrics + 3 lignes ou 40 mots minimum
+  dans la page du transcript, et ouvre `/#history/{analysis_id}`.
+- `docs/userguide.md` — **Nouvelle section §12 « Évaluer par lot »** (3 sous-
+  parties : démarrer / ranger / appairer) + légendes §2 mises à jour (sous-
+  couronne Évaluer : *Un travail / Par lot / Historique* depuis le lot D).
+  Renumérotation §13 « Astuces », §14 « Tâches en cours », §15 « Mises à jour »
+  + refs croisées.
+- `scripts/ug_capture.py` + 6 nouvelles images `docs/assets/ug-batch-*.png` —
+  captures **synthétiques** de la modale « Démarrer un lot », de la bande
+  ambrée de session et du pool attente (classe `26/27-LOTF` + 2 élèves de test,
+  teardown complet). Labels de la sous-couronne Évaluer alignés sur le lot D ;
+  pré-sélect d'un vrai sujet dans la modale pour une capture non vide.
+- **Résultat canonique** : `make e2e` **50/50 suites** (749 s) — ALL GREEN.
+  Le cycle batch-eval (lots A→F) est bouclé, prêt pour merge vers `main`.
+
+## 2026-12-06 — Durcissement des tests live contre le drift de la base (branche `batch-eval`, `4bfc870`)
+
+Deux fragilités **préexistantes** (ni l'une ni l'autre n'est régressée par le
+batch-eval) révélées par la croissance continue de la base live entre les runs
+`make e2e` :
+
+- **`tests/test_p0_deep_link.py` — cible deep-link codée en dur (drift de
+  fenêtre 200)** : le test visait l'analyse `553` en dur. L'UI ne rend que les
+  **200** dernières submissions (par `sub.id` desc) ; l'analyse 553 dérivant hors
+  de cette fenêtre au fil des runs, sa ligne disparaissait du DOM, le détail ne
+  s'ouvrait plus et la suite tombait 5/5. Fix : la cible est maintenant choisie
+  dynamiquement sur `/api/analyses?limit=200`, filtrée sur les grilles
+  LVA/LVB avec `status=done` (le détail rend bien une `.att-card`) ; le scénario
+  id-inconnu (`99999`) est inchangé.
+- **`tests/test_db_admin_panel.py` — race condition sous charge** : en cours de
+  `make e2e`, le fetch async `dbLoadStatus()` peut être encore en vol au moment
+  où les assertions lisent le panneau « Base » → cellules schéma/migrations/
+  snapshots affichent le placeholder `…` → échecs factices 3/50. Fix : un
+  `wait_for_function` sur `#db-schema-ver` (attend un vrai numéro, pas le `…`)
+  avant les assertions.
+
+**Vérifié :** `tests/test_db_admin_panel.py` 2/2 en run répété,
+`tests/test_p0_deep_link.py` 19/19 ; les deux fichiers ne sont pas touchés par
+le diff du lot E (fixes de fragilité, non de régression batch-eval).
+
+## 2026-12-06 — Fixes post-e2e canonique (branche `batch-eval`, `f53f8a9`)
+
+Deux régressions révélées par le premier `make e2e` complet du lot E (48/50),
+toutes deux **préexistantes au lot E** (celui-ci n'a pas touché le radial, le
+spec de schéma ni le test word-selection) :
+
+- **`schema_spec.py` — colonnes du lot A manquantes (réel)** : la migration v2
+  (`5830730`, lot A) a ajouté `submissions.classroom` + `submissions.student_match_json`
+  mais ne les a jamais déclarées dans `TABLES["submissions"]` de `app/db/schema_spec.py`.
+  `verify()` les signalait donc comme « unspec'd columns » (warning), et le panneau
+  admin « Base » affichait le warning au lieu du « Base saine » (la UI n'affiche le
+  message ok que si `ok && !blocking && !warnings`). Résultat : `test_db_admin_panel`
+  échouait en live. Fix : ajout des 2 colonnes (TEXT nullable) au spec.
+- **`tests/test_word_selection.py` — drift de fenêtre 200 (préexistant)** : le picker
+  oral lisait `/api/analyses?limit=500` et prenait le premier oral avec transcript.
+  L'UI ne rend que les **200** dernières submissions (par `sub.id` desc) ; un oral
+  classé au-delà de la position 200 n'a pas sa ligne dans le DOM, donc le deep-link
+  `#history/{aid}` ne peut pas ouvrir le détail et `[data-annot-open]` n'apparaît
+  jamais. La DB grossissant à chaque run, le match dérive hors de la fenêtre avec le
+  temps (le 06/12, l'oral 552 était à la position 212). Fix : classer les submissions
+  par `id` desc et exclure tout oral de rang ≥ 200 ; si aucun oral in-window n'existe,
+  la partie orale est skip proprement (la partie écrite couvre toujours la feature).
+- **`test_p8_home.py` « Par lot » (flaky sous charge, non régression)** : passe 3/3 en
+  run isolé et le diff `f64cfea→4154b9c` confirme que le lot E n'a pas touché
+  `ui-radial.js` ni le test. Échec ponctuel du clic sur le label du radial sous la
+  charge des 50 suites consécutives ; à surveiller, pas bloquant.
+
+## 2026-12-06 — Mode « Évaluer par lot » lot E : pool en attente + confirmer/changer (branche `batch-eval`)
+
+Suite des lots A–D (`5830730`/`bc700fd`/`f6c6e39`/`f64cfea`) du plan
+`docs/plan-batch-eval.md`. Ce lot livre l'interface du **pool en attente
+d'appairage** côté enseignant : les productions rangées par lot mais pas encore
+liées à un élève restent visibles dans l'historique, avec la proposition de
+l'IA (le cas échéant) et les actions **✓ Confirmer** / **↪ Changer**.
+
+**Livrés :**
+- **Pastille « En attente d'appairage »** (`ui-history.js` : `matchBlock(r)` —
+  rendue dans la cellule Niveau desktop ET en haut de carte mobile) : badge
+  ambrée `👤?` sur chaque travail **sans élève** (`r.unmatched`), ligne de
+  proposition `🤖 L'IA propose {n} ({c}) — {ev}` quand l'audit est `suggested`,
+  et le duo de boutons `✓ Confirmer` (audit suggéré) / `↪ Changer` (sinon).
+  Les actions sont row-level avec `stopPropagation` — un clic n'ouvre jamais le
+  détail.
+- **Filtre « Sans élève »** (`#hist-unmatched` checkbox + `?unmatched=1` backend
+  déjà livré au lot C) : AND-combiné avec les filtres existants, chip
+  active-filter dédiée (tag nu, sans préfixe), compte 🔍 + Reset.
+- **Modale « Choisir l'élève »** (`#match-overlay`) : liste de la classe
+  (radio, proposition IA pré-surlignée 🤖), **recharge du roster à l'ouverture**
+  (`await loadStudents()`) — le cache boot-time peut précéder des élèves
+  créés ensuite (import de classe), et le filtre par classe doit tourner sur le
+  roster **actuel**. Confirm appelle `PUT /api/submissions/{id}/match`
+  (`matched_by:"teacher"`) puis rechargement de la liste.
+- **i18n** : 13 nouvelles clés ×4 (`hist.matchAwait`/`matchSuggest`/
+  `matchConfirm`/`matchChange`/`matchNone`/`matchNoneHelp`/`matchModalTitle`/
+  `matchModalHelp`/`matchStudents`/`matchEmpty`/`matchBindOk`/`matchBindErr`
+  + `matchChange`) ; `hist.matchNoClass` retirée (jamais référencée) ;
+  `hist.matchBindErr` branchée sur le catch de `matchApply` (toast dédié).
+  4×4 équilibré, 0 clé morte.
+
+**Test :** `tests/test_batch_eval_ui_match.py` — suite live Playwright 20
+checks (badges ligne+carte, filtre + chip + Reset, ✓ Confirm → bind enseignant
++ audit `matched`, ↪ Change → modale roster classe + re-bind, teardown). Ajoutée
+à `CANONICAL` de `scripts/run_e2e.py` (lock-step P3.12).
+
+## 2026-12-06 — Mode « Évaluer par lot » lot D : UI lot (branche `batch-eval`)
+
+Suite des lots A (DB, `5830730`), B (matching, `bc700fd`) et C (endpoints,
+`f6c6e39`) du plan `docs/plan-batch-eval.md`. Ce lot livre l'interface de la
+session de lot côté enseignant : le workflow « on range les productions à l'avance,
+BabelGrade fait le pipeline en arrière-plan ».
+
+**Livrés :**
+- **Radial `Évaluer ▸ Par lot`** (`ui-radial.js`) : la sous-couronne Évaluer est
+  désormais `[Un travail, Par lot, Historique]` — `Un travail` remplace l'ancienne
+  entrée `Sur sujet` (même comportement : l'évaluateur classique, le sujet le plus
+  récent pré-sélectionné ; un nouveau sujet se crée depuis l'intérieur de la page
+  via la modale « Nouveau sujet »), et `Par lot` ouvre la session de lot. Les clés
+  i18n `home.evOnSubject`/`home.evDirect` sont remplacées par
+  `home.evOne`/`home.evBatch` (×4).
+- **Session de lot** (`app.js` : `BATCH` + `goEvaluateBatch`/`openBatchSetup`/
+  `batchRender`/`batchClear`/`batchRun`/`batchRemise` + modale `#batch-setup-overlay`
+  dans `index.html`) : on choisit **une fois** le sujet + la classe, qui restent
+  **verrouillés** pour toute la session (bande ambrée `#batch-band` épinglée sur le
+  plan sticky de l'accordéon + sélecteur de sujet désactivé). Chaque production est
+  rangée **sans élève** (le CTA devient « Valider le travail », `POST /api/analyze/batch`,
+  `#run-eval` masqué) puis le média est **remisé** (texte/photo/audio effacés) pour
+  passer au suivant ; le sujet + la classe restent. La session survit au rechargement
+  (`sessionStorage` `babelgrade-batch` + re-hydratation dans `loadAssignments`).
+- **`wizFilled()[1]` vert sans élève en mode lot** (`app.js`) : l'étape « Élève &
+  niveau » est considérée remplie sans élève quand une session de lot est active
+  (cohérent avec le fix 2026-12-05 — le niveau hérité ne compte toujours *pas* hors
+  mode lot ; ici l'absence d'élève est *attendue*). L'avancement de l'étape 2 avance
+  sans élève en mode lot.
+- **i18n `an.batch*` ×4** (bande, modale de setup, note étape 2, toasts, CTA,
+  erreurs sujet/classe) ; équilibrage 4×4 vérifié (589 clés, 0 mismatch).
+
+**Vérifié :** `tests/test_batch_eval_ui.py` (NOUVEAU, Playwright live, 20 checks :
+radial, modale, bande + verrou, CTA, vert-sans-élève, `POST /api/analyze/batch`
+sans `student_id` + `classroom`+`assignment_id`, remisi, toast, ligne DB
+`student NULL`+classe+sujet, persistance au reload, « Terminer le lot », teardown
+cancel+delete) ; `test_p8_home` 63/63 + `test_radial_linear_cursor` 27/27 +
+`test_wiz_reentry_roundtrip` 10/10 + `test_wiz_student_green` 7/7 re-passés ;
+lots A/B/C (in-process) re-passés ; i18n 4×4 0 mismatch ; `ruff check` vert ;
+`node --check` OK ; `make e2e` self-check à jour (le lot D ajouté à `CANONICAL`).
+
+**Reste du plan :** lot E (UI attente — pastilles + filtre + confirmer/changer),
+lot F (qualité : userguide « Évaluer par lot », tag si tibo OK).
+
+## 2026-12-06 — Mode « Évaluer par lot » lot C : endpoints batch + match (branche `batch-eval`)
+
+Suite des lots A (DB, `5830730`) et B (matching, `bc700fd`) du plan
+`docs/plan-batch-eval.md`. Ce lot expose les deux endpoints HTTP du workflow
+batch : la soumission **sans élève, rangée dans une classe** et la
+confirmation / correction de l'appairage par l'enseignant.
+
+**Livrés :**
+- `POST /api/analyze/batch` (`routes_analyze.py`) — même pipeline que
+  `/api/analyze` mais `student_id` toujours nul : le travail est rangé avec
+  `classroom` (clé de classement « bien ranger ») + le sujet verrouillé ;
+  422 si classe ou sujet manquant/inconnu. L'analyse en file déclenche,
+  en fin de job, le job `match` chaîné (lot B) — OCR / transcription +
+  analyse IA + tentative d'appairage, l'enseignant n'a qu'à revenir
+  confirmer.
+- `PUT /api/submissions/{id}/match` (`routes_analyses.py`) — lier /
+  re-lier / délier un élève à une soumission ; l'audit écrit `matched_by
+  = "teacher"` (confidence 1.0) et conserve l'avis IA précédent
+  (`previous_ai_method` / `previous_ai_confidence`). `student_id: null`
+  renvoie la soumission dans le pool « en attente d'appairage ».
+  Owner-scopé : une soumission étrangère → 404, élève inconnu → 422.
+- `GET /api/analyses?unmatched=1` (déjà présent, lot A) — le pool des
+  soumissions sans élève, utilisé par la vue attente (lot E).
+- **Test in-process `tests/test_batch_eval_endpoints.py` (36 checks)** —
+  LLM mocké + Whisper réel-ou-stubbé (même garde que `test_media_ownership`) :
+  validations 422, écrit + oral (chained match job → audit `suggested` par
+  l'IA, **jamais auto-lié**), bind/re-bind/unbind, 422/404, scoping
+  multi-user (l'utilisateur #2 ne voit ni ne soumet pas dans la classe de
+  #1). Ajouté à la boucle CI in-process (`.github/workflows/ci.yml`),
+  avec les suites des lots A et B (`test_batch_eval_db`,
+  `test_batch_eval_matching`) qui n'y figuraient pas encore.
+- `tests/mock_llm_server.py` — réponse déterministe de l'appariement
+  (marker prompt « CLASS ROSTER: ») : propose le premier élève du roster à
+  0.9 → l'audit reste `suggested` (jamais auto-link, par design).
+
+**Vérifié :** `tests/test_batch_eval_endpoints.py` 36/36 ; lots A/B
+re-passés ; `ruff check` vert ; byte-compile OK.
+
+**Reste du plan :** lot D (UI lot — radial « Par lot » + session de lot +
+`wizFilled`) — **livré le 2026-12-06, voir l'entrée ci-dessus** ; lot E (UI
+attente — pastilles + confirmer/changer), lot F (qualité : i18n 4×4, `make e2e`,
+userguide, tag).
+
+## 2026-12-06 — Mode « Évaluer par lot » lot B : matching élève (heuristique + LLM) + job `match` (branche `batch-eval`)
+
+Suite du lot A (DB, `5830730`) du plan `docs/plan-batch-eval.md`. Ce lot livre le
+**moteur d'appairage** d'une production sans élève à un élève de la classe :
+d'abord l'heuristique conservatrice, le LLM seulement en cas d'ambiguïté, et
+**jamais** de faux-appariement automatique.
+
+**Livrés :**
+- **`app/matching.py`** — heuristique conservatrice : le nom complet
+  (prénom+nom) de l'élève doit apparaître verbatim dans le texte OCR, au début
+  de la transcription ou dans le nom du fichier audio, insensible aux accents.
+  Le LLM est sollicité **uniquement** si l'heuristique trouve 0 ou ≥ 2 candidats
+  (petit appel dédié, JSON strict, `ui_language`). Garde-fous : l'auto-lien
+  n'a lieu QUE sur une heuristique exacte et unique ; toute suggestion LLM
+  reste `status="suggested"` (à confirmer par l'enseignant) ; un échec LLM
+  laisse un audit `method="error"` sans casser le job d'analyse.
+  `run_student_match` est idempotent (soumission déjà liée → no-op) et ne
+  réécrase jamais un appariement confirmé par l'enseignant
+  (`matched_by:"teacher"`).
+- **Job `match`** (`_run_match` dans `app/jobs.py`) + **enchaînement idempotent**
+  en fin de runner `analyze` : un work sans élève et avec une classe fournie
+  déclenche le matching en arrière-plan. Gates : pas d'élève déjà lié, classe
+  présente, pas d'audit existant, pas de job `match` déjà en cours.
+- **Staging** : `submissions.classroom` + `original_audio_name` sont portés dans
+  le payload et persistés sur la soumission (le nom du fichier d'origine sert de
+  source au matching).
+- **Test in-process `tests/test_batch_eval_matching.py` (15 checks)** — LLM mocké
+  (réponse sur marker prompt « CLASS ROSTER: ») : heuristique exacte unique →
+  auto-lien ; ambigu → LLM → `suggested` ; zéro → LLM ; échec LLM → audit error
+  sans casser l'analyse ; idempotence ; `matched_by:"teacher"` intouché.
+
+**Vérifié :** `tests/test_batch_eval_matching.py` 15/15 ;
+`tests/test_db_migrations.py` re-passé (assertions du registre passées en
+version-agnostiques sur `SCHEMA_VERSION`) ; lot A re-passé ; `ruff check` vert ;
+byte-compile OK.
+
+**Reste du plan :** lot C (endpoints `POST /api/analyze/batch` +
+`PUT /api/submissions/{id}/match` + `?unmatched=1`) — **livré le 2026-12-06, voir
+ci-dessous** ; lots D/E (UI), lot F (qualité).
+
+## 2026-12-06 — Mode « Évaluer par lot » lot A : `submissions.classroom` + `student_match_json` (migration v2) (branche `batch-eval`)
+
+Premier lot du plan `docs/plan-batch-eval.md` (mode « Évaluer par lot ») : le
+**socle de données**. Une production peut désormais être rangée **sans élève**
+dans une classe, avec une proposition d'appairage persistée (audit
+`student_match_json`).
+
+**Livrés :**
+- **Migration v2 additive + idempotente** (`SCHEMA_VERSION` = 2) :
+  `submissions.classroom` (clé de classement, nullable) et
+  `submissions.student_match_json` (l'audit de l'appariement : candidat,
+  méthode, confiance, statut, horodatage). DDL fresh-DB aligné.
+- **CRUD** (`app/db/submissions.py`) : `create`/`update`/`get`/`list` acceptent
+  `classroom` + `student_match` ; `list_submissions` expose `student_match`
+  parsé + le flag `unmatched`, et la classe effective
+  (`COALESCE(sub.classroom, classe de l'élève)`), avec filtres `unmatched` et
+  préfixe de classe.
+- **`apply_student_match`** : confirme / change l'appariement
+  (`student_id` + audit `matched_by`), délie avec `None` (retour au pool).
+- **`GET /api/analyses?unmatched=1`** : le pool des soumissions sans élève
+  (base de la vue attente livrée au lot E).
+- **Test in-process `tests/test_batch_eval_db.py` (21 checks)** sur la fixture
+  v0.2.0 : migration idempotente, CRUD, classe effective, filtres, bind/unbind.
+
+**Vérifié :** `tests/test_batch_eval_db.py` 21/21 ; `ruff check` vert ;
+byte-compile OK.
+
+**Post-scriptum (réel, fixé le 2026-12-06 en `f53f8a9`) :** le lot A a oublié
+de déclarer les deux nouvelles colonnes dans `TABLES["submissions"]` de
+`app/db/schema_spec.py` — `verify()` les signalait comme « unspec'd columns »
+(warning), ce qui cassait le panneau admin « Base » et `test_db_admin_panel`.
+Voir l'entrée « Fixes post-e2e » ci-dessus.
+
+**Reste du plan :** lot B (matching), lot C (endpoints), lots D/E (UI),
+lot F (qualité).
+
 ## 2026-12-05 — Migrations versionnées, lot 3 : docs + durcissement release (branche `migrations`)
 
 Dernier lot du plan `docs/plan-migrations.md` : le lot 3 livre la

@@ -105,41 +105,49 @@ with sync_playwright() as pw:
           pg.evaluate("document.getElementById('badge-stt').classList.contains('muted')") is True)
 
     # ---- D3: accordion step badges = honest summary (.done ✓ when filled) ----
-    # The live app pre-selects a rubric, so drive the MECHANIC: clear the
-    # rubric -> step 4 loses its .done badge; re-select -> step 4 regains it
-    # (the same change-driven completion sync as before the accordion).
+    # 2026-12-09: the rubric now lives in STEP 1 ("Subject & grid"), whose .done
+    # requires BOTH a subject AND a rubric. Drive the MECHANIC: pick a subject
+    # (+ its suggested rubric) -> step 1 gains .done; clear the rubric -> step 1
+    # loses it; re-pick -> step 1 regains it.
+    pg.evaluate("""() => {
+      const s=document.getElementById('assignment');
+      if(s.options.length>1)s.selectedIndex=1; s.dispatchEvent(new Event('change',{bubbles:true}));
+    }""")
+    pg.wait_for_timeout(500)
     marks0 = pg.evaluate("""() => [...document.querySelectorAll('#wz-steps .acc-item')]
       .map(it => ({step:it.dataset.step, done:it.classList.contains('done'),
                    cur:it.classList.contains('cur'),
                    open:it.classList.contains('open')}))""")
-    check("D3: 4 accordion steps with state classes", len(marks0) == 4, str(marks0))
-    # clear the rubric -> step 4 must lose its .done badge
+    check("D3: 3 accordion steps with state classes", len(marks0) == 3, str(marks0))
+    check("D3: subject + suggested rubric -> step 1 is .done",
+          marks0[0]["step"] == "1" and marks0[0]["done"] is True, str(marks0))
+    # clear the rubric -> step 1 must lose its .done badge
     pg.evaluate("""() => {
       const s=document.getElementById('rubric');
       s.value=''; s.dispatchEvent(new Event('change',{bubbles:true}));}""")
     pg.wait_for_timeout(400)
-    step4a = pg.evaluate("""() => {
-      const c=document.querySelector('.acc-item[data-step="4"]');
+    step1a = pg.evaluate("""() => {
+      const c=document.querySelector('.acc-item[data-step="1"]');
       return {done:c.classList.contains('done')};}""")
-    check("D3: rubric cleared -> step 4 is no longer .done",
-          step4a["done"] is False, str(step4a))
-    # re-select the first attestation rubric -> step 4 regains .done
+    check("D3: rubric cleared -> step 1 is no longer .done",
+          step1a["done"] is False, str(step1a))
+    # re-select the first rubric -> step 1 regains .done
     pg.evaluate("""() => {
       const s=document.getElementById('rubric');
       if(s.options.length>1)s.selectedIndex=1; else s.selectedIndex=0;
       s.dispatchEvent(new Event('change',{bubbles:true}));}""")
     pg.wait_for_timeout(400)
-    step4b = pg.evaluate("""() => {
-      const c=document.querySelector('.acc-item[data-step="4"]');
+    step1b = pg.evaluate("""() => {
+      const c=document.querySelector('.acc-item[data-step="1"]');
       return {done:c.classList.contains('done')};}""")
-    check("D3: rubric picked -> step 4 regains .done (✓ badge)",
-          step4b["done"] is True, str(step4b))
+    check("D3: rubric picked -> step 1 regains .done (✓ badge)",
+          step1b["done"] is True, str(step1b))
     # the ✓ badge renders via .wz-num::after (2026-11-28 r2: corner badge,
     # the digit stays visible) — verify the computed glyph on the ::after
     cssmark = pg.evaluate("""() => ({
-      c4: getComputedStyle(document.querySelector('.acc-item[data-step="4"] .wz-num'),'::after').content})""")
+      c1: getComputedStyle(document.querySelector('.acc-item[data-step="1"] .wz-num'),'::after').content})""")
     check("D3: CSS ::after badge renders (✓ glyph)",
-          '✓' in cssmark["c4"] or '2713' in cssmark["c4"], str(cssmark))
+          '✓' in cssmark["c1"] or '2713' in cssmark["c1"], str(cssmark))
 
     # ---- D2: row actions aria-labels ×4 + regular single row ----
     pg.evaluate("navGo('assignments',null,{});")

@@ -108,7 +108,17 @@ def annotate(name, shots, boxes):
 
     r = int(14 * DSF * 0.72)
     for n in sorted(boxes):
-        label, (x, y, w, h), mode = boxes[n]
+        label, box, mode = boxes[n]
+        if not box:
+            # Element not in the DOM / out of the captured viewport on this
+            # re-shoot (e.g. an attestation card below the scroll line). Skip
+            # the badge rather than crash the whole capture (2026-12-10: the
+            # report-ai re-shoot returned a None box for .att-ess and the
+            # unpack below raised, aborting every later shot).
+            print(f"    [annotate {name}] skip badge {n}: no box rect "
+                  f"({label!r})")
+            continue
+        x, y, w, h = box
         ty = px(y + h * 0.35)
         if mode == "on":
             cx = int(px(x + w * 0.5))
@@ -226,6 +236,228 @@ def get_boxes(pg, exprs):
     return out
 
 
+def capture_batch(ctx, pg, shots_log):
+    """Userguide §12 « Évaluer par lot » — lot D/E UI (2026-12-06).
+
+    Trois captures, toutes sur FIXTURES SYNTHÉTIQUES (classe 26/27-LOTF,
+    2 élèves de test, 2 soumissions texte génériques) — pas une vraie copie
+    d'élève ne doit apparaître dans les captures publiques.
+
+    1. ug-batch-setup : modale « Démarrer un lot » (sujet + classe + CTA).
+    2. ug-batch-band  : Évaluateur avec bande ambrée de session + CTA
+       « Ajouter au lot » + champ élève volontairement vide.
+    3. ug-batch-match : Évaluations filtrées sur « Sans élève » (pool
+       attente) avec pastille 👤?, proposition IA et ✓/↪ boutons.
+
+    Les fixtures de soumission/élève sont créées via l'API et supprimées en
+    teardown (même shape que tests/test_batch_eval_ui_match.py).
+    """
+    import json as _json
+    import sqlite3 as _sqlite3
+    DB = os.path.join(ROOT, "data", "babelgrade.db")
+
+    CLS = "26/27-LOTF"
+    S1, S2 = "Un Alpha Lotf", "Deux Beta Lotf"
+    subA = subB = None
+    stu1 = stu2 = None
+
+    def j(expr, arg=None):
+        return pg.evaluate(expr, arg) if arg is not None else pg.evaluate(expr)
+
+    def seed_audit(sub_id, audit):
+        with _sqlite3.connect(DB) as c:
+            c.execute("UPDATE submissions SET student_match_json=? WHERE id=?",
+                      (_json.dumps(audit), sub_id))
+
+    # ---------- fixtures : 2 élèves de la classe 26/27-LOTF ---------------
+    stu1 = j("""async (p) => (await fetch('/api/students', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({name:p.n, classroom:p.cls})})).json()""",
+             {"n": S1, "cls": CLS})
+    stu2 = j("""async (p) => (await fetch('/api/students', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({name:p.n, classroom:p.cls})})).json()""",
+             {"n": S2, "cls": CLS})
+    print(f"batch fixtures: students {stu1.get('id')}, {stu2.get('id')} (cls {CLS})")
+
+    # ---------- 1. modale setup ------------------------------------------
+    # Rechargement complet pour repartir du home propre ; le datalist
+    # #batch-classes est alimenté depuis STUDENTS au boot (donc nos 2
+    # fixtures y apparaissent).
+    pg.goto(BASE, wait_until="networkidle")
+    pg.wait_for_selector("#user-chip-wrap:not(.hide)", timeout=20000)
+    pg.wait_for_timeout(900)
+    pg.evaluate("pieClose()")
+    pg.wait_for_timeout(300)
+    pg.evaluate("openMenu()")
+    pg.wait_for_timeout(1100)
+    # Évaluer (idx 0) → fan-out L1
+    pg.evaluate("rPick(0,0)")
+    pg.wait_for_timeout(900)
+    pg.evaluate("rPick(1,1)")   # Par lot → openBatchSetup() via goEvaluateBatch()
+    pg.wait_for_timeout(700)
+    # S'assurer que la modale est ouverte (goEvaluateBatch → openBatchSetup
+    # si aucune session active ; on force pour la capture) + pré-sélectionner
+    # le 2ᵉ sujet (le 1ᵉᵉ est souvent un fixture ad-hoc « v5-c3 … ») pour que
+    # la capture montre un vrai sujet plutôt que « — aucun — ».
+    pg.evaluate("""() => {
+      if (document.querySelector('#batch-setup-overlay').classList.contains('hide'))
+        openBatchSetup();
+      const s = document.getElementById('batch-asg');
+      if (s && s.options.length > 2) s.selectedIndex = 2;
+      else if (s && s.options.length === 1)
+        s.innerHTML = '<option value="1">Écrit (fixture)</option>';
+      const i = document.getElementById('batch-class');
+      if (i) i.value = '26/27-LOTF';
+    }""")
+    pg.wait_for_timeout(400)
+    path, w, h = shoot(pg, "batch-setup", 1280, 900)
+    boxes = get_boxes(pg, [
+        "(() => { const e = document.getElementById('batch-asg'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+        "(() => { const e = document.getElementById('batch-class'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+        "(() => { const e = document.getElementById('batch-start'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+    ])
+    labels = {1: "Sujet (verrouillé pour la session)",
+              2: "Classe (code, complété depuis la liste des élèves)",
+              3: "Démarrer le lot"}
+    annotate("batch-setup", [(path, w, h)],
+             {k: (labels[k], boxes[k - 1], "left") for k in range(1, 4) if boxes[k - 1]})
+    shots_log.append(("batch-setup", "Modale « Démarrer un lot »"))
+
+    # Fermer proprement la modale pour ne pas laisser de session active.
+    pg.evaluate("document.getElementById('batch-setup-cancel').click()")
+    pg.wait_for_timeout(400)
+    pg.evaluate("batchClear()")
+    pg.wait_for_timeout(300)
+
+    # ---------- 2. bande ambrée + CTA « Ajouter au lot » --------------
+    # Active la session de lot directement (BATCH = {assignment, classroom})
+    # puis navigue vers l'Évaluateur via goEvaluateBatch(). Le bandeau
+    # sticky #batch-band est visible en haut ; le champ Élève reste volontairement
+    # vide (le point du lot D/E) et le CTA #run est relabellisé « Ajouter au
+    # lot ».
+    pg.evaluate("""() => {
+      const asgs = typeof ASSIGNMENTS !== 'undefined' ? ASSIGNMENTS : [];
+      BATCH = {assignment: asgs[0] || {id: 1, name: 'Écrit (fixture)'},
+               classroom: '26/27-LOTF'};
+      batchPersist();
+      batchRender();
+      goEvaluateBatch();
+    }""")
+    pg.wait_for_timeout(1200)
+    # Texte générique dans la copie (pas un vrai travail d'élève).
+    pg.evaluate("""() => {
+      if (KIND !== 'written') setMMode('copy', 'text');
+      const t = document.getElementById('written-text');
+      if (t && !t.value.trim()) t.value =
+        'Copie de démonstration du mode lot. Ce texte synthétique ne correspond '
+        'à aucune production réelle d\\u2019élève.';
+      if (t) t.dispatchEvent(new Event('input', {bubbles: true}));
+    }""")
+    # Déplier l'étape 2 « Élève & niveau » pour que le select #student
+    # (volontairement vide en mode lot) soit visible dans la capture ;
+    # sinon le champ est dans l'accordéon replié et le badge 3 pointe
+    # hors cible.
+    pg.evaluate("wizOpen(2, false)")
+    pg.wait_for_timeout(700)
+    path, w, h = shoot(pg, "batch-band", 1280, 900, scroll=0)
+    boxes = get_boxes(pg, [
+        "(() => { const e = document.getElementById('batch-band'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+        "(() => { const e = document.getElementById('run'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+        "(() => { const e = document.getElementById('student'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+    ])
+    labels = {1: "Bande de session de lot (sujet + classe verrouillés)",
+              2: "« Ajouter au lot » — rangée sans élève",
+              3: "Élève volontairement vide (on appairera ensuite)"}
+    annotate("batch-band", [(path, w, h)],
+             {k: (labels[k], boxes[k - 1], "left") for k in range(1, 4) if boxes[k - 1]})
+    shots_log.append(("batch-band", "Session de lot — bande ambrée + CTA"))
+    pg.evaluate("batchClear()")
+    pg.wait_for_timeout(300)
+
+    # ---------- 3. pool attente + ✓ / ↪ -------------------------------
+    # Deux soumissions de la classe fixture : subA = statut `suggested`
+    # (IA propose S1) → bouton ✓ Confirmer ; subB = statut `unmatched`
+    # (pas de nom lisible) → bouton ↪ Changer.
+    asg_id = j("""() => {
+      const a = typeof ASSIGNMENTS !== 'undefined' ? ASSIGNMENTS : [];
+      return (a[0] && a[0].id) || null; }""")
+    if asg_id:
+        subA = j("""async (p) => {
+          const fd = new FormData();
+          fd.append('kind','written'); fd.append('rubric_id','att-exp-ecrite');
+          fd.append('classroom', p.cls); fd.append('assignment_id', String(p.asg));
+          fd.append('language','en'); fd.append('ui_language','fr');
+          fd.append('written_text','Copie lot F A (fixture) — travail sans élève.');
+          const r = await fetch('/api/analyze/batch', {method:'POST', body: fd});
+          return (await r.json()).submission_id; }""",
+                 {"cls": CLS, "asg": asg_id})
+        subB = j("""async (p) => {
+          const fd = new FormData();
+          fd.append('kind','written'); fd.append('rubric_id','att-exp-ecrite');
+          fd.append('classroom', p.cls); fd.append('assignment_id', String(p.asg));
+          fd.append('language','en'); fd.append('ui_language','fr');
+          fd.append('written_text','Copie lot F B (fixture) — travail sans élève.');
+          const r = await fetch('/api/analyze/batch', {method:'POST', body: fd});
+          return (await r.json()).submission_id; }""",
+                 {"cls": CLS, "asg": asg_id})
+        print(f"batch pool: subA={subA}, subB={subB}")
+        if subA:
+            seed_audit(subA, {"status": "suggested", "method": "llm",
+                              "confidence": 0.9, "suggested_student_id": stu1["id"],
+                              "alternatives": [S2],
+                              "evidence": "nom lu sur la copie",
+                              "candidate_name": S1, "matched_by": "ai",
+                              "matched_at": "2026-12-06T00:00:00+00:00"})
+        if subB:
+            seed_audit(subB, {"status": "unmatched", "method": "none",
+                              "confidence": 0.0, "suggested_student_id": None,
+                              "alternatives": [],
+                              "evidence": "aucun nom exploitable détecté sur le travail",
+                              "matched_by": "ai",
+                              "matched_at": "2026-12-06T00:00:00+00:00"})
+
+        # Naviguer vers Évaluations, activer le filtre « Sans élève ».
+        pg.evaluate("navGo('history', null)")
+        pg.wait_for_timeout(900)
+        j("document.querySelector('#hist-unmatched').click()")
+        pg.wait_for_timeout(900)
+        path, w, h = shoot(pg, "batch-match", 1280, 900, scroll=0)
+        boxes = get_boxes(pg, [
+            "(() => { const e = document.querySelector('.match-await'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+            "(() => { const e = document.querySelector('[data-match-confirm]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+            "(() => { const e = document.querySelector('[data-match-change]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+            "(() => { const e = document.querySelector('#hist-unmatched'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+        ])
+        labels = {1: "Pastille « En attente d'appairage » + proposition IA",
+                  2: "✓ Confirmer / ↪ Changer l'élève",
+                  3: "↪ Changer (autre ligne, sans proposition)",
+                  4: "Filtre « Sans élève » (pool en attente)"}
+        annotate("batch-match", [(path, w, h)],
+                 {k: (labels[k], boxes[k - 1], "left") for k in range(1, 5) if boxes[k - 1]})
+        shots_log.append(("batch-match", "Pool attente — confirmer / changer"))
+
+    # ---------- teardown -------------------------------------------------
+    if subA or subB:
+        subs = [s for s in (subA, subB) if s]
+        j("""(p) => (async () => {
+          const jobs = (await (await fetch('/api/jobs')).json()).jobs;
+          for (const x of jobs.filter(x => p.subs.includes(x.submission_id)
+               && (x.status === 'queued' || x.status === 'running')))
+            await fetch('/api/jobs/' + x.id + '/cancel', {method: 'POST'});
+          return true; })()""", {"subs": subs})
+        for s in subs:
+            j("async (sub) => fetch('/api/submissions/' + sub, {method: 'DELETE'})", s)
+        j("async () => { const j0 = (await (await fetch('/api/jobs')).json()).jobs; return true; }")
+        pg.wait_for_timeout(600)
+    for sid in (stu1 and stu1.get("id"), stu2 and stu2.get("id")):
+        if sid:
+            j("async (id) => fetch('/api/students/' + id, {method: 'DELETE'})", sid)
+    pg.evaluate("batchClear()")
+    pg.evaluate("navGo('home', null)")
+    pg.wait_for_timeout(500)
+
+
 def main():
     from playwright.sync_api import sync_playwright
     shots_log = []
@@ -279,7 +511,7 @@ def main():
             "(() => { const s = document.querySelector('#rg-1 .sector[data-idx=\"0\"]'); const r = s.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
             "(() => { const s = document.querySelector('#rg-1 .sector[data-idx=\"1\"]'); const r = s.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
         ])
-        labels = {1: "Évaluer (sélectionné)", 2: "Sur un sujet", 3: "Nouveau sujet"}
+        labels = {1: "Évaluer (sélectionné)", 2: "Un travail", 3: "Par lot"}
         annotate("home-radial-eval", [(path, w, h)],
                  {1: (labels[1], boxes[0], "left"),
                   2: (labels[2], boxes[1], "left"),
@@ -288,16 +520,18 @@ def main():
         pg.evaluate("pieClose()")
         pg.wait_for_timeout(500)
 
-        # ---- 3. evaluator, subject mode (top)
+        # ---- 3. evaluator, subject+grid mode (top)
         pg.evaluate("goEvaluateSub('subject')")
         pg.wait_for_timeout(900)
         pg.evaluate("(() => { const s = document.getElementById('assignment'); "
                     "[...s.options].forEach(o => { if (o.textContent.includes('CommonWealth')) s.value = o.value; }); "
                     "s.dispatchEvent(new Event('change')); })()")
         pg.wait_for_timeout(700)
-        # docs shot: expand panels 1+2 (Sujet + Élève & niveau) so the subject
-        # row and the inherited level-target row are both visible in one frame.
-        # Keep panels 3+4 collapsed to stay within the 900px viewport.
+        # docs shot: expand panels 1+2 (Sujet & grille + Élève & niveau) so the
+        # subject row, its grid + the inherited level-target row are all visible
+        # in one frame. 2026-12-09: the rubric now lives in step 1 ("Sujet et
+        # grille"), so step 1 shows subject + grid together. Keep step 3
+        # collapsed to stay within the 900px viewport.
         pg.evaluate("""() => { const s = document.createElement('style');
           s.id='ug-all-open';
           s.textContent='#view-analyze .acc-item:nth-child(1) .acc-body,'+
@@ -307,38 +541,59 @@ def main():
         boxes = get_boxes(pg, [
             "(() => { const e = document.querySelector('#view-analyze .wz-steps'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
             "(() => { const r = document.getElementById('assignment').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()",
+            "(() => { const r = document.getElementById('rubric').getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
             "(() => { const e = document.getElementById('lvl-inherit-lab'); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
             "(() => { const e = document.getElementById('who-opts'); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
             "(() => { const r = document.getElementById('student').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()",
         ])
         labels = {1: "Assistant (étapes remplies)", 2: "Sujet",
-                  3: "Niveau cible (hérité du sujet)",
-                  4: "Niveau spécifique et aménagements", 5: "Élève"}
+                  3: "Grille d'évaluation (suggérée depuis le sujet)",
+                  4: "Niveau cible (hérité du sujet)",
+                  5: "Niveau spécifique et aménagements", 6: "Élève"}
         annotate("evaluator-top", [(path, w, h)],
-                 {k: (labels[k], boxes[k - 1], "left") for k in range(1, 6) if boxes[k - 1]})
-        shots_log.append(("evaluator-top", "Évaluateur blocs 1-2"))
+                 {k: (labels[k], boxes[k - 1], "left") for k in range(1, 7) if boxes[k - 1]})
+        shots_log.append(("evaluator-top", "Évaluateur étapes 1-2 (Sujet & grille + Élève)"))
         # restore the accordion (single open panel) for the following shots
         pg.evaluate("() => { const s = document.getElementById('ug-all-open'); if(s) s.remove(); wizOpen(1, false); }")
         pg.wait_for_timeout(300)
 
-        # ---- 4. evaluator, work + rubric + CTAs (scrolled)
+        # ---- 4. evaluator, work + CTAs (scrolled)
+        # 2026-12-09: step 3 "Travail" is now the LAST step (the old rubric
+        # step is gone — the grid moved into step 1). This shot shows step 3
+        # (student work) + the CTA band. Step 3 must be OPEN: the restore above
+        # left only step 1 open, and a collapsed step's #mfield-copy panel is
+        # display:none (null rect) so its badge would float in the void.
+        #
+        # 2026-12-10: the CTA band is .cta-waiting (hidden) until wizFilled()
+        # reports ALL 3 steps filled — step 1 (subject+grid) is set by the
+        # top shot, but steps 2 (student) and 3 (work) are empty, so #run /
+        # #run-eval stayed display:none and their badges floated in the void.
+        # Pre-fill student + a line of pasted text here (docs state, synthetic
+        # data only — RULE OF CONTENT) so the band shows up under the panel.
+        pg.evaluate("() => { const s = document.getElementById('ug-all-open'); if(s) s.remove(); wizOpen(3, false); }")
+        pg.evaluate("""() => {
+          const st=document.getElementById('student');
+          if(st.options.length>1)st.selectedIndex=1; st.dispatchEvent(new Event('change',{bubbles:true}));
+          const w=document.getElementById('written-text');
+          if(w&&!w.value){w.value='Texte de démonstration (données synthétiques, pas de copie réelle).';
+            w.dispatchEvent(new Event('input',{bubbles:true}));}
+        }""")
+        pg.wait_for_timeout(500)
         pg.evaluate("document.querySelector('#view-analyze .card.an-actions')?.scrollIntoView({block:'end'})")
         pg.wait_for_timeout(300)
         path, w, h = shoot(pg, "evaluator-work", 1280, 900)
         boxes = get_boxes(pg, [
             "(() => { const e = document.querySelector('#mfield-copy'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
-            "(() => { const r = document.getElementById('rubric').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()",
-            "(() => { const r = document.getElementById('run').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()",
-            "(() => { const r = document.getElementById('run-eval').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()",
+            "(() => { const r = document.getElementById('run').getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
+            "(() => { const r = document.getElementById('run-eval').getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()",
         ])
-        labels = {1: "Travail de l'élève (photo / PDF / texte)", 2: "Grille d'évaluation",
-                  3: "Lancer l'analyse IA", 4: "Évaluer d'abord"}
+        labels = {1: "Travail de l'élève (photo / PDF / texte)",
+                  2: "Lancer l'analyse IA", 3: "Évaluer d'abord"}
         annotate("evaluator-work", [(path, w, h)],
                  {1: (labels[1], boxes[0], "left"),
                   2: (labels[2], boxes[1], "left"),
-                  3: (labels[3], boxes[2], "left"),
-                  4: (labels[4], boxes[3], "right")})
-        shots_log.append(("evaluator-work", "Évaluateur blocs 3-4 + CTA"))
+                  3: (labels[3], boxes[2], "right")})
+        shots_log.append(("evaluator-work", "Évaluateur étape 3 (Travail) + CTA"))
 
         # ---- 5. AI report (660) — attestation + note /20
         pg.goto(BASE + "/#history/660", wait_until="networkidle")
@@ -550,6 +805,10 @@ def main():
                   2: (labels[2], boxes[1], "left"),
                   3: (labels[3], boxes[2], "edge")})
         shots_log.append(("annotate", "Annoter (double panneau)"))
+
+        # ---- 15b. Évaluer par lot (batch D/E) — userguide §12
+        #         3 captures sur fixtures synthétiques (pas de vraie copie)
+        capture_batch(ctx, pg, shots_log)
 
         # ---- 16. mobile criterion picker (390 portrait, 672 context)
         mctx = b.new_context(viewport={"width": 390, "height": 844},

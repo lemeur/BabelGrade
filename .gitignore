@@ -1,6 +1,10 @@
-# Runtime data
-data/
+# Runtime data (ignore the CONTENT so individual files can be re-included;
+# a plain `data/` would make re-inclusion impossible in git).
+data/*
 !data/.gitkeep
+# LLM server profiles: the real local file (endpoints/creds) is NEVER
+# committed — only the placeholder template ships in the repo.
+!data/llm_servers.json.example
 
 # Python
 __pycache__/

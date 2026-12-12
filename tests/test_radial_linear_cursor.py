@@ -23,8 +23,9 @@ def check(n, c, x=""):
     (PASS if c else FAIL).append(n)
     print(("PASS " if c else "FAIL ") + n + (f" | {x}" if x and not c else ""))
 
-# FR labels (as asserted in test_p8_home.py)
-EV = ["Sur sujet", "Nouveau sujet", "Historique"]
+# FR labels (as asserted in test_p8_home.py) — 2026-12-06 lot D: the Évaluer
+# sub-crown is now [Un travail, Par lot, Historique]
+EV = ["Un travail", "Par lot", "Historique"]
 AN = ["Progression d’un élève", "Résultats sur un sujet", "Grilles"]
 PR = ["Classe / élèves", "Importer une classe (photos)", "Sujet"]
 
@@ -75,13 +76,13 @@ with sync_playwright() as pw:
 
     press(pg, "ArrowDown")
     s = sel_state(pg)
-    check("F2: 2e ArrowDown → S(0,0) 'Sur sujet' (1er item)",
+    check("F2: 2e ArrowDown → S(0,0) 'Un travail' (1er item)",
           s["sel"] == [0, 0] and s["l1"][0]["sel"] == "true"
-          and s["l1"][0]["t"] == "Sur sujet", str(s["sel"]))
+          and s["l1"][0]["t"] == "Un travail", str(s["sel"]))
 
     press(pg, "ArrowDown")
     s = sel_state(pg)
-    check("F3: ArrowDown → S(0,1) 'Nouveau sujet'",
+    check("F3: ArrowDown → S(0,1) 'Par lot'",
           s["sel"] == [0, 1] and s["l1"][1]["sel"] == "true", str(s["sel"]))
 
     press(pg, "ArrowDown")

@@ -6,14 +6,16 @@ with a deterministic matchMedia stub; the full #eval DOM is compared.
 EVAL is constructed by hand (mirroring openEval's construction) so the
 render is deterministic and we call window.__oldEvRender() vs the new
 evRender() directly — no openEval scope-resolution subtlety.
-Old evRender text is extracted verbatim from /tmp/ev_before.js (the file
-captured BEFORE the split). All its free vars (EVAL, $, gName, t, esc,
-evTotal, evLevelDesc, evSynth, evDiffPhrases, gGap, evWide, evPort, evMode,
-CEFR_ORDER, PTS, evSyncAiBtn, evSetAiPanel, _evWasMode) resolve to the
-unchanged app globals."""
+Old evRender text is extracted verbatim at runtime from the pinned pre-split
+git commit (4066dfb^:static/ui-evaluator.js) via tests/_pre_split.py — no
+/tmp snapshot, reproducible on every reboot. All its free vars (EVAL, $,
+gName, t, esc, evTotal, evLevelDesc, evSynth, evDiffPhrases, gGap, evWide,
+evPort, evMode, CEFR_ORDER, PTS, evSyncAiBtn, evSetAiPanel, _evWasMode)
+resolve to the unchanged app globals."""
 import sys, json
 sys.path.insert(0, "/home/tibo/babelgrade/tests")
 import _testpw as TESTPW
+import _pre_split
 from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:8090"
@@ -82,7 +84,7 @@ SNAP = """() => {
        + r('#ev-ai-just') + '\\x00C\\x00' + r('#ev-ai-ev');
 }"""
 
-old_src = open("/tmp/ev_before.js", encoding="utf-8").read()
+old_src = _pre_split.git_blob("4066dfb^", "static/ui-evaluator.js")
 oi = old_src.index("function evRender(){")
 oj = old_src.index("\nfunction evPick", oi)
 old_evrender = old_src[oi:oj].rstrip()
