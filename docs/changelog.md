@@ -8,6 +8,43 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-12 — Userguide : restructuration par use case + captures réparées (`53af90b`)
+
+Audit demandé par tibo (structure « colle-t-elle aux use cases ? » + légendes
+d'annotation incohérentes avec les marqueurs). Deux volets livrés :
+
+**Structure** — `docs/userguide.md` réorganisé par **usage** (15 → 12 sections) :
+« Évaluer une classe par lot » remontée en §3 (le flux complet Évaluer▸lot vit
+désormais côte à côte avec §2), stats regroupées en §8 « Analyser »,
+sujets/élèves/grilles en §9 « Préparer », « Tâches en cours » fusionne l'ancien
+§4 « Pendant l'analyse » + §14. Références internes `§N` re-numérotées.
+
+**Captures + pipeline `scripts/ug_capture.py`** — cause racine des badges
+manquants/décalés : les 4 analyses de référence (660/672/552/482) avaient
+dérivé **hors de la fenêtre des 200 dernières soumissions** → le deep-link
+`#history/<aid>` retombait sur la LISTE → tous les rects cibles = `None` →
+badges sautés silencieusement au re-shoot. Correctifs :
+- 4 fixtures dédiées « UG-FIXTURE » **dans la fenêtre 200** (analyses 1016–1019,
+  subs 1026–1029 ; copies des originales avec `rubric_id`/`ai_matrix_json`
+  recopiés — sans rubric_id l'attestation n'est pas calculée) ;
+- `shoot(scroll='target')` : le `scrollTo(0, scroll)` de shoot annulait le
+  `scrollIntoView` appelant → badges clampés en bas-gauche du viewport ;
+- offset 120 px sous la nav sticky pour report-ai-feedback (badge 1 = carte
+  feedback, pas la bannière IA qui avait défilé hors cadre) ;
+- tous les accordéons forcés ouverts pour evaluator-top (badges 4/5/6
+  flottaient dans le vide — cibles dans l'accordéon 2 replié) ;
+- bug Playwright `api.post(json=…)` → `data=json.dumps()` + Content-Type ;
+- légende batch-match complétée (4ᵉ badge orphelin documenté) ;
+- **vérification numérique 19/19** : détection pixel magenta (PIL, tolérance 8,
+  clustering 16 px) ↔ nombre d'entrées de légende parsées du markdown ;
+  confirmation visuelle sur evaluator-top et report-ai-feedback.
+
+⚠️ PITFALL DURABLE : ne jamais hardcoder un `#history/<aid>` sans vérifier que
+la soumission est dans les 200 dernières (`SELECT COUNT(*) FROM submissions WHERE
+id > <sub_id>` < 200) — sinon le deep-link ouvre la liste et la capture est
+silencieusement vide. Les fixtures UG-FIXTURE (1016–1019) sont stables ; un
+reset DB les recrée via `ug_capture.py` (seed_annotate_demo idempotent).
+
 ## RELEASE v0.4.0 (2026-12-12, tag `v0.4.0`)
 
 Merge `batch-eval` → `main` (merge `9b922de`, 27 commits) + 2 fixes de tests
