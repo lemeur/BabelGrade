@@ -11,12 +11,12 @@ imported first, `init_db()` would build the schema on an EMPTY file and
 leave a `-wal`/`-shm` that `shutil.copy` would not clear — the app's
 connection would then replay that stale WAL onto the fixture and clobber
 its rows. Copying first means the very first `init_db()` runs on the
-fixture (registry stamps to v1 + a pre-migration snapshot is taken, and
-the synthetic rows survive).
+fixture (registry stamps to all migration versions + a pre-migration
+snapshot is taken, and the synthetic rows survive).
 
 Scenarios:
-  1. boot on the fixture → registry v1 + a pre-migration snapshot + the
-     fixture data intact.
+  1. boot on the fixture → registry stamped to all versions + a
+     pre-migration snapshot + the fixture data intact.
   2. /api/admin/db/status → schema_version, migrations, snapshot list.
   3. /api/admin/db/verify → ok on the healthy migrated DB.
   4. corrupt the live DB (DROP a table + FK-off orphan) → verify() reports
@@ -54,6 +54,9 @@ import app.db as db
 db.DB_PATH = dbfile
 db._local = __import__("threading").local()
 import app.config as cfg
+from app.db.migrations import MIGRATIONS, SCHEMA_VERSION
+
+ALL_VERSIONS = [m.version for m in MIGRATIONS]  # boot on a registry-less fixture applies all
 cfg.UPLOAD_DIR = TMP / "uploads"
 cfg.UPLOAD_DIR.mkdir(parents=True)
 
@@ -105,8 +108,8 @@ def record(name, cond, extra=""):
 # ------------------------------------------------------------------ setup
 with client:  # lifespan: jobs.start_workers()/recover_orphans()
     c = fresh_conn()
-    record("boot: registry stamped to v1",
-           rows("SELECT version FROM migrations", c) == [(1,)],
+    record("boot: registry stamped to all versions",
+           rows("SELECT version FROM migrations", c) == [(v,) for v in ALL_VERSIONS],
            str(rows("SELECT version FROM migrations", c)))
     record("boot: fixture user present (existing install)",
            rows("SELECT id FROM users", c) == [(1,)],
@@ -129,7 +132,7 @@ with client:  # lifespan: jobs.start_workers()/recover_orphans()
     record("status: 200", r.status_code == 200, str(r.status_code))
     if r.status_code == 200:
         j = r.json()
-        record("status: schema_version == 1", j.get("schema_version") == 1,
+        record("status: schema_version == SCHEMA_VERSION", j.get("schema_version") == SCHEMA_VERSION,
                str(j.get("schema_version")))
         record("status: migrations complete",
                j.get("migrations", {}).get("complete") is True, str(j.get("migrations")))
@@ -176,8 +179,9 @@ with client:  # lifespan: jobs.start_workers()/recover_orphans()
         rep = r.json()
         record("restore: report verify_ok true", rep.get("verify_ok") is True,
                str(rep.get("verify_blocking")))
-        record("restore: re-migrated the snapshot forward to v1",
-               rep.get("now_version") == 1 and rep.get("migrations_reapplied") == [1],
+        record("restore: re-migrated the snapshot forward to SCHEMA_VERSION",
+               rep.get("now_version") == SCHEMA_VERSION
+               and rep.get("migrations_reapplied") == ALL_VERSIONS,
                str({k: rep.get(k) for k in ("now_version", "migrations_reapplied", "pre_version")}))
         record("restore: a .pre-restore-* file was kept (fallback)",
                any(p.name.startswith(dbfile.name + ".pre-restore-") for p in TMP.iterdir()),
@@ -191,8 +195,8 @@ with client:  # lifespan: jobs.start_workers()/recover_orphans()
     record("restore: assignments data back to snapshot",
            assignments_after == assignments_boot,
            f"got {assignments_after}, want {assignments_boot}")
-    record("restore: registry still v1",
-           rows("SELECT version FROM migrations", c4) == [(1,)])
+    record("restore: registry still all versions",
+           rows("SELECT version FROM migrations", c4) == [(v,) for v in ALL_VERSIONS])
 
     # restore swapped the file out from under the session that was minted
     # before it — the pre-migration snapshot has no such token, so the old
