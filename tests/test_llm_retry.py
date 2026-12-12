@@ -18,13 +18,17 @@ import shutil
 import sys
 import tempfile
 
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
 # -- Isolate DB (env MUST be set BEFORE `import app.db`: DB_PATH is read at
 #    module import time, so monkey-patching after import is too late).
 _TMP = tempfile.mkdtemp(prefix="bg_c3_test_")
 DB = os.path.join(_TMP, "test.db")
 os.environ["BABELGRADE_DB_PATH"] = DB
 
-sys.path.insert(0, "/home/tibo/babelgrade")
 from app import jobs, db  # noqa: E402
 from app import logging_setup  # noqa: E402
 
