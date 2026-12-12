@@ -12,6 +12,7 @@ would cross the content.
 Run: /tmp/bg_venv/bin/python scripts/ug_capture.py
 """
 import os
+import json
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import sys
@@ -76,7 +77,9 @@ def seed_annotate_demo(ctx, sub_id: int) -> int:
     for d in demo:
         body = dict(d)
         body["kind"] = "written"
-        api.post(f"{BASE}/api/submissions/{sub_id}/annotations", json=body)
+        api.post(f"{BASE}/api/submissions/{sub_id}/annotations",
+                 data=json.dumps(body),
+                 headers={"Content-Type": "application/json"})
     r = api.get(f"{BASE}/api/submissions/{sub_id}/annotations")
     return len(r.json().get("annotations", [])) if r.status == 200 else 0
 
@@ -197,15 +200,22 @@ def annotate(name, shots, boxes):
     return out
 
 
-def shoot(pg, name, w, h, scroll=0):
+def shoot(pg, name, w, h, scroll: "int | str" = 0):
     """screenshot the viewport; returns (path, css_w, css_h).
-    ALWAYS applies window.scrollTo(0, scroll) first — deep-link hash
-    navigations do NOT reset the scroll position, so a view shot right after
-    a scrolled one would otherwise inherit the old scrollY. Pass the desired
-    scroll for scrolled report shots (report-ai=800, report-ai-feedback=1300,
-    report-oral=700)."""
-    pg.evaluate(f"window.scrollTo(0, {scroll})")
-    pg.wait_for_timeout(300)
+
+    scroll: int | str. int = absolute window.scrollTo(0, scroll) BEFORE the
+    shot (the deep-link hash navigations do NOT reset the scroll position, so
+    a view shot right after a scrolled one would otherwise inherit the old
+    scrollY). 'target' = do NOT touch the scroll: the caller must have already
+    positioned the view (e.g. scrollIntoView on the target element) so the
+    badge targets are inside the viewport. Used for report shots where a
+    fixed pixel scroll drifts when the report content changes.
+    (2026-12-12: fixed pixel scroll + scrollIntoView conflict made badges
+    clamp to the viewport bottom-left — the scrollIntoView was undone by
+    scrollTo(0, scroll) inside shoot().)"""
+    if scroll != 'target':
+        pg.evaluate(f"window.scrollTo(0, {scroll})")
+        pg.wait_for_timeout(300)
     path = os.path.join(ASSETS, f"ug-{name}.png")
     pg.screenshot(path=path)
     return path, w, h
@@ -532,10 +542,12 @@ def main():
         # in one frame. 2026-12-09: the rubric now lives in step 1 ("Sujet et
         # grille"), so step 1 shows subject + grid together. Keep step 3
         # collapsed to stay within the 900px viewport.
+        # 2026-12-12: also force-open ALL accordions (not just 1+2) so badges
+        # 4/5/6 (niveau cible, aménagements, élève) don't float in the void when
+        # step 2 is the one containing them.
         pg.evaluate("""() => { const s = document.createElement('style');
           s.id='ug-all-open';
-          s.textContent='#view-analyze .acc-item:nth-child(1) .acc-body,'+
-                        '#view-analyze .acc-item:nth-child(2) .acc-body{grid-template-rows:1fr!important}';
+          s.textContent='#view-analyze .acc-body{grid-template-rows:1fr!important}';
           document.head.appendChild(s); }""")
         path, w, h = shoot(pg, "evaluator-top", 1280, 900, scroll=0)
         boxes = get_boxes(pg, [
@@ -595,10 +607,13 @@ def main():
                   3: (labels[3], boxes[2], "right")})
         shots_log.append(("evaluator-work", "Évaluateur étape 3 (Travail) + CTA"))
 
-        # ---- 5. AI report (660) — attestation + note /20
-        pg.goto(BASE + "/#history/660", wait_until="networkidle")
+        # ---- 5. AI report (UG-FIXTURE 1016) — attestation + note /20
+        pg.goto(BASE + "/#history/1016", wait_until="networkidle")
         pg.wait_for_timeout(1600)
-        path, w, h = shoot(pg, "report-ai", 1280, 900, scroll=800)
+        # S'assurer que la carte d'attestation est visible avant de shooter
+        pg.evaluate("(() => { const e = document.querySelector('#hist-report .att-card'); if(e) e.scrollIntoView({block:'start'}); })()")
+        pg.wait_for_timeout(400)
+        path, w, h = shoot(pg, "report-ai", 1280, 900, scroll='target')
         boxes = get_boxes(pg, [
             "(() => { const e = document.querySelector('#hist-report .att-ess, #report .att-ess'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
             "(() => { const e = document.querySelector('#hist-report .att-table, #report .att-table'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
@@ -612,14 +627,22 @@ def main():
                   3: (labels[3], boxes[2], "right")})
         shots_log.append(("report-ai", "Rapport IA (attestation)"))
 
-        # ---- 6. AI report: banner + feedback + copy transcription (scrolled)
-        path, w, h = shoot(pg, "report-ai-feedback", 1280, 900, scroll=1300)
+        # ---- 6. AI report: feedback + relancer + transcription (scrolled)
+        # S'assurer que la carte feedback + le bouton relancer + la transcription
+        # sont visibles. Le feedback est ancré sous la nav sticky : on le place
+        # à ~120px du haut pour que le badge 1 (mode 'left', cible y+h*0.35)
+        # tombe dans la carte et pas dans l'en-tête.
+        pg.evaluate("""(() => { const e = document.querySelector('#hist-report .feedback');
+          if (e) { const r = e.getBoundingClientRect();
+            window.scrollTo(0, window.scrollY + r.top - 120); } })()""")
+        pg.wait_for_timeout(400)
+        path, w, h = shoot(pg, "report-ai-feedback", 1280, 900, scroll='target')
         boxes = get_boxes(pg, [
-            "(() => { const e = document.querySelector('#hist-report .ai-banner-card, #report .ai-banner-card'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
             "(() => { const e = document.querySelector('#hist-report .feedback, #report .feedback'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+            "(() => { const e = document.querySelector('#hist-report #ai-rerun, #report #ai-rerun, #ai-rerun'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
             "(() => { const e = document.querySelector('#hist-report .copytext-card, #report .copytext-card'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
         ])
-        labels = {1: "Bannière IA (avis + relancer)", 2: "Feedback pour l'élève (succès + axes)",
+        labels = {1: "Feedback pour l'élève (succès + axes)", 2: "Relancer l'avis IA (aveugle / au courant)",
                   3: "Transcription de la copie (OCR automatique)"}
         annotate("report-ai-feedback", [(path, w, h)],
                  {1: (labels[1], boxes[0], "left"),
@@ -627,10 +650,13 @@ def main():
                   3: (labels[3], boxes[2], "left")})
         shots_log.append(("report-ai-feedback", "Rapport IA (feedback + actions)"))
 
-        # ---- 7. teacher report with AI column (analysis 672)
-        pg.goto(BASE + "/#history/672", wait_until="networkidle")
+        # ---- 7. teacher report with AI column (UG-FIXTURE 1017)
+        pg.goto(BASE + "/#history/1017", wait_until="networkidle")
         pg.wait_for_timeout(1600)
-        path, w, h = shoot(pg, "report-teacher-ai", 1280, 900, scroll=430)
+        # S'assurer que le tableau d'évaluation est visible
+        pg.evaluate("(() => { const e = document.querySelector('#att-eval'); if(e) e.scrollIntoView({block:'center'}); })()")
+        pg.wait_for_timeout(400)
+        path, w, h = shoot(pg, "report-teacher-ai", 1280, 900, scroll='target')
         boxes = get_boxes(pg, [
             "(() => { const e = document.querySelector('#att-eval'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
             "(() => { const e = document.querySelector('#hist-report th:nth-child(2), #report th:nth-child(2)'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
@@ -766,10 +792,13 @@ def main():
         pg.evaluate("closeAssignmentDetail()")
         pg.wait_for_timeout(400)
 
-        # ---- 14. oral report (analysis 552)
-        pg.goto(BASE + "/#history/552", wait_until="networkidle")
+        # ---- 14. oral report (UG-FIXTURE 1018)
+        pg.goto(BASE + "/#history/1018", wait_until="networkidle")
         pg.wait_for_timeout(1600)
-        path, w, h = shoot(pg, "report-oral", 1280, 900, scroll=700)
+        # S'assurer que la bannière IA + fluence + transcription sont visibles
+        pg.evaluate("(() => { const e = document.querySelector('#hist-report .ai-banner-card, #report .ai-banner-card'); if(e) e.scrollIntoView({block:'start'}); })()")
+        pg.wait_for_timeout(400)
+        path, w, h = shoot(pg, "report-oral", 1280, 900, scroll='target')
         boxes = get_boxes(pg, [
             "(() => { const e = document.querySelector('#hist-report .kv, #report .kv'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
             "(() => { const e = document.querySelector('.ai-banner-card'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
@@ -783,12 +812,12 @@ def main():
                   3: (labels[3], boxes[2], "left")})
         shots_log.append(("report-oral", "Rapport oral"))
 
-        # ---- 15. annoter dual pane (482 = Camille Blanc, SYNTHETIC fixture
+        # ---- 15. annoter dual pane (UG-FIXTURE 1019 = Camille Blanc, SYNTHETIC fixture
         #         copy + 2 pre-seeded annotations — docs must NOT ship a real
-        #         student's handwritten photo; 660 was a real copy)
-        n_ann = seed_annotate_demo(ctx, 492)
-        print(f"seeded/checked demo annotations on sub 492: {n_ann}")
-        pg.goto(BASE + "/#history/482", wait_until="networkidle")
+        #         student's handwritten photo; the old 660 was a real copy)
+        n_ann = seed_annotate_demo(ctx, 1029)  # sub 1029 = UG-FIXTURE Camille Blanc
+        print(f"seeded/checked demo annotations on sub 1029: {n_ann}")
+        pg.goto(BASE + "/#history/1019", wait_until="networkidle")
         pg.wait_for_timeout(1600)
         pg.evaluate("(() => { const b = document.querySelector('[data-annot-open]'); if (b) b.click(); })()")
         pg.wait_for_timeout(1500)
@@ -810,7 +839,7 @@ def main():
         #         3 captures sur fixtures synthétiques (pas de vraie copie)
         capture_batch(ctx, pg, shots_log)
 
-        # ---- 16. mobile criterion picker (390 portrait, 672 context)
+        # ---- 16. mobile criterion picker (390 portrait, UG-FIXTURE 1017 context)
         mctx = b.new_context(viewport={"width": 390, "height": 844},
                              device_scale_factor=DSF, locale="en-US", is_mobile=True,
                              has_touch=True)
@@ -821,7 +850,7 @@ def main():
         mpg.fill("#auth-password", TESTPW.pw())
         mpg.click("#auth-login-btn")
         mpg.wait_for_timeout(1500)
-        mpg.goto(BASE + "/#history/672", wait_until="networkidle")
+        mpg.goto(BASE + "/#history/1017", wait_until="networkidle")
         mpg.wait_for_timeout(1600)
         mpg.evaluate("(() => { const b = document.getElementById('att-eval'); if (b) b.click(); })()")
         mpg.wait_for_timeout(1400)
