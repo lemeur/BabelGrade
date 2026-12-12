@@ -292,6 +292,11 @@ def update_submission_match(sub_id: int, body: dict):
 
 @router.delete("/api/submissions/{sub_id}")
 def delete_submission(sub_id: int):
+    # owner-scoped: a foreign submission is a 404 (same gate as
+    # DELETE /api/analyses/{id}) — without it the db delete is a silent
+    # no-op that still answered 200.
+    if not db.get_submission(sub_id):
+        raise HTTPException(404, "submission not found")
     db.delete_submission(sub_id)
     return {"deleted": sub_id}
 

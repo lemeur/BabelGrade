@@ -8,6 +8,50 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-12 — Audit de cloisonnement multi-user : 2 fixes + suite d'isolation (comptes & export/import en cours)
+
+Audit demandé par tibo avant le lot « comptes utilisateurs » : vérifier que
+copies/rendus sont bien cloisonnés par utilisateur. Audit statique de
+l'intégralité des endpoints (`_scoped()`/`_owner()`) + vérification
+en conditions réelles → **2 vrais trous trouvés et fixés** :
+
+1. **`DELETE /api/submissions/{id}` sans gate owner** (`routes_analyses.py`) :
+   la delete db était un no-op silencieux sur une soumission étrangère mais
+   répondait **200** — alors que `DELETE /api/analyses/{id}` fait bien 404.
+   Fix : `get_submission()` d'abord, 404 « no existence oracle » sur le même
+   pattern que le DELETE analyses (tibo/marie : DELETE étranger → 404, la
+   soumission + son analyse + son média survivent).
+2. **`POST /api/admin/reset-database` = SQL invalide** (`routes_admin.py`) :
+   le filtre owner était interpolé ` AND owner_id=?` alors que les deux
+   premières deletes ont `analysis_id IN (SELECT id FROM analyses...)` /
+   `submission_id IN (SELECT id FROM submissions...)` qui n'ont pas de
+   `WHERE` avant → `sqlite3.OperationalError: near "AND"` (500) — et le
+   subquery sans filtre aurait supprimé les passage_links/annotations de
+   **tous** les utilisateurs. Fix : `own = " WHERE owner_id=?"` (le `WHERE`
+   est le mot-clé attendu, pas `AND`).
+
+**Nouvelle suite `tests/test_user_isolation.py`** (in-process TestClient, DB
+temp, ~48 checks) : complète les couvertures existantes
+(`test_multiuser_smoke` students/assignments/rubrics + `test_media_ownership`
+fichiers/analyses) sur le reste de la surface API — annotations,
+passage-links, matching batch-eval (`PUT /match`), pool attente
+(`?unmatched=1`), OCR (démarre + lecture), jobs (GET/cancel/SSE/liste),
+étudiant (PUT/DELETE/stats/CSV), import roster (commit du job d'un autre),
+grille custom, `reset-database` (le RESET de marie ne doit PAS effacer tibo),
+fichiers médias. Résultat : le cloisonnement est **sain partout** hors ces
+2 trous.
+
+⚠️ Point d'attention relevé (non fixé, à trancher avec le lot comptes) :
+`reset-database` avec `wipe_files:true` supprime **tout** `data/uploads/`
+(même les médias des autres enseignants) — le scoping par utilisateur
+n'existe pas au niveau fichiers. Les exports/import de données (3e étape)
+devront donc inclure les médias proprement scoping par owner.
+
+Suites vertes après fixes : `test_multiuser_smoke` (39/39),
+`test_media_ownership` (35/35), `test_user_isolation` (48/48),
+`ruff check` clean.
+
+
 ## 2026-12-12 — Userguide : restructuration par use case + captures réparées (`53af90b`)
 
 Audit demandé par tibo (structure « colle-t-elle aux use cases ? » + légendes

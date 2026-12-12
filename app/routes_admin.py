@@ -27,7 +27,7 @@ def reset_database(payload: dict):
     wipe_files = bool(payload.get("wipe_files"))
     o = auth.current_owner()
     # owner filter as a bound parameter (one ? per occurrence)
-    own = " AND owner_id=?" if o is not None else ""
+    own = " WHERE owner_id=?" if o is not None else ""
     a = (o,) if o is not None else ()
     with db._LOCK:
         c = db._conn()
