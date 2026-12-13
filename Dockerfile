@@ -11,12 +11,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Cache layer: dependencies first (requirements rarely change), app code after.
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY static ./static
-COPY docs ./docs
 COPY run.sh ./run.sh
 
 RUN useradd --create-home --uid 1000 babelgrade \

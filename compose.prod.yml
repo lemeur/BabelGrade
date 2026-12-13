@@ -1,0 +1,45 @@
+# BabelGrade — production install from the pre-built GitHub Container Registry
+# image. No local build required: this pulls ghcr.io/lemeur/babelgrade.
+#
+#   1. cp .env.example .env      # adjust the values (LLM endpoint, account…)
+#   2. docker compose -f compose.prod.yml up -d
+#   3. open http://localhost:8090
+#
+# The image tag "latest" tracks the main branch. For a pinned version use a
+# semver tag instead (published on every v* tag), e.g.:
+#   image: ghcr.io/lemeur/babelgrade:0.4.0
+#
+# Data persistence: everything the app writes (SQLite DB, uploaded student
+# media, Whisper model cache) lives under /app/data, mounted on the named
+# volume "babelgrade-data" below. It survives `docker compose down` and image
+# upgrades. Back it up by exporting that volume (see docs/migrations.md).
+services:
+  babelgrade:
+    image: ghcr.io/lemeur/babelgrade:latest
+    container_name: babelgrade
+    restart: unless-stopped
+    env_file:
+      - path: .env        # optional: works with defaults if absent
+        required: false
+    environment:
+      # LLM endpoint: default targets an OpenAI-compatible server on the
+      # Docker host (host.docker.internal). Point it wherever your model lives.
+      BABELGRADE_LLM_BASE: ${BABELGRADE_LLM_BASE:-http://host.docker.internal:8078/v1}
+      BABELGRADE_LLM_MODEL: ${BABELGRADE_LLM_MODEL:-qwen38-27b}
+      BABELGRADE_LLM_API_KEY: ${BABELGRADE_LLM_API_KEY:-}
+      # First-boot account. Leave the password empty to create the first
+      # account from the in-app "Create account" screen instead.
+      BABELGRADE_INITIAL_LOGIN: ${BABELGRADE_INITIAL_LOGIN:-admin}
+      BABELGRADE_INITIAL_PASSWORD: ${BABELGRADE_INITIAL_PASSWORD:-}
+      # Whisper (audio transcription): 1 = offline (model must already be in
+      # the cache volume), 0 = allow downloading the "base" model on first use.
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Linux; built in on Docker Desktop/OrbStack
+    ports:
+      - "${BABELGRADE_PORT:-8090}:8090"
+    volumes:
+      - babelgrade-data:/app/data   # SQLite DB, uploads, Whisper model cache
+
+volumes:
+  babelgrade-data:

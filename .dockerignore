@@ -1,17 +1,34 @@
+# VCS / CI
 .git
 .github
+.gitignore
+
+# Python caches + local venvs
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
 .venv
 venv
+
+# Runtime data — NEVER baked into the image (volume at runtime instead)
 data
+logs
+server.log*
+
+# Dev / test / docs assets not needed at runtime (docs moved to GitHub Pages)
 tests
-mockups
-mock-hybrid
 scripts
+mock-hybrid
+dist
+site
+TODO.md
+mockups
 docs/assets
 docs/readme
 docs/onepager-fr
-__pycache__
-*.pyc
+docs/ux-audit-1123-assets
+
+# Secrets
 .env
 tests/.credentials
-server.log*

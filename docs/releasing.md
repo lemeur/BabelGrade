@@ -55,7 +55,7 @@ scripts/make_bundle.sh 0.1.0    # -> dist/babelgrade-bundle.tar.gz
 tar tzf dist/babelgrade-bundle.tar.gz | head
 ```
 
-The archive contains `docker-compose.yml`, `.env.example`, `Dockerfile`, `.dockerignore`,
+The archive contains `docker-compose.yml`, `compose.prod.yml`, `.env.example`, `Dockerfile`, `.dockerignore`,
 `requirements.txt`, `run.sh`, `app/`, `static/`, `docs/` (without images), `README.md`,
 `LICENSE` and `QUICKSTART.txt`. No real `.env`, no user data. `dist/` is git-ignored.
 
@@ -83,6 +83,32 @@ git push origin v0.1.0
 
 Fix a wrong tag (before publishing):
 `git tag -d v0.1.0 && git push origin :refs/tags/v0.1.0`.
+
+## 5b. Docker image on GHCR (automatic)
+
+Pushing a `v*` tag triggers `.github/workflows/docker-publish.yml`, which
+builds `linux/amd64` and pushes to `ghcr.io/lemeur/babelgrade:<version>`
+(e.g. `v0.4.0` → `ghcr.io/lemeur/babelgrade:0.4.0`). Pushes to `main`
+publish `:latest` (and a `sha-<short>` tag). Use the *Actions* tab to watch
+the run; the `docker/metadata-action` step lists the exact tags it will
+produce.
+
+**First time only — set the package public (manual step, not automatable
+with the current token permissions):**
+1. Open <https://github.com/users/lemeur/packages/container/babelgrade>.
+2. *Package settings* → *Visibility* → **Public**.
+
+While the package stays private, end users need a fine-grained token or
+`gh`-authenticated `docker login ghcr.io` to pull; public makes
+`docker pull ghcr.io/lemeur/babelgrade:latest` work with zero
+credentials, which is the goal of `compose.prod.yml`.
+
+Verify after the run:
+
+```bash
+docker pull ghcr.io/lemeur/babelgrade:v0.1.0        # no credentials = public
+docker compose -f compose.prod.yml config          # dry-run the end-user file
+```
 
 ## 6. Publish the release
 

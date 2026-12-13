@@ -223,18 +223,57 @@ running their own GPU.
 
 ## Quick start
 
+### Option A — Docker (recommended for end users)
+
+The app is published as a pre-built image on GitHub Container Registry
+(`ghcr.io/lemeur/babelgrade`), so there is **nothing to build locally**:
+
+```bash
+# 1. Get the two files from the repo:
+#      compose.prod.yml   (pulls ghcr.io/lemeur/babelgrade:latest)
+#      .env.example
+#    e.g. download both from https://github.com/lemeur/BabelGrade,
+#    or:  git clone https://github.com/lemeur/BabelGrade.git && cd BabelGrade
+# 2. Prepare your environment file:
+cp .env.example .env     # then edit .env — at minimum the LLM endpoint
+# 3. Start it:
+docker compose -f compose.prod.yml up -d
+# -> http://localhost:8090   (health: /api/health)
+```
+
+- **No `docker pull` credentials needed** — the image is public. Pin a
+  version instead of `latest` by editing `image:` in `compose.prod.yml`
+  (e.g. `ghcr.io/lemeur/babelgrade:0.4.0`).
+- **Persistence:** the SQLite database, student media and the Whisper model
+  cache all live in the `babelgrade-data` named volume (`/app/data`), which
+  survives restarts and image upgrades.
+- **The LLM is not included.** BabelGrade talks to an OpenAI-compatible LLM
+  endpoint you provide (`BABELGRADE_LLM_BASE` — by default the SGLang server
+  on the Docker host via `host.docker.internal`). The image runs fully
+  offline otherwise.
+- First boot: log in as the `BABELGRADE_INITIAL_LOGIN` account (default
+  `admin`, no password → create it from the "Create account" screen).
+
+<details>
+<summary><b>Building the image yourself instead (developers)</b></summary>
+
+```bash
+cp .env.example .env     # optional, then edit
+docker compose up -d --build   # http://localhost:8090
+```
+
+The local `docker-compose.yml` builds from `./Dockerfile` in the same shape
+as the published image.
+</details>
+
+### Option B — Run from source
+
 ```bash
 pip install -r requirements.txt
 ./run.sh                 # http://<host>:8090
 HOST=0.0.0.0 PORT=8090 ./run.sh
 ```
 
-**With Docker** (web front + job workers in one container):
-
-```bash
-cp .env.example .env     # optional, then edit
-docker compose up -d --build   # http://localhost:8090
-```
 
 Configuration (env vars, all optional):
 
@@ -243,7 +282,7 @@ Configuration (env vars, all optional):
 | `BABELGRADE_LLM_BASE` | `http://127.0.0.1:8078/v1` | OpenAI-compatible LLM endpoint |
 | `BABELGRADE_LLM_MODEL` | `qwen38-27b` | Model name |
 | `BABELGRADE_LLM_API_KEY` | *(empty)* | API key |
-| `BABELGRADE_INITIAL_LOGIN` | `tibo` | first-boot account (registration stays open only for this) |
+| `BABELGRADE_INITIAL_LOGIN` | `tibo` (code) / `admin` (compose files) | first-boot account (registration stays open only for this) |
 | `BABELGRADE_INITIAL_PASSWORD` | *(empty)* | first-boot password |
 | `BABELGRADE_DB_PATH` | `data/babelgrade.db` | SQLite path (tests use a throwaway DB) |
 | `BABELGRADE_WHISPER_CACHE` | `~/.cache/huggingface/hub` | faster-whisper model cache (`download_root`) |
@@ -325,7 +364,12 @@ site/                  GitHub Pages docs site (built from docs/ + README by scri
 tests/                 hermetic + Playwright E2E suites, mock LLM server (input fixtures in tests/fixtures/, tracked; screenshot outputs are gitignored)
 scripts/               dev probes, screenshot generators, docs-site build
 .github/workflows/     CI (lint + hermetic suites, Python 3.11/3.13)
+                       + docker-publish (build & publish to GHCR on v* tags / main)
 run.sh                 launcher
+Dockerfile             single-container image (web front + in-process workers)
+docker-compose.yml     local dev build (`--build`)
+compose.prod.yml       end-user install: pulls ghcr.io/lemeur/babelgrade:latest
+.env.example           environment template (LLM endpoint, first-boot account)
 ```
 
 ## Development

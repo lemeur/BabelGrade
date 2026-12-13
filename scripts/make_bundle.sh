@@ -8,7 +8,7 @@ STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 DEST="$STAGE/babelgrade-bundle"
 mkdir -p "$DEST" dist
 
-cp -R Dockerfile docker-compose.yml .env.example .dockerignore \
+cp -R Dockerfile docker-compose.yml compose.prod.yml .env.example .dockerignore \
       requirements.txt run.sh app static docs LICENSE README.md "$DEST/"
 rm -rf "$DEST"/docs/{assets,readme,onepager-fr}
 find "$DEST" -name __pycache__ -prune -exec rm -rf {} +
