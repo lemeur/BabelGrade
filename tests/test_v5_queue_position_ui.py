@@ -110,7 +110,10 @@ with sync_playwright() as pw:
     # wait for A to finish (short text -> 60-130 s). Poll the API, NOT the DOM:
     # the Jobs table re-renders only on refresh/filter, and the follow card is
     # open, so a DOM `wait_for_function` could hang even after the job is done.
-    deadline = time.time() + 240
+    # 420 s cap (was 240 s): under the full `make e2e` load the LLM probe runs
+    # concurrently with the other suites and a real analyze can exceed 240 s
+    # without any defect (2026-12-13 flake: job A 'running' at 240 s).
+    deadline = time.time() + 420
     stA = None
     while time.time() < deadline:
         jA = pg.request.get(f"{BASE}/api/jobs/{a['job_id']}").json()

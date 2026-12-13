@@ -8,6 +8,30 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-13 — Fix E2E (2ᵉ vague) : 2 suites live durcies contre les flakes de charge
+
+Deuxième passe `make e2e` complète (58 suites, 858 s) : 56/58, avec 2 échecs
+différents des précédents (les fixes de la 1ʳᵉ vague passaient ✓) :
+
+1. **`test_i18n_split_equivalence.py` (lang=fr seulement)** — le DOM
+   byte-équivalent OLD vs NEW `applyI18n` différait au niveau du **badge
+   asynchrone du probe LLM** (`.badge-llm`) : le badge se peint APRÈS la
+   fenêtre de stabilisation du test (30 × 150 ms) — « LLM… » dans une
+   capture, le nom du modèle (ex. `halogen-qwen4-35b-a3b`) dans l'autre —
+   selon le timing du probe. État d'environnement, PAS de l'output i18n.
+   Fix : `stabilize()` normalise les badges `badge-llm`/`badge-stt` en
+   `PROBE` avant la snapshot des deux branches.
+2. **`test_v5_queue_position_ui.py` (job A reached done)** — l'analyse LLM
+   réelle du job A (texte court, 60–130 s nominal) n'avait pas fini au cap
+   de **240 s** du test alors que la CI charge le LLM avec les 57 autres
+   suites en parallèle (job `running` à 240 s = lent, pas bloqué : les
+   jobs 607–612 de la session le confirment). Fix : cap relevé à **420 s**
+   (le reste de la suite — pills de file, follow card, cancel — ne change
+   pas de contrat).
+
+Résultat : les deux suites repassent isolées (6/6 et 10/10) ; passe
+complète relancée. Aucun changement applicatif — tests seulement.
+
 ## 2026-12-13 — Fix E2E : 2 suites live réalignées après le lot « en-tête de copie »
 
 La passe `make e2e` complète (58 suites) du lot en-tête de copie a révélé 2
