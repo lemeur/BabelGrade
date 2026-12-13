@@ -88,8 +88,8 @@ Fix a wrong tag (before publishing):
 
 Pushing a `v*` tag triggers `.github/workflows/docker-publish.yml`, which
 builds `linux/amd64` + `linux/arm64` (QEMU cross-build) and pushes to
-`ghcr.io/lemeur/babelgrade:<version>`
-(e.g. `v0.4.0` → `ghcr.io/lemeur/babelgrade:0.4.0`). Pushes to `main`
+`ghcr.io/lemeur/babelgrade:<tag>` where `<tag>` keeps its `v` prefix
+(e.g. `v0.5.0` → `ghcr.io/lemeur/babelgrade:v0.5.0`). Pushes to `main`
 publish `:latest` (and a `sha-<short>` tag). Use the *Actions* tab to watch
 the run; the `docker/metadata-action` step lists the exact tags it will
 produce.
@@ -107,8 +107,18 @@ credentials, which is the goal of `compose.prod.yml`.
 Verify after the run:
 
 ```bash
+# The version tag KEEPS its "v" prefix (metadata-action event=tag): pull the
+# tag AS PUSHED. `:0.5.0` (no v) does NOT exist — it 404s.
 docker pull ghcr.io/lemeur/babelgrade:v0.1.0        # no credentials = public
 docker compose -f compose.prod.yml config          # dry-run the end-user file
+
+# Optional: list exactly which tags the run published (multi-arch index = OK)
+curl -s "https://ghcr.io/token?scope=repository:lemeur/babelgrade:pull" \
+  | python3 -c "import sys,json;print(json.load(sys.stdin)['token'])" > /tmp/t
+TK=$(cat /tmp/t)
+curl -s -H "Authorization: Bearer $TK" \
+  "https://ghcr.io/v2/lemeur/babelgrade/tags/list?n=100"
+# expect: ["latest", "sha-…", "v0.1.0"]  (note the "v" on the version tag)
 ```
 
 ## 6. Publish the release

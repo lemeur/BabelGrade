@@ -5,9 +5,10 @@
 #   2. docker compose -f compose.prod.yml up -d
 #   3. open http://localhost:8090
 #
-# The image tag "latest" tracks the main branch. For a pinned version use a
-# semver tag instead (published on every v* tag), e.g.:
-#   image: ghcr.io/lemeur/babelgrade:0.4.0
+# The image tag "latest" tracks the main branch. For a pinned version use the
+# version tag instead (published on every v* tag — the tag keeps its "v"
+# prefix), e.g.:
+#   image: ghcr.io/lemeur/babelgrade:v0.5.0
 #
 # Data persistence: everything the app writes (SQLite DB, uploaded student
 # media, Whisper model cache) lives under /app/data, mounted on the named

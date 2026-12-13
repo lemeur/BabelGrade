@@ -8,6 +8,24 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## RELEASE v0.5.0 (2026-12-13, tag `v0.5.0` sur `e1d74ad` CI-vert)
+
+Release GitHub publiée (asset `babelgrade-bundle.tar.gz` testé propre port
+8191 : healthy, `schema_version 4`, migrations [1,2,3,4] complètes, snapshot
+pré-migration au boot). Contenu = la chaîne CI/CD Docker GHCR multi-arch
+(2026-12-13), le panneau Comptes + export/import de données (migration v3/v4,
+2026-12-12), l'audit cloisonnement multi-user (2 fixes) et le fix write-lock
+WAL (2026-12-12).
+
+**PITFALL tags image GHCR (découvert à la release v0.5.0) : le tag versionné
+garde sa lettre `v`** — `docker/metadata-action` (`type=ref,event=tag,prefix=`)
+produit `ghcr.io/lemeur/babelgrade:v0.5.0`, PAS `:0.5.0` (le manifest
+`:0.5.0` ne existe pas → 404 au pull). Vérifié au registry : `tags/list` =
+`[latest, sha-*, v0.5.0]`. Les exemples README / `compose.prod.yml` /
+`docs/releasing.md` portaient `:0.4.0` (sans `v`) → corrigés dans le même
+cycle (`docs/releasing.md` §5b documente la règle + le contrôle
+`docker manifest inspect` / `tags/list`).
+
 ## 2026-12-13 — Chaîne CI/CD Docker vers GHCR + installation utilisateur multi-arch
 
 Livraison de la mission « automatiser build + publication Docker vers GHCR »
