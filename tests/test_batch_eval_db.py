@@ -28,6 +28,7 @@ TMP = Path(tempfile.mkdtemp(prefix="bg_batch_db_"))
 FIX = ROOT / "tests" / "fixtures"
 
 import app.db as db
+from app.db import migrations as _mig
 
 
 def check(name, cond, extra=""):
@@ -68,7 +69,10 @@ record("fresh: submissions.student_match_json column",
        "student_match_json" in cols)
 reg = [r[0] for r in app1._conn()
        .execute("SELECT version FROM migrations ORDER BY version")]
-record("fresh: registry stamped to v2", reg == [1, 2], str(reg))
+# Schema is forward-migrated to the current SCHEMA_VERSION on every boot —
+# lot A only asserts that the v2 migration is part of the applied set.
+record("fresh: registry stamped through v2",
+       _mig.SCHEMA_VERSION in reg and 2 in reg, str(reg))
 
 # ---------------------------------------------------------------- 2. v0.2.0 era
 db_e = TMP / "era.db"
@@ -79,14 +83,18 @@ record("era: v2 migration added the two columns",
        {"classroom", "student_match_json"} <= cols2, str(sorted(cols2)))
 reg2 = [r[0] for r in app2._conn()
         .execute("SELECT version FROM migrations ORDER BY version")]
-record("era: registry now [1, 2]", reg2 == [1, 2], str(reg2))
+# The v0.2.0-era base (registry [1]) must converge forward to the CURRENT
+# schema version on boot — v2 (lot A's columns) included. Assert dynamically
+# so future migrations don't stale this suite (same convention as
+# test_db_restore.py, which uses SCHEMA_VERSION rather than a hard-coded list).
+record("era: registry converges to the current schema version",
+       reg2 == list(range(1, _mig.SCHEMA_VERSION + 1)), str(reg2))
 # era data survives (the fixture's submissions are intact)
 n_subs = app2._conn().execute(
     "SELECT COUNT(*) FROM submissions").fetchone()[0]
 record("era: pre-existing submissions intact", n_subs > 0, f"n={n_subs}")
 
 # ---------------------------------------------------------------- 3. idempotence
-from app.db import migrations as _mig
 applied_now = _mig.apply_migrations(app2._conn())
 record("idempotent: second boot applies nothing", applied_now == [],
        str(applied_now))
