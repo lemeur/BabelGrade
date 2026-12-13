@@ -86,6 +86,18 @@ def _evidence(sub: dict, transcript: dict | None = None) -> dict:
                 if t:
                     lines.append(t)
         out["ocr_head"] = " ".join(lines)[:900]
+        # Copy header (2026-12-13): the metadata extracted at the top of the
+        # copy (student name / class / exercise type) is the STRONGEST
+        # written evidence — the student's own name, as the vision OCR read
+        # it, without the noise of the answer lines.
+        hdr = ocr.get("header")
+        if isinstance(hdr, dict) and any(
+                (hdr.get("student_name"), hdr.get("class_name"),
+                 hdr.get("exercise_type"))):
+            out["header"] = {k: hdr.get(k)
+                             for k in ("student_name", "class_name",
+                                       "exercise_type")
+                             if hdr.get(k)}
     else:
         tr = transcript if isinstance(transcript, dict) else {}
         out["transcript_head"] = (tr.get("text") or "")[:900]
@@ -110,19 +122,28 @@ def heuristic_match(sub: dict, transcript: dict | None = None) -> dict:
     ev = _evidence(sub, transcript)
     texts = [ev.get("ocr_head") or "", ev.get("transcript_head") or ""]
     fname = ev.get("audio_filename") or ""
+    # Copy header (2026-12-13): the strongest written evidence is the name
+    # the student wrote in their own copy header, when the OCR extracted it.
+    # Conservative direction only: every token of the ROSTER name must
+    # appear in the header name (a misread header name just means the LLM
+    # pass gets to decide, with the header as evidence).
+    hdr_name = ((ev.get("header") or {}).get("student_name") or "").strip()
     hits: list[dict] = []
     for st in roster:
         name = st["name"]
         found = []
+        if hdr_name and _name_in_text(name, hdr_name):
+            found.append("en-tête de la copie")
         for t in texts:
             if _name_in_text(name, t):
                 found.append("texte")
         if fname and _name_in_text(name, fname):
             found.append("nom du fichier audio")
         if found:
+            score = 1.0 if ("en-tête de la copie" in found
+                            or len(found) > 1) else 0.9
             hits.append({"name": name, "student_id": st["id"],
-                         "score": 1.0 if len(found) > 1 else 0.9,
-                         "via": " + ".join(found)})
+                         "score": score, "via": " + ".join(found)})
     status = ("heuristic" if len(hits) == 1
               else "ambiguous" if len(hits) > 1 else "unmatched")
     return {"status": status, "candidates": hits, "evidence": ev,
@@ -157,6 +178,12 @@ def _match_messages(roster: list[dict], ev: dict, ui_language: str | None):
         "CLASS ROSTER:\n" + roster_lines + "\n\n"
         "EVIDENCE:\n"
         f"- kind: {ev.get('kind')}\n"
+        + (f"- copy header (metadata the OCR extracted at the top of the "
+           f"copy — the student's own handwriting): student name "
+           f"\"{ev['header'].get('student_name')}\", class "
+           f"\"{ev['header'].get('class_name')}\", exercise "
+           f"\"{ev['header'].get('exercise_type')}\"\n"
+           if ev.get("header") else "")
         + (f"- first lines of the copy (OCR): \"{ev.get('ocr_head')}\"\n"
            if ev.get("ocr_head") else "")
         + (f"- first lines of the oral transcription: "

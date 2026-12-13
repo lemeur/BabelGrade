@@ -106,6 +106,7 @@ CANONICAL = [
     "test_copy_photos_reorder.py",
     "test_copy_pdf_work.py",
     "test_copy_text_card.py",
+    "test_copy_header_ui.py",
     "test_annot_text_copy.py",
     "test_photo_lightbox_crop.py",
     # 2026-12-08 (tibo mobile) — crop frame by touch: pointer events + 44px

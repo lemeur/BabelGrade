@@ -41,9 +41,16 @@ def login(pg, lang):
     pg.wait_for_timeout(400)
 
 def find_target(pg):
+    # Dynamic target: prefer an analysis whose rubric actually HAS the
+    # "Correction de la langue écrite" / Accuracy criterion the P0 probe needs —
+    # the first 'Attestation' row is not necessarily the one (2026-12-13: a
+    # comprehension-grid analysis became first-in-list and broke P0 with idx=-1).
     return pg.evaluate("""async()=>{const r=await fetch('/api/analyses');const j=await r.json();
         const rows=Array.isArray(j)?j:(j.items||[]);
         const c=rows.find(x=>(x.rubric_name||'').startsWith('Attestation')
+            &&(x.rubric_name||'').toLowerCase().includes('expression')
+            &&x.status==='done'&&x.overall_level)
+        ||rows.find(x=>(x.rubric_name||'').startsWith('Attestation')
             &&x.status==='done'&&x.overall_level);
         return c?c.analysis_id:null;}""")
 

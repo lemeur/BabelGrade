@@ -3464,17 +3464,75 @@ function ctTextOfOcr(ocr){
     if((ln.text||'').trim())lines.push(ln.text);}));
   return lines.join('\n').trim();
 }
+/* Copy header (2026-12-13): the metadata written at the top of the copy
+   (student / class / exercise type / date), extracted by a text LLM pass at
+   OCR time and carried on the OCR blob. Rendered as a distinct labelled
+   block above the transcription so the teacher sees the copy's own
+   metadata instead of one big block of words. `ocr` = the .ocr endpoint's
+   payload (or d.copy_text.header when available — same shape). */
+function ctHeaderHtml(ocr,ct){
+  const hdr=(ct&&ct.header)||ocr.header;
+  if(!hdr||!Object.keys(hdr).length)return'';
+  const row=(k,v,label)=>v?`<div class="hdr-row"><span class="hdr-k">${esc(t(label))}</span><span class="hdr-v">${esc(v)}</span></div>`:'';
+  const ex=hdr.exercise_type?'<div class="hdr-row"><span class="hdr-k">'+esc(t('rep.headerExercise'))+'</span><span class="hdr-v"><span class="pill">'+esc(hdr.exercise_type==='comprehension_ecrite'?t('rep.ex.ec'):hdr.exercise_type==='comprehension_orale'?t('rep.ex.oc'):hdr.exercise_type==='expression_ecrite'?t('rep.ex.ee'):t('rep.ex.oe'))+'</span></span></div>':'';
+  return `<div class="copytext-header">
+    <div class="hdr-title">${esc(t('rep.header'))}</div>
+    ${row('student_name',hdr.student_name,'rep.headerStudent')}
+    ${row('class_name',hdr.class_name,'rep.headerClass')}
+    ${ex}
+    ${row('teacher_name',hdr.teacher_name,'rep.headerTeacher')}
+    ${row('date',hdr.date,'rep.headerDate')}
+    ${row('title',hdr.title,'rep.headerTitle')}
+    <div class="hdr-hint muted">${esc(t('rep.headerHint'))}</div>
+  </div>`;
+}
+/* The transcription text with the header lines visually marked apart:
+   lines listed in ct.header_lines are rendered as .ct-hdr lines (tinted,
+   with a small "header" tag) so the copy's metadata stands out even inside
+   the raw transcription. Plain text is preserved exactly (copyable, and
+   the Annoter word picker is unaffected — it reads ocr_json, not this). */
+function ctTextHtml(ct){
+  const lines=(ct.text||'').split('\n');
+  const hdrIdx=new Set();
+  (ct.header_lines||[]).forEach(hl=>{
+    // header_lines are GLOBAL indices over the same flattened line list
+    if(typeof hl==='number'&&hl>=0&&hl<lines.length)hdrIdx.add(hl);
+  });
+  if(!hdrIdx.size)return esc(ct.text||'');
+  return lines.map((ln,i)=>{
+    const s=esc(ln);
+    return hdrIdx.has(i)?`<div class="ct-line ct-hdr"><span class="hdr-tag">${esc(t('rep.headerLine'))}</span> ${s}</div>`
+                       :`<div class="ct-line">${s}</div>`;
+  }).join('');
+}
+/* Build the copy-text card payload from an ocr blob (the .ocr endpoint's
+   `ocr` field, or d.copy_text): text + header + global header line indices.
+   Shared by the live report (copyTextPoll) and the history flow
+   (histCopyTextOf in ui-history.js) — app.js loads after, but these are
+   only CALLED at runtime, long after boot. */
+function ctOcrPayload(ocr){
+  if(!ocr||!ocr.pages)return null;
+  const text=ctTextOfOcr(ocr);
+  const header=(ocr.header&&typeof ocr.header==='object')?ocr.header:null;
+  const lines=text.split('\n');
+  const header_lines=header
+    ?(header.header_lines||[]).filter(k=>typeof k==='number'&&k>=0&&k<lines.length)
+    :[];
+  return {mode:'ocr',text:text||null,header:header,
+          header_lines:header_lines};
+}
 function copyTextCardHtml(ct,sid){
   if(!sid||!ct)return'';
   const open=(ct.mode==='running'||ct.mode==='none');
   let body='';
   if(ct.mode==='ocr'||ct.mode==='text'){
     const src=ct.mode==='ocr'?t('rep.copyTextOcr'):t('rep.copyTextPasted');
-    body=`<div class="copytext-box">${esc(ct.text||'')}</div>`;
+    const hdr=(ct.mode==='ocr')?ctHeaderHtml({header:ct.header},ct):'';
+    const bodyTxt=ct.mode==='ocr'?ctTextHtml(ct):`<div class="copytext-box">${esc(ct.text||'')}</div>`;
     return `<div class="card copytext-card" data-cts="${sid}" data-ct="${ct.mode}">
       <details>
         <summary>${t('rep.copyText')} <span class="pill">${src}</span></summary>
-        <div style="margin-top:8px">${body}</div>
+        <div style="margin-top:8px">${hdr}${bodyTxt}</div>
       </details>
     </div>`;
   }
@@ -3505,7 +3563,7 @@ function copyTextPoll(card){
       if(r.ocr&&r.ocr.pages){
         clearInterval(card._ctTimer);card._ctTimer=null;
         const host=card.parentElement;
-        card.outerHTML=copyTextCardHtml({mode:'ocr',text:ctTextOfOcr(r.ocr)},sid);
+        card.outerHTML=copyTextCardHtml(ctOcrPayload(r.ocr),sid);
       }
     }catch(e){/* transient — keep polling */}
   },8000);

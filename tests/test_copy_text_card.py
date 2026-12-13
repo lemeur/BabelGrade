@@ -114,8 +114,11 @@ def main():
           const c = document.querySelector('#hist-report .copytext-card[data-cts="'+sid+'"]');
           if (!c) return null;
           const pill = c.querySelector('summary .pill');
-          const box = c.querySelector('.copytext-box');
-          return { present:true, pillOcr: pill?pill.textContent:'', textLen: box?box.textContent.length:0 };
+          // The body div (details > div) holds the transcription: a
+          // .copytext-box (pasted text), .ct-line divs (OCR with header), or
+          // bare escaped text (OCR without header) — take the whole body.
+          const body = c.querySelector('details > div');
+          return { present:true, pillOcr: pill?pill.textContent:'', textLen: body?body.textContent.length:0 };
         }""", sid)
         check("report: copy-text card present", bool(card and card["present"]),
               "no .copytext-card[data-cts] in #hist-report")
@@ -127,8 +130,9 @@ def main():
             pg.evaluate("""(sid)=>{ const c=document.querySelector('.copytext-card[data-cts="'+sid+'"]');
               const d=c.querySelector('details'); if(d && !d.open){ d.open=true; d.dispatchEvent(new Event('toggle')); } }""", sid)
             pg.wait_for_timeout(150)
-            vis = pg.evaluate("""(sid)=>{ const b=document.querySelector('.copytext-card[data-cts="'+sid+'"] .copytext-box');
-              return b && getComputedStyle(b).display !== 'none' ? b.textContent.trim().length : 0; }""", sid)
+            vis = pg.evaluate("""(sid)=>{ const c=document.querySelector('.copytext-card[data-cts="'+sid+'"]');
+              const d=c.querySelector('details'); const body=c.querySelector('details > div');
+              return (d&&d.open&&body)?body.textContent.trim().length:0; }""", sid)
             check("report: OCR text visible when expanded", vis > 30, f"visibleLen={vis}")
         js_errs_mid = [e for e in errs if "favicon" not in e.lower()]
         check("report: no JS console errors", not js_errs_mid, str(js_errs_mid[:3]))

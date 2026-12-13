@@ -8,6 +8,100 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-13 — Fix E2E (2ᵉ vague) : 2 suites live durcies contre les flakes de charge
+
+Deuxième passe `make e2e` complète (58 suites, 858 s) : 56/58, avec 2 échecs
+différents des précédents (les fixes de la 1ʳᵉ vague passaient ✓) :
+
+1. **`test_i18n_split_equivalence.py` (lang=fr seulement)** — le DOM
+   byte-équivalent OLD vs NEW `applyI18n` différait au niveau du **badge
+   asynchrone du probe LLM** (`.badge-llm`) : le badge se peint APRÈS la
+   fenêtre de stabilisation du test (30 × 150 ms) — « LLM… » dans une
+   capture, le nom du modèle (ex. `halogen-qwen4-35b-a3b`) dans l'autre —
+   selon le timing du probe. État d'environnement, PAS de l'output i18n.
+   Fix : `stabilize()` normalise les badges `badge-llm`/`badge-stt` en
+   `PROBE` avant la snapshot des deux branches.
+2. **`test_v5_queue_position_ui.py` (job A reached done)** — l'analyse LLM
+   réelle du job A (texte court, 60–130 s nominal) n'avait pas fini au cap
+   de **240 s** du test alors que la CI charge le LLM avec les 57 autres
+   suites en parallèle (job `running` à 240 s = lent, pas bloqué : les
+   jobs 607–612 de la session le confirment). Fix : cap relevé à **420 s**
+   (le reste de la suite — pills de file, follow card, cancel — ne change
+   pas de contrat).
+
+Résultat : les deux suites repassent isolées (6/6 et 10/10) ; passe
+complète relancée. Aucun changement applicatif — tests seulement.
+
+## 2026-12-13 — Fix E2E : 2 suites live réalignées après le lot « en-tête de copie »
+
+La passe `make e2e` complète (58 suites) du lot en-tête de copie a révélé 2
+échecs non liés au feature mais à l'évolution de la live DB et du rendu :
+
+1. **`test_eval_mode_diff.py` (P0)** — la cible `find_target()` prenait la
+   **première** analyse « Attestation */done/level* de la liste, mais une
+   analyse de la grille **compréhension** (rubric `att-comp`, 3 critères,
+   sans « Correction de la langue écrite ») est devenue première →
+   `crit_idx=-1` et le P0 tombait (le reste de la suite passait quand même).
+   Fix : la cible **préfère désormais une grille « expression »**
+   (écrite ou orale, qui contient le critère Accuracy/Correction), avec
+   fallback sur n'importe quelle grille d'attestation si aucune.
+2. **`test_copy_text_card.py` (2 checks)** — le test comptait le texte via
+   `.copytext-box`, mais le mode **OCR** de la carte transcription ne rend
+   plus ce conteneur (mode `text` = `.copytext-box` ; mode `ocr` =
+   `ctTextHtml` → lignes `.ct-line` quand l'en-tête est détecté, sinon
+   texte brut échappé direct dans le `div` de corps). Fix : le test mesure
+   désormais le contenu du **corps de la carte** (`details > div`),
+   indifférent au conteneur interne.
+
+Résultat : 56/58 → **58/58** (re-vérifié après fix, `ruff` vert,
+`py_compile` vert). Aucun changement applicatif — tests seulement.
+
+## 2026-12-13 — En-tête de copie : extraction des métadonnées visuelles
+
+Une copie écrite commence souvent par un en-tête écrit par l'élève (son nom,
+la classe, le type d'exercice, parfois l'enseignant / la date / le titre).
+Avant, la transcription OCR empilait tous ces mots au même titre que la
+production. Désormais le pipeline les **extrait et les met en évidence** :
+
+**Pipeline (`app/ocr.py`)** — après la transcription LLM vision (inchangée),
+un **pass texte seul** `extract_copy_header()` relit les lignes transcrites
+et renvoie `{student_name, class_name, exercise_type, teacher_name, date,
+title, header_lines}` (indices globaux des lignes d'en-tête, porte 120
+caractères — jamais de ligne de réponse). `exercise_type` est normalisé sur
+les 4 codes canoniques par `normalize_exercise_type()`
+(`comprehension_ecrite/orale`, `expression_ecrite/orale`). Persistance =
+`ocr_json.header`. **Best-effort** : échec du LLM → `header: null`, la
+transcription et le job OCR passent quand même (vérifié : 1 appel texte,
+`max_tokens=400`, `thinking_budget=400`, lignes capping 60).
+Contrôle réel (2026-12-13) : sur la vraie copie manuscrite sub 1007, le LLM
+lit `student_name="Sherine Ghazal"`, `class_name="Seconde 8"`,
+`header_lines=[0,1,2]` — l'énoncé reste intact dans le corps.
+
+**Rapport (UI)** — `jobs._copy_text_basis()` porte `copy_text.header` +
+`copy_text.header_lines` (indices globaux sur le texte écrasé, même ordre
+que `ocr_text`). La carte « Transcription de la copie » rend un **bloc
+en-tête** (fond ambre, lignes étiquetées Élève / Classe / Exercice /
+Enseignant(e) / Date / Sujet + mention « à vérifier — l'IA s'en sert pour
+identifier l'élève ») au-dessus du texte, et **teinte les lignes
+d'en-tête** dans la transcription brute (`.ct-hdr` + tag « en-tête »).
+Passe historique (`histCopyTextOf`) et re-rendu du poll OCR
+(`copyTextPoll`) partagent `ctOcrPayload()`. 13 clés i18n × 4 langues
+(`rep.header*`, `rep.ex.{ec,oc,ee,oe}`).
+
+**Traitement par lot (`app/matching.py`)** — l'en-tête devient l'évidence
+**la plus forte** de l'appariement élève-travail : `_evidence()` collecte
+`header` (nom/classe/exercice) ; la heuristique auto-candidature un nom de
+roster présent dans le nom de l'en-tête (score 1.0, via « en-tête de la
+copie ») — direction conservative seule (`_name_in_text(roster, header)`),
+un nom mal lu retombe sur le pass LLM ; le prompt match expose l'en-tête
+comme évidence. Jamais d'auto-link au-delà de la règle existante.
+
+**Tests** — `tests/test_copy_header.py` (in-process, 26 checks, ajouté à la
+CI) + `tests/test_copy_header_ui.py` (live Playwright, 13 checks, rendu du
+bloc + teintage). Branches : `feat/copy-header`.
+
+---
+
 ## 2026-12-13 — Photo orientation : retrait du deskew auto (l'humain décide)
 
 Le « deskew » déterministe (`app.pose`, estimation d'orientation des pixels

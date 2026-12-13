@@ -69,7 +69,14 @@ def stabilize(pg):
         const b = document.body.innerHTML;
         if (b===a) break; a=b;
       }
-      return { lang: document.documentElement.lang, body: a };
+      // The async LLM/STT probe badges repaint AFTER this window ("LLM…" →
+      // model name, "STT…" → whisper/base) — normalize them to 'LLM'/'STT'
+      // before the snapshot: they are environment state, not i18n output.
+      for (const id of ['badge-llm','badge-stt']){
+        const el=document.getElementById(id);
+        if (el) el.textContent='PROBE';
+      }
+      return { lang: document.documentElement.lang, body: document.body.innerHTML };
     }""")
 
 with sync_playwright() as pw:

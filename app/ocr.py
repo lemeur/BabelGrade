@@ -29,6 +29,8 @@ we RAISE, so the job fails loudly instead of silently storing nothing.
 from __future__ import annotations
 
 import base64
+import re
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -45,6 +47,181 @@ MAX_PAGES = 20  # same cap as the photo uploader
 # failure mode that the old polish prompt triggered with 3000.
 _THINKING_BUDGET = 1500
 _MAX_TOKENS = 10000
+
+# Canonical exercise-type codes (the rubric auto-pick in the UI keys off the
+# assignment's skill+kind; this mirrors the same 4 modalities the teacher
+# writes on the top of the copy).
+EXERCISE_CODES = ("comprehension_ecrite", "comprehension_orale",
+                  "expression_ecrite", "expression_orale")
+
+
+def _norm_text(s: str) -> str:
+    """Lowercase, strip accents, collapse whitespace (header-line matching)."""
+    s = unicodedata.normalize("NFKD", (s or "").lower())
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def normalize_exercise_type(raw: str | None) -> str | None:
+    """Map a free-form exercise label ("comprehension écrite", "Productions
+    orales", "reading", …) onto one of the four EXERCISE_CODES, or None when
+    it cannot be told. Tolerant of accents / case / mixed FR-EN phrasing."""
+    s = _norm_text(raw or "")
+    if not s:
+        return None
+    if s in EXERCISE_CODES:
+        return s
+    comp = "comprehension" in s or "reading" in s
+    expr = ("expression" in s or "production" in s
+            or "writing" in s or "speaking" in s or "oral" in s)
+    written = any(k in s for k in ("ecrit", "ecrite", "written",
+                                   "writing", "scripte"))
+    oral = any(k in s for k in ("oral", "orale", "spoken", "speaking"))
+    if comp and oral:
+        return "comprehension_orale"
+    if comp and written:
+        return "comprehension_ecrite"
+    if comp:
+        return "comprehension_ecrite"  # "comprehension" alone = a written test
+    if expr and oral:
+        return "expression_orale"
+    if expr and written:
+        return "expression_ecrite"
+    if written:
+        return "expression_ecrite"
+    if oral:
+        return "expression_orale"
+    return None
+
+
+EXTRACT_HEADER_PROMPT = (
+    "You extract the METADATA HEADER from a student's written school copy. "
+    "The numbered lines below are the verbatim OCR transcription of the "
+    "page(s), in reading order, each prefixed with its 0-based index in "
+    "square brackets. Students usually write a header at the TOP of the "
+    "copy: their own name, the class name, the exercise type (comprehension "
+    "or production / expression, written or oral), sometimes the teacher's "
+    "name, the date and/or the title of the task. The rest of the text is "
+    "the student's ANSWER and must not be treated as header. "
+    "Output ONLY a JSON object, no markdown, no commentary: "
+    "{\"header_lines\": [<the 0-based indices of the header lines, in "
+    "order, at most 15>; use [] when the copy has NO header], "
+    "\"student_name\": \"the student's own full name, VERBATIM, or null\", "
+    "\"class_name\": \"the class designation as written, VERBATIM, or null\", "
+    "\"exercise_type\": \"comprehension_ecrite | comprehension_orale | "
+    "expression_ecrite | expression_orale, or null when not written on the "
+    "copy\", "
+    "\"teacher_name\": \"the teacher's name if written, VERBATIM, else null\", "
+    "\"date\": \"the date as written, VERBATIM, or null\", "
+    "\"title\": \"the title of the task / text if written, VERBATIM, else "
+    "null\"} "
+    "Rules: copy every field VERBATIM from the lines (keep the student's "
+    "spelling, do not correct). The student's name is NOT the teacher's. "
+    "header_lines contains ONLY metadata lines (name / class / exercise "
+    "type / teacher / date / title) — never question stems, instructions or "
+    "the answer itself. When in doubt, leave a field null and keep "
+    "header_lines minimal."
+)
+
+
+def _flatten_ocr_lines(ocr: dict) -> list[dict]:
+    """The non-empty lines of an ocr_json blob in reading order (same
+    flattening as the report's copy-text basis and the batch matcher):
+    page 1 then page 2 …, each entry {page, i, text} with `i` = the line's
+    index INSIDE ITS PAGE (the ocr_json line index)."""
+    out = []
+    for pi, pg in enumerate(ocr.get("pages") or []):
+        for ln in pg.get("lines") or []:
+            t = (ln.get("text") or "").strip()
+            if t:
+                out.append({"page": pi, "i": ln.get("i"), "text": t})
+    return out
+
+
+def _header_numbered_text(ocr: dict, cap: int = 60) -> str:
+    """The numbered lines fed to the header-extraction LLM (capped so a
+    20-page copy cannot blow the prompt — the header is at the top, so cap
+    the FRONT of the text and note the truncation)."""
+    lines = _flatten_ocr_lines(ocr)
+    head = lines[:cap]
+    txt = "\n".join(f"[{k}] {ln['text']}" for k, ln in enumerate(head))
+    if len(lines) > cap:
+        txt += f"\n(… {len(lines) - cap} more lines follow — the header, if any, is at the top)"
+    return txt
+
+
+def parse_header_result(parsed, n_lines: int) -> dict | None:
+    """Validate/normalise the LLM's header JSON against the flattened line
+    count. Returns the header dict {header_lines (GLOBAL flattened indices,
+    at most 15), student_name, class_name, exercise_type, teacher_name,
+    date, title} — or None when nothing usable came back. Pure (no LLM / no
+    DB): the caller supplies `parsed` so the test can drive it directly.
+    Out-of-range / duplicated indices are dropped; the exercise_type is
+    normalised onto a canonical code."""
+    if not isinstance(parsed, dict):
+        return None
+    lines_in = parsed.get("header_lines")
+    if not isinstance(lines_in, (list, tuple)):
+        lines_in = []
+    idxs = []
+    for v in lines_in:
+        try:
+            k = int(v)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= k < n_lines and k not in idxs:
+            idxs.append(k)
+    idxs = sorted(idxs)[:15]
+    ex = normalize_exercise_type(parsed.get("exercise_type"))
+    out = {
+        "header_lines": idxs,
+        "student_name": str(parsed.get("student_name") or "").strip() or None,
+        "class_name": str(parsed.get("class_name") or "").strip() or None,
+        "exercise_type": ex,
+        "teacher_name": str(parsed.get("teacher_name") or "").strip() or None,
+        "date": str(parsed.get("date") or "").strip() or None,
+        "title": str(parsed.get("title") or "").strip() or None,
+    }
+    if not any((out["student_name"], out["class_name"], ex,
+                out["teacher_name"], out["date"], out["title"],
+                out["header_lines"])):
+        return None
+    return out
+
+
+def extract_copy_header(ocr: dict, chat_fn=None, progress=None,
+                        check_cancel=None) -> dict | None:
+    """Best-effort extraction of the copy's metadata header (student name,
+    class, exercise type, date, …) from the finished OCR transcription, via
+    ONE cheap text-only LLM call (no image — the transcription is enough).
+
+    Returns the header dict (shape of `parse_header_result`), or None when
+    there is no header / the call fails. NEVER raises: the header is an
+    extension feature and a failure must not break the OCR job — callers
+    still get their transcription.
+    """
+    lines = _flatten_ocr_lines(ocr)
+    if not lines:
+        return None
+    chat = chat_fn if chat_fn is not None else llm_client.chat
+    try:
+        user = "Lines of the copy:\n" + _header_numbered_text(ocr)
+        res = chat(
+            [{"role": "user",
+              "content": EXTRACT_HEADER_PROMPT + "\n\n" + user}],
+            temperature=0.0, max_tokens=400, thinking_budget=400)
+        parsed = llm_client.extract_json(res.get("content") or "")
+    except Exception:
+        return None
+    hdr = parse_header_result(parsed, len(lines))
+    if not hdr:
+        return None
+    # Drop indices whose line looks like an answer sentence (long) — the
+    # model occasionally lists content lines by mistake.
+    by_global = {k: ln for k, ln in enumerate(lines)}
+    hdr["header_lines"] = [k for k in hdr["header_lines"]
+                           if len(by_global[k]["text"]) <= 120]
+    return hdr
 
 TRANSCRIBE_PROMPT = (
     "You are an OCR engine for a STUDENT'S handwritten school copy "
@@ -464,9 +641,21 @@ def ocr_submission(image_names: list[str], upload_dir: Path,
         pages.append(pg)
         if check_cancel and check_cancel():
             raise InterruptedError("cancelled")
-    return {
+    ocr = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "engine": "llm-direct",
         "language": language or "",
         "pages": pages,
     }
+    # Copy header (2026-12-13): pull the metadata written at the top of the
+    # copy (student name, class, exercise type, date…) out of the finished
+    # transcription with one cheap text-only LLM call. Best-effort — a
+    # failure leaves the header absent but the transcription is kept.
+    if progress:
+        progress("ocr-header")
+    try:
+        ocr["header"] = extract_copy_header(ocr, progress=progress,
+                                            check_cancel=check_cancel)
+    except Exception:
+        ocr["header"] = None
+    return ocr
