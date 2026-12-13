@@ -87,7 +87,8 @@ Fix a wrong tag (before publishing):
 ## 5b. Docker image on GHCR (automatic)
 
 Pushing a `v*` tag triggers `.github/workflows/docker-publish.yml`, which
-builds `linux/amd64` and pushes to `ghcr.io/lemeur/babelgrade:<version>`
+builds `linux/amd64` + `linux/arm64` (QEMU cross-build) and pushes to
+`ghcr.io/lemeur/babelgrade:<version>`
 (e.g. `v0.4.0` → `ghcr.io/lemeur/babelgrade:0.4.0`). Pushes to `main`
 publish `:latest` (and a `sha-<short>` tag). Use the *Actions* tab to watch
 the run; the `docker/metadata-action` step lists the exact tags it will
