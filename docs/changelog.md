@@ -8,6 +8,30 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-13 — Fix E2E : 2 suites live réalignées après le lot « en-tête de copie »
+
+La passe `make e2e` complète (58 suites) du lot en-tête de copie a révélé 2
+échecs non liés au feature mais à l'évolution de la live DB et du rendu :
+
+1. **`test_eval_mode_diff.py` (P0)** — la cible `find_target()` prenait la
+   **première** analyse « Attestation */done/level* de la liste, mais une
+   analyse de la grille **compréhension** (rubric `att-comp`, 3 critères,
+   sans « Correction de la langue écrite ») est devenue première →
+   `crit_idx=-1` et le P0 tombait (le reste de la suite passait quand même).
+   Fix : la cible **préfère désormais une grille « expression »**
+   (écrite ou orale, qui contient le critère Accuracy/Correction), avec
+   fallback sur n'importe quelle grille d'attestation si aucune.
+2. **`test_copy_text_card.py` (2 checks)** — le test comptait le texte via
+   `.copytext-box`, mais le mode **OCR** de la carte transcription ne rend
+   plus ce conteneur (mode `text` = `.copytext-box` ; mode `ocr` =
+   `ctTextHtml` → lignes `.ct-line` quand l'en-tête est détecté, sinon
+   texte brut échappé direct dans le `div` de corps). Fix : le test mesure
+   désormais le contenu du **corps de la carte** (`details > div`),
+   indifférent au conteneur interne.
+
+Résultat : 56/58 → **58/58** (re-vérifié après fix, `ruff` vert,
+`py_compile` vert). Aucun changement applicatif — tests seulement.
+
 ## 2026-12-13 — En-tête de copie : extraction des métadonnées visuelles
 
 Une copie écrite commence souvent par un en-tête écrit par l'élève (son nom,
