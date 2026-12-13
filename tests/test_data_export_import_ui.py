@@ -2,7 +2,6 @@
 export/import modal with its two panels + buttons. In the pwvenv against the
 live server on :8090."""
 import sys
-from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:8090"
