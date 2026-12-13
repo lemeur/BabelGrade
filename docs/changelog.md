@@ -8,6 +8,50 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-13 — Photo orientation : retrait du deskew auto (l'humain décide)
+
+Le « deskew » déterministe (`app.pose`, estimation d'orientation des pixels
+après l'EXIF) est **retiré** du pipeline d'upload
+(`media._normalize_orientation` = **EXIF-only** depuis ce commit). C'était la
+cause du bug rapporté 2026-12-13 : photos uploadées dans le bon sens qui
+revenaient couchées dans l'historique / le détail / l'Annoter.
+
+**Cause racine (prouvée sur la vraie copie sub 1071) :** le téléphone sauve
+les pixels *couchés* + tag EXIF 6/8. Le navigateur et la lightbox appliquent
+le tag → aperçu droit. L'upload faisait 2 étapes auto : (1) `exif_transpose`
+(correct) puis (2) le deskew qui **oscillait** sur les copies réelles : donné
+une page déjà droite il renvoyait « rotate ±90°, conf 0.33–0.50 » (au-dessus
+des deux seuils de la porte deux-niveaux) et recouchait la photo. Le trait de
+marge ROUGE vertical + la grille (feuillets lignés) trompaient l'estimateur —
+signal confirmé par vision directe (le deskew alignait les lignes du texte sur
+la marge). L'IA (qwen38) lit le texte même couché → « bien traitée par l'IA »
+ne signifiait pas « dans le bon sens ». **Oscillation : l'estimateur ne
+converge PAS — la bonne orientation re-estimée renvoie encore ±90° avec
+confiance.**
+
+**Contrat nouveau :** l'orientation est décidée par l'humain. La lightbox
+d'upload (déjà présente, 2026-11-25) porte ↻ (90°) + ✂ (crop) — c'est
+l'autorité. Le serveur **ne fait plus** qu'appliquer le tag EXIF (déterministe
+= exactement ce que le téléphone/navigateur affichent, aucun algorithme) ; une
+photo sans tag (pixels réellement tournés) est stockée **telle quelle** et se
+tourne via ↻ avant l'envoi. ⚠️ Conséquence : il n'existe **pas** de ↻ hors
+lightbox (historique/détail/Annoter affichent la photo stockée en lecture
+seule) — une soumission envoyée dans le mauvais sens se recrée. Les ~10 copies
+stockées couchées (subs 921, 922, 983, 1008, 1012, 1019, 1020, 1021, 1071) ne
+sont PAS réparées (décision tibo : recréer après patch).
+
+**Factes techniques :** OCR/LLM lisent les pixels bruts en base64
+(`ocr.py` : `p.read_bytes()`, EXIF ignoré) → sans bake EXIF au dépôt, les
+photos de téléphone non tournées seraient lues de travers par l'IA : c'est
+pourquoi l'EXIF-only reste. Test canvas Chromium : `drawImage` applique
+bien le tag EXIF (img 600×400 + tag 6 → canvas 400×600, marqueur red sur le
+bord droit) → le ↻ lightbox compose correctement avec les pixels EXIF.
+`app/pose.py` reste en place (test de l'estimateur), plus aucun call site
+d'app. Tests : `test_photo_orientation` 19/19 + `test_pose_deskew` 15/15
+(section 3 réécrite : pixels tournés sans tag → byte-identical ; pixels +
+tag 3 → baked) ; E2E live : EXIF-6 → portrait stocké, no-tag →
+byte-identical, page droite + marge rouge + sans tag → byte-identical.
+
 ## RELEASE v0.5.0 (2026-12-13, tag `v0.5.0` sur `e1d74ad` CI-vert)
 
 Release GitHub publiée (asset `babelgrade-bundle.tar.gz` testé propre port

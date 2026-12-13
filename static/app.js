@@ -2730,10 +2730,11 @@ function mAddPhotos(cfg,fileList,render){
   if(!arr.length)return toast(t('st.photosImages'));
   const cur=(cfg.getPhotos&&cfg.getPhotos())||[];
   /* (2026-11-25) SELECTION IS INSTANT: thumbs appear immediately, no
-     blocking call. The backend still runs the orientation fix (EXIF +
-     deskew) at SUBMIT time, so an unrotated photo is corrected before the
-     LLM reads it anyway. Photos that are clearly wrong can be rotated
-     manually in the lightbox (↻ 90° steps). */
+     blocking call. The backend bakes the camera's EXIF Orientation tag into
+     the pixels at SUBMIT time (deterministic — same as what the phone/browser
+     display). The deterministic deskew was removed 2026-12-13 (it oscillated
+     on real copies and re-rotated upright photos): the lightbox ↻/✂ IS the
+     orientation authority — rotate/crop wrong photos here before submitting. */
   if(cfg.setPhotos)cfg.setPhotos(cur.concat(arr));render();
 }
 function mSinglePanel(host,cfg,mode,render){
@@ -2766,13 +2767,17 @@ function mSinglePanel(host,cfg,mode,render){
 }
 /* ================= photo lightbox (2026-11-25) =================
    Opened by clicking a mode-panel thumbnail. Full-size preview with
-   prev / next / rotate-90°. SELECTION ITSELF IS INSTANT (no blocking
-   call) — the user ROTATES A WRONG PHOTO MANUALLY here when needed.
+   prev / next / rotate-90° / crop. SELECTION ITSELF IS INSTANT (no blocking
+   call) — the user ROTATES / CROPS A WRONG PHOTO MANUALLY here; that is the
+   orientation authority (the backend deterministic deskew was removed
+   2026-12-13: it oscillated on real grid / red-margin copies and re-rotated
+   already-upright photos sideways — see references/photo-orientation.md).
+   The backend only bakes the camera's EXIF Orientation tag into the pixels
+   at submit (deterministic, no guessing).
    Each stored File carries `_rot` (0..3, ×90° clockwise applied) and
    `_raw` (the original pixels): every rotation re-renders from the
    ORIGINAL pixels with the total angle, so repeated rotations never
-   accumulate JPEG re-encode loss. The backend still runs its EXIF +
-   deskew normalization at SUBMIT time as a last-line safety net. */
+   accumulate JPEG re-encode loss. */
 let LB={src:null,idx:0};
 /* Lightbox CROP state (2026-11-30): `on` = crop mode open; x0/y0/x1/y1 are the
    selection as FRACTIONS of the rendered image (0..1), so a window resize

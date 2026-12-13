@@ -180,9 +180,11 @@ Ce qu'il faut retenir :
   important** : il fixe la forme du rapport (attestation LVA/LVB, Bac, BTS…).
   Le type du sujet suggère la bonne grille ; vous pouvez la changer.
 - **Photo(s) de la copie** : plusieurs pages possibles à ordonner dans l'ordre de lecture ; l'IA les lit
-  directement, pas de saisie manuelle. Nous vous conseillons fortement de les retourner en utilisant le
-  bouton ↻ dans l'interface de BabelGrade pour une lecture directe de haut en bas. L'IA de BabelGrade
-  peut essayer de le faire, mais le résultat n'est pas garanti et dépend de la qualité de la photo.
+  directement, pas de saisie manuelle. Si une photo est dans le mauvais sens, cliquez dessus puis utilisez
+  le bouton ↻ (rotation par pas de 90°) — et ✂ pour recadrer — pour la remettre dans le bon sens avant
+  d'envoyer : c'est vous qui décidez de l'orientation (les photos de téléphone arrivent déjà alignées
+  sur leur information d'orientation EXIF ; seules les photos dont les pixels sont réellement tournés
+  demandent ce coup de ↻).
 - **PDF du travail** : si le PDF contient du texte, il complète le texte saisi ;
   s'il est scanné, ses pages sont lues par l'IA.
 - **Le contexte du sujet** (consigne, document source, consignes d'évaluation)
@@ -397,7 +399,7 @@ seuils de note /20.
 | Rapport « squelette » figé | L'évaluation n'a pas abouti — relancez-la. |
 | Colonne IA vide | Vérifiez dans *Tâches en cours* que la tâche n'est ni annulée ni en erreur. |
 | Lenteur globale | Baissez le nombre de tâches simultanées à 1. |
-| Photos dans le mauvais sens | L'orientation est corrigée automatiquement ; si une copie reste tordue, signalez-la avec le nom du fichier. |
+| Photos dans le mauvais sens | Re-ouvrez le travail (ou recrétez la soumission) et tournez la photo avec le bouton ↻ dans la lightbox ; c'est vous qui décidez de l'orientation. |
 
 ---
 

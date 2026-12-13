@@ -43,87 +43,52 @@ def _mime_for(ext: str) -> str:
 
 # EXIF orientation tag (0x0112 = IFD tag 274)
 _EXIF_ORIENTATION = 0x0112
-# Minimum confidence (from app.pose) required before a deterministic
-# deskew rotation is applied to an uploaded photo.  Below this the flip
-# 0°/180° is not reliable enough and we keep the pixels as-is.
-_POSE_MIN_CONFIDENCE = 0.30
-# Second-chance gate for "clearly sideways" pages whose 0°/180° hampes/
-# majuscules signal is too faint to clear the confidence threshold on its
-# own (grid / ruled paper makes the line baseline near-symmetric).  The
-# modulo-180 LINE ALIGNMENT that picks the ±90° axis is still rock-solid in
-# that regime, so when the page is clearly sideways (|angle| ≈ 90°) AND it is
-# a real page (≥ 3 detected text-line bands) we rotate anyway rather than
-# store a sideways copy.  This only loosens the gate on the specific
-# orientation class that failed; blank / low-ink / upright photos keep the
-# strict confidence-only behaviour.
-_SIDEWAYS_MIN_BASIS = 3
+
 
 def _normalize_orientation(data: bytes, ext: str) -> bytes:
-    """Make an uploaded page photo upright (EXIF + deterministic deskew).
+    """Bake the EXIF Orientation tag into the pixels (deterministic EXIF only).
 
-    Phone photos are frequently stored sideways/upside-down:
-      * with an EXIF Orientation tag (6/8 = 90°, 3 = 180°) instead of
-        rotated pixels, or
-      * with NO / a WRONG tag (flat-sheet scans, apps that strip metadata),
-        so the pixels themselves are rotated.
-    Browsers render the preview upright from the tag, but the LLM vision
-    engine, the OCR pipeline and the Annoter read the RAW pixels — without
-    this they see a rotated copy and grade/annotate the wrong orientation.
+    Phone photos are frequently stored sideways/upside-down with an EXIF
+    Orientation tag (6/8 = 90°, 3 = 180°) instead of rotated pixels.  The
+    browser preview and the in-app lightbox both apply that tag, but the LLM
+    vision engine, the OCR pipeline and the Annoter read the RAW stored
+    pixels — so the tag must be baked into the pixels at upload for the AI to
+    read the copy in the orientation the teacher actually sees.
 
-    Two-step fix, applied at upload so the stored file is upright for every
-    consumer (LLM, OCR, UI thumbnails, history, downloads):
-      1. EXIF transpose (cheap, reliable when the tag is present).
-      2. Deterministic orientation estimate (``app.pose``): modulo-180 line
-         alignment + 0°/180° hampes/majuscules asymmetry.  EXIF is IGNORED
-         by the estimator itself — it works on the pixels, so it also catches
-         missing / wrong EXIF tags.  The rotation is applied when EITHER the
-         0°/180° flip signal is strong enough (confidence ≥ threshold) AND the
-         angle is non-negligible — so a wrong flip is never forced — OR the
-         page is clearly sideways (|angle| ≈ 90°) AND it is a real page (≥ 3
-         detected text-line bands): the ±90° axis is locked by line alignment
-         and even a faint hampes/majuscules signal is then safe enough to act
-         on.  Blank / low-ink / upright photos keep the strict
-         confidence-only behaviour.
+    2026-12-13 — the deterministic pixel "deskew" that used to run after the
+    EXIF transpose (``app.pose``) was REMOVED.  It oscillated on real grid /
+    ruled / red-margin copies: given an already-upright page it would
+    confidently re-estimate "rotate ±90°" and store a correct photo sideways
+    (the double-rotation bug — see references/photo-orientation.md).  The
+    HUMAN is the orientation authority: the upload lightbox offers manual
+    ↻ 90° rotation and ✂ crop, and whatever the teacher has arranged there is
+    what gets uploaded.  EXIF transposition stays because it is DETERMINISTIC
+    (it reproduces exactly what the phone/browser display, it does not guess)
+    and is what keeps unrotated phone photos upright for the AI.  A photo
+    whose PIXELS are genuinely rotated but carries no/1 EXIF tag is now stored
+    as-is: the teacher rotates it in the lightbox before submitting.
 
-    Re-encoded in the SAME format (JPEG/PNG/WebP) ONLY when a correction was
-    actually applied; otherwise the original bytes are returned untouched
-    (no re-encode, no quality loss, faster).  Images without ink, or formats
-    we cannot re-encode (gif/heic/tiff/…), are returned UNCHANGED.  This
-    helper NEVER raises.
+    Re-encoded in the SAME format (JPEG/PNG/WebP) ONLY when the EXIF tag
+    actually required a pixel change; otherwise the original bytes are
+    returned untouched (no re-encode, no quality loss, faster).  Formats we
+    cannot re-encode (gif/heic/tiff/…) are returned UNCHANGED.  This helper
+    NEVER raises.
     """
     if ext not in ("jpg", "jpeg", "png", "webp"):
         return data
     try:
         import io
         from PIL import Image, ImageOps
-        from . import pose
         im = Image.open(io.BytesIO(data))
         im.load()
-        changed = False
-        # -- Step 1: EXIF orientation (cheap, reliable when the tag is set)
-        if im.getexif().get(_EXIF_ORIENTATION, 1) != 1:
-            if im.mode in ("RGBA", "LA", "P"):
-                im = im.convert("RGBA")
-            elif im.mode not in ("RGB", "L"):
-                im = im.convert("RGB")
-            ImageOps.exif_transpose(im, in_place=True)
-            changed = True
-        # -- Step 2: deterministic deskew / missing-EXIF detection
-        est = pose._estimate_from_image(im, target_w=700)
-        angle = est["angle_ccw"]
-        # Apply when the 0°/180° flip signal is strong (high confidence)…
-        if est["confidence"] >= _POSE_MIN_CONFIDENCE and abs(angle) >= 0.5:
-            im = pose.rotate_ccw(im, angle)
-            changed = True
-        # …or when the page is clearly SIDEWAYS (|angle| ≈ 90°) and is a real
-        # page (≥ 3 line bands): the ±90° axis is locked by line alignment,
-        # so even a faint hampes/majuscules signal is safe enough to act on.
-        elif (abs(angle) >= 80.0
-                and est.get("n_bands", 0) >= _SIDEWAYS_MIN_BASIS):
-            im = pose.rotate_ccw(im, angle)
-            changed = True
-        if not changed:
+        # EXIF orientation (deterministic: applies the camera's own tag).
+        if im.getexif().get(_EXIF_ORIENTATION, 1) == 1:
             return data
+        if im.mode in ("RGBA", "LA", "P"):
+            im = im.convert("RGBA")
+        elif im.mode not in ("RGB", "L"):
+            im = im.convert("RGB")
+        ImageOps.exif_transpose(im, in_place=True)
         # -- Re-encode in the original format
         fmt = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP"}[ext]
         out = io.BytesIO()
