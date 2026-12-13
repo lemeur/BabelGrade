@@ -61,7 +61,8 @@ jobs:
                    test_ui_language_prompt test_p0_state_i18n_js \
                    test_db_migrations test_db_restore \
                    test_batch_eval_db test_batch_eval_matching \
-                   test_batch_eval_endpoints test_llm_retry; do
+                   test_batch_eval_endpoints test_llm_retry \
+                   test_session_sweep_throttle; do
             echo "=== $t ==="
             python tests/$t.py
           done
