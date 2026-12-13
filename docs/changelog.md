@@ -8,6 +8,51 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-13 — Chaîne CI/CD Docker vers GHCR + installation utilisateur multi-arch
+
+Livraison de la mission « automatiser build + publication Docker vers GHCR »
+(4 commits `fc4b83a` → `81aaf80` sur `main`) :
+
+- **`.github/workflows/docker-publish.yml`** (nouveau) : push tag `v*` →
+  `ghcr.io/lemeur/babelgrade:<version>` (sans `latest`) ; push `main` →
+  `:latest` + `sha-<short>` ; `workflow_dispatch`. `permissions`
+  `contents: read` / `packages: write`, `GITHUB_TOKEN` seul secret.
+  Buildx + **QEMU multi-arch `linux/amd64,linux/arm64`** (choix 2026-12-13 :
+  la VM de dev gx10-3b31 est ARM64 → image native testable localement ;
+  l'amd64-only initial provoquait `exec format error` en crash-loop ici).
+  Cache GHA `type=gha,mode=max`, metadata-action (tags + labels OCI).
+- **`compose.prod.yml`** (nouveau) : install utilisateur SANS build local —
+  `image: ghcr.io/lemeur/babelgrade:latest`, volume nommé `babelgrade-data`
+  (`/app/data` = SQLite + uploads + cache Whisper), `restart: unless-stopped`,
+  port `${BABELGRADE_PORT:-8090}`, `env_file: .env` optionnel, endpoints LLM +
+  compte first-boot en valeurs par défaut non sensibles.
+- **README** : section *Quick start → Option A Docker* = les 3 étapes
+  utilisateur (récupérer compose.prod.yml + .env.example → `cp` et ajuster
+  au minimum `BABELGRADE_LLM_BASE` → `docker compose -f compose.prod.yml up -d`).
+- **Dockerfile** : retrait `COPY docs` (non servi au runtime depuis
+  2026-11, docs = GitHub Pages) ; `.dockerignore` élargi ; `run.sh` avec
+  `chown /app/data` défensif si démarrage root (bind mounts).
+- **`docs/releasing.md`** : section **5b** GHCR — le package existe et est
+  **Public** (vérifié 2026-12-13 : manifest GHCR lisible anonymement HTTP 200)
+  → `docker pull` sans credentials ; le seul éventuel action manuelle =
+  créer le tag versionné si on veut épingler (le tag `v0.4.0` a été poussé
+  avant l'existence du workflow → aucune image `0.4.0` publiée, uniquement
+  `:latest` + `sha-*`). `make_bundle.sh` inclut `compose.prod.yml`.
+- **Fixes pré-existants découverts en chemin** : import `Path` inutilisé
+  (`test_data_export_import_ui`, depuis le lot export/import) et assertions
+  registry `== [1, 2]` obsolètes dans `test_batch_eval_db` (migrations v3/v4
+  postérieures) → dynamisées sur `SCHEMA_VERSION` (même convention que
+  `test_db_restore.py`).
+- **Validations réelles** : build local amd64+arm64 natif OK, conteneur
+  healthy (DB v4, index 200, `/api/health` ok) ; `docker pull
+  ghcr.io/lemeur/babelgrade:latest` sur la VM ARM64 = image arm64 tirée,
+  conteneur **healthy** (le bug `exec format error` est résolu par le
+  multi-arch) ; manifest index multi-arch public confirmé.
+- ⚠️ **Flaky CI connu** : le run CI de `81aaf80` (commit ne touchant que le
+  workflow YAML + releasing.md) est tombé en « In-process suites » alors que
+  les 13 suites passent 13/13 en local sur le même commit — flaky de charge
+  (famille `test_p8_home` documentée dans le skill) ; re-run = solution.
+
 ## 2026-12-13 — Test de régression du throttle de session (write-lock WAL)
 
 Le fix de write-lock de 2026-12-12 (throttle du sliding-expiry à 1×/h dans
