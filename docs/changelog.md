@@ -8,6 +8,52 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-13 — En-tête de copie : extraction des métadonnées visuelles
+
+Une copie écrite commence souvent par un en-tête écrit par l'élève (son nom,
+la classe, le type d'exercice, parfois l'enseignant / la date / le titre).
+Avant, la transcription OCR empilait tous ces mots au même titre que la
+production. Désormais le pipeline les **extrait et les met en évidence** :
+
+**Pipeline (`app/ocr.py`)** — après la transcription LLM vision (inchangée),
+un **pass texte seul** `extract_copy_header()` relit les lignes transcrites
+et renvoie `{student_name, class_name, exercise_type, teacher_name, date,
+title, header_lines}` (indices globaux des lignes d'en-tête, porte 120
+caractères — jamais de ligne de réponse). `exercise_type` est normalisé sur
+les 4 codes canoniques par `normalize_exercise_type()`
+(`comprehension_ecrite/orale`, `expression_ecrite/orale`). Persistance =
+`ocr_json.header`. **Best-effort** : échec du LLM → `header: null`, la
+transcription et le job OCR passent quand même (vérifié : 1 appel texte,
+`max_tokens=400`, `thinking_budget=400`, lignes capping 60).
+Contrôle réel (2026-12-13) : sur la vraie copie manuscrite sub 1007, le LLM
+lit `student_name="Sherine Ghazal"`, `class_name="Seconde 8"`,
+`header_lines=[0,1,2]` — l'énoncé reste intact dans le corps.
+
+**Rapport (UI)** — `jobs._copy_text_basis()` porte `copy_text.header` +
+`copy_text.header_lines` (indices globaux sur le texte écrasé, même ordre
+que `ocr_text`). La carte « Transcription de la copie » rend un **bloc
+en-tête** (fond ambre, lignes étiquetées Élève / Classe / Exercice /
+Enseignant(e) / Date / Sujet + mention « à vérifier — l'IA s'en sert pour
+identifier l'élève ») au-dessus du texte, et **teinte les lignes
+d'en-tête** dans la transcription brute (`.ct-hdr` + tag « en-tête »).
+Passe historique (`histCopyTextOf`) et re-rendu du poll OCR
+(`copyTextPoll`) partagent `ctOcrPayload()`. 13 clés i18n × 4 langues
+(`rep.header*`, `rep.ex.{ec,oc,ee,oe}`).
+
+**Traitement par lot (`app/matching.py`)** — l'en-tête devient l'évidence
+**la plus forte** de l'appariement élève-travail : `_evidence()` collecte
+`header` (nom/classe/exercice) ; la heuristique auto-candidature un nom de
+roster présent dans le nom de l'en-tête (score 1.0, via « en-tête de la
+copie ») — direction conservative seule (`_name_in_text(roster, header)`),
+un nom mal lu retombe sur le pass LLM ; le prompt match expose l'en-tête
+comme évidence. Jamais d'auto-link au-delà de la règle existante.
+
+**Tests** — `tests/test_copy_header.py` (in-process, 26 checks, ajouté à la
+CI) + `tests/test_copy_header_ui.py` (live Playwright, 13 checks, rendu du
+bloc + teintage). Branches : `feat/copy-header`.
+
+---
+
 ## 2026-12-13 — Photo orientation : retrait du deskew auto (l'humain décide)
 
 Le « deskew » déterministe (`app.pose`, estimation d'orientation des pixels

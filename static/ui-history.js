@@ -490,7 +490,7 @@ async function histCopyTextOf(s,subId){
   if(!s||!subId||s.kind!=='written')return null;
   if((s.payload_meta&&s.payload_meta.page_paths||[]).length){
     let ocrSt=null;try{ocrSt=await api(`/api/submissions/${subId}.ocr`);}catch(e){}
-    if(ocrSt&&ocrSt.ocr&&ocrSt.ocr.pages)return {mode:'ocr',text:ctTextOfOcr(ocrSt.ocr)};
+    if(ocrSt&&ocrSt.ocr&&ocrSt.ocr.pages)return window.ctOcrPayload?ctOcrPayload(ocrSt.ocr):{mode:'ocr',text:ctTextOfOcr(ocrSt.ocr)};
     if(ocrSt&&ocrSt.running)return {mode:'running',job_id:ocrSt.job_id};
     return {mode:'none'};
   }

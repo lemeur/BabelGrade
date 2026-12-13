@@ -329,8 +329,24 @@ def _copy_text_basis(sub_id: int | None) -> dict | None:
                 for ln in pg.get("lines") or []:
                     if (ln.get("text") or "").strip():
                         lines.append(ln["text"])
+            # Copy header (2026-12-13): metadata written at the top of the
+            # copy (student / class / exercise type / date) — extracted by a
+            # cheap text LLM pass at OCR time and surfaced separately so the
+            # transcription card can show it apart from the student's text.
+            header = ocr.get("header")
+            if not isinstance(header, dict):
+                header = None
+            # `header_lines` = GLOBAL indices over the flattened `lines`
+            # list above (same flattening order as ocr.extract_copy_header),
+            # so the UI can tint exactly those lines in the transcription.
+            header_lines = []
+            if header:
+                header_lines = [k for k in (header.get("header_lines") or [])
+                                if isinstance(k, int) and 0 <= k < len(lines)]
             return {"mode": "ocr",
-                    "text": "\n".join(lines).strip() or None}
+                    "text": "\n".join(lines).strip() or None,
+                    "header": header,
+                    "header_lines": header_lines}
         with db._LOCK:
             row = db._conn().execute(
                 "SELECT id FROM jobs WHERE submission_id=? AND kind='ocr' "
@@ -342,8 +358,10 @@ def _copy_text_basis(sub_id: int | None) -> dict | None:
     # text-only copy (pasted text) OR a text-layer PDF (pages were extracted
     # to text but not rendered to JPEGs -> nothing to OCR): the text IS the
     # basis. Must NOT report "none"/"running" for a text-layer PDF, or the UI
-    # would offer a pointless "Run OCR".
-    return {"mode": "text", "text": (sub.get("payload_path") or "").strip() or None}
+    # would offer a pointless "Run OCR". No header: there is no OCR blob to
+    # extract it from (the card simply omits the header block).
+    return {"mode": "text", "text": (sub.get("payload_path") or "").strip() or None,
+            "header": None, "header_lines": []}
 
 
 def _report_payload(analysis_id: int, *, parsed: bool = True,
