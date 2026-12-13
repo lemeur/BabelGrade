@@ -89,46 +89,46 @@ for tilt in [8, -12]:
     check(f"tilt {tilt:+4}: angle within 0.5°", err < 0.5,
           f"est={r['angle_ccw']:.2f} err={err:.2f} conf={r['confidence']:.2f}")
 
-# --- 3. _normalize_orientation end-to-end ------------------------------------
-print("--- _normalize_orientation ---")
+# --- 3. _normalize_orientation end-to-end (EXIF-only contract, 2026-12-13) --
+# The deterministic pixel deskew was REMOVED: the human (lightbox ↻/✂) is the
+# orientation authority.  _normalize_orientation now only bakes a real EXIF
+# Orientation tag into the pixels (deterministic) and otherwise returns the
+# ORIGINAL BYTES untouched.
+print("--- _normalize_orientation (EXIF-only) ---")
 # 3a. upright photo, no tag -> byte-identical (no re-encode)
 data_up = to_jpeg(up)
 check("upright no-tag: byte-identical passthrough",
       _normalize_orientation(data_up, "jpg") == data_up)
 
-# 3b. 180°-rotated pixels, no tag -> corrected + re-encoded
+# 3b. 180°-rotated pixels, no tag -> NOT auto-corrected anymore (kept as-is;
+#     the teacher rotates in the lightbox).  This is the documented behavior
+#     that replaced the oscillating deskew.
 P180 = up.rotate(180, resample=Image.BICUBIC, expand=True, fillcolor=(255, 255, 255))
 data180 = to_jpeg(P180)
 out180 = _normalize_orientation(data180, "jpg")
-check("180° pixels: bytes changed (corrected + re-encoded)", out180 != data180)
-im180 = Image.open(io.BytesIO(out180))
-check("180° pixels: size unchanged", im180.size == P180.size, str(im180.size))
-# the re-encoded file must read as upright again -> re-estimating gives ~0°
-r180 = estimate_orientation(out180)
-check("180° pixels: result reads upright (~0°)", abs(r180["angle_ccw"]) < 0.5,
-      f"angle={r180['angle_ccw']:.2f}")
+check("180° pixels no-tag: kept as-is (no auto deskew)", out180 == data180)
 
-# 3c. 90° CW-rotated pixels, no tag -> corrected; portrait restored
+# 3c. 90° CW-rotated pixels, no tag -> kept as-is
 P90 = up.rotate(-90, resample=Image.BICUBIC, expand=True, fillcolor=(255, 255, 255))
-out90 = _normalize_orientation(to_jpeg(P90), "jpg")
-im90 = Image.open(io.BytesIO(out90))
-check("90° CW pixels: corrected (bytes differ)", out90 != to_jpeg(P90))
-check("90° CW pixels: back to near-square upright size",
-      abs(im90.size[0] - P90.size[1]) <= 4 and abs(im90.size[1] - P90.size[0]) <= 4,
-      f"{im90.size} vs {P90.size}")
+check("90° CW pixels no-tag: kept as-is",
+      _normalize_orientation(to_jpeg(P90), "jpg") == to_jpeg(P90))
 
-# 3d. blank page (no ink) -> byte-identical, never rotated
+# 3d. 180°-rotated pixels WITH an EXIF tag 3 -> baked (deterministic), upright
+P180e = up.rotate(180, resample=Image.BICUBIC, expand=True, fillcolor=(255, 255, 255))
+b180e = io.BytesIO()
+ex = P180e.getexif()
+ex[0x0112] = 3
+P180e.save(b180e, "JPEG", quality=90, exif=ex.tobytes())
+out180e = _normalize_orientation(b180e.getvalue(), "jpg")
+check("180° pixels + EXIF 3: corrected (bytes differ)", out180e != b180e.getvalue())
+im180e = Image.open(io.BytesIO(out180e))
+check("180° pixels + EXIF 3: tag baked", im180e.getexif().get(0x0112, 1) == 1,
+      str(im180e.getexif().get(0x0112)))
+check("180° pixels + EXIF 3: size unchanged", im180e.size == P180e.size, str(im180e.size))
+
+# 3e. blank page (no ink, no tag) -> byte-identical, never rotated
 blank = to_jpeg(Image.new("RGB", (800, 1000), (250, 250, 250)))
 check("blank page: byte-identical", _normalize_orientation(blank, "jpg") == blank)
-
-# 3e. PNG round-trip: 180°-rotated PNG corrected, format preserved
-P180p = up.rotate(180, resample=Image.BICUBIC, expand=True, fillcolor=(255, 255, 255))
-b = io.BytesIO(); P180p.save(b, "PNG")
-data_png = b.getvalue()
-out_png = _normalize_orientation(data_png, "png")
-check("PNG 180°: corrected", out_png != data_png)
-im_png = Image.open(io.BytesIO(out_png))
-check("PNG 180°: still PNG", im_png.format == "PNG", str(im_png.format))
 
 # 3f. garbage / non-image -> no raise, original bytes back
 check("garbage bytes: no raise, original returned",
