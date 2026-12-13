@@ -8,6 +8,19 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-13 — Test de régression du throttle de session (write-lock WAL)
+
+Le fix de write-lock de 2026-12-12 (throttle du sliding-expiry à 1×/h dans
+`user_by_session_token` + `wal_checkpoint(TRUNCATE)` au boot) n'avait PAS de
+test de régression : un refactoring qui ré-introduirait un write par requête
+ne ferait tomber aucun test. `tests/test_session_sweep_throttle.py`
+(hérmétique, DB throwaway, ajouté à la liste in-process CI) verrouille le
+comportement : (1) appel à froid = sweep + armeture du timer ; (2) 5 appels
+« chauds » dans l'intervalle = **zéro écriture** (created_at intact) ;
+(3) une session expirée est refusée ET purgée par le check cutoff **read-only**
+alors que le throttle est actif ; (4) token inconnu = pure lecture, pas de
+sweep ; (5) intervalle écoulé → sweep re-armé. 9/9 checks.
+
 ## 2026-12-12 — Étape 3 du lot comptes : export / import de données par compte
 
 La 3ᵉ étape demandée (après l'audit + le panneau Comptes) : un enseignant
