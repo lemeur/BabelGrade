@@ -5,7 +5,8 @@ equivalent live in THIS module (+ the connector). The 7 entity modules and
 the rest of the app only ever use:
   * dialect.json_num / json_text_eq / json_text — JSON column access
   * LOWER()-based ordering (portable, replaced `COLLATE NOCASE`)
-  * plain `?` placeholders (the adapter rewrites them for PostgreSQL)
+  * plain `?` placeholders (the engine's `named()` rewrites them for
+    SQLAlchemy's named-parameter binding, both backends)
 
 Backends:
   * SQLite (default — file in data/), zero behaviour change
@@ -123,7 +124,7 @@ def translate_ddl(sql: str, sqlite: bool) -> str:
 # keeps the SAME behaviour (raw_markdown NULL → '' on insert) and a stable
 # pg_get_triggerdef for verify()'s DDL check.
 PG_TRIGGER_ANALYSES_RAW_DEFAULT = (
-    "CREATE FUNCTION analyses_raw_default() RETURNS trigger AS "
+    "CREATE OR REPLACE FUNCTION analyses_raw_default() RETURNS trigger AS "
     "$babelgrade$"
     "\nBEGIN\n"
     "  UPDATE analyses SET raw_markdown = '' WHERE id = NEW.id;\n"
@@ -145,8 +146,13 @@ def pg_trigger_statements() -> list[str]:
 
 
 def pg_trigger_exists(conn, trigger_name: str) -> bool:
+    """SQLAlchemy `text()` + `:n` binding: works on a raw SA connection
+    (`eng.connect()` in the PG boot path) AND on the `PGConn` bridge, which
+    normalises a `TextClause` to its SQL string (named bindings pass through
+    the `?`-rewriter untouched when args is a mapping)."""
+    from sqlalchemy import text
     return conn.execute(
-        "SELECT 1 FROM pg_trigger WHERE tgname=%(n)s AND NOT tgisinternal",
+        text("SELECT 1 FROM pg_trigger WHERE tgname=:n AND NOT tgisinternal"),
         {"n": trigger_name},
     ).fetchone() is not None
 

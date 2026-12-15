@@ -29,7 +29,15 @@ def db_status_route():
     except Exception:
         log.exception("db status failed")
         raise HTTPException(500, "database status unavailable")
-    status["snapshots"]["list"] = db_snap.list_snapshots(db.DB_PATH)
+    status["backend"] = db._engine.backend_label()
+    if db.DB_PATH is not None:
+        status["snapshots"]["list"] = db_snap.list_snapshots(db.DB_PATH)
+    else:
+        # PostgreSQL: file snapshots + restore arrive with lot 2 (logical
+        # dump). The status shape keeps the key so the panel renders; the
+        # inventory is empty and `restore_available` flags the capability.
+        status["snapshots"]["list"] = []
+        status["restore_available"] = False
     return status
 
 
@@ -52,6 +60,12 @@ def db_restore_route(payload: dict):
     """
     if (payload.get("confirm") or "").strip() != "RESTORE":
         raise HTTPException(422, 'confirmation required: send {"confirm": "RESTORE"}')
+    if db.DB_PATH is None:
+        # PostgreSQL: snapshot + restore are lot 2 (logical dump + DROP
+        # SCHEMA re-import). Until then the contract stays user-visible
+        # (confirmation required) but the capability is not implemented.
+        raise HTTPException(501, "restore is not available on the "
+                                 "PostgreSQL backend yet (lot 2)")
     name = str(payload.get("name") or "")
     db_name = db.DB_PATH.name
     if not name.startswith(db_name + ".") or not any(

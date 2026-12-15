@@ -1,13 +1,26 @@
-"""SQLite persistence — package.
+"""BabelGrade persistence — package (SQLite default, PostgreSQL opt-in).
 
-The connector (DB_PATH, _LOCK, _conn, now_iso, owner scoping, init_db
-+ migrations) lives here. Per-entity CRUD lives in sibling modules:
+The connector lives here. **Backends** (plan-db-portability D2/D6):
 
+  * **SQLite** (default, `data/babelgrade.db`): the legacy thread-local
+    sqlite3 connector (`_conn`, RLock, inode restore-detection, WAL pragmas).
+    Byte-identical behaviour — the app's call sites run unchanged on the
+    proven path.
+  * **PostgreSQL** (opt-in via `BABELGRADE_DB_URL`, e.g.
+    `postgresql+psycopg://user:pw@host:5432/babelgrade`): the SQLAlchemy
+    Core engine (`engine.py`) is the backend. `_conn()` returns a thin
+    `PGConn` calling-style bridge so the call sites run on PG while the lot-1
+    conversion of them to `db_conn()` + native named parameters proceeds.
+
+Per-entity CRUD lives in sibling modules:
   rubrics.py / students.py / assignments.py / submissions.py
   analyses.py / annotations.py / jobs.py
-
 Every name is re-exported below so each existing `db.*` call site keeps
 working unchanged — the entity modules are the single source of truth.
+
+New D2 intermédiation handles (both backends, from `engine.py`):
+  `db_conn()` / `db_tx()` — per-request/pooled connection, commit on exit,
+  rollback on error; `named()` — `?` → `:pN` translation; `backend_label()`.
 
 Versioned migrations (2026-12-05, docs/plan-migrations.md lot 1):
   migrations.py    registry table + forward-only runner (SCHEMA_VERSION)
@@ -21,6 +34,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import engine as _engine  # SQLAlchemy Core connector (D2)
 from . import migrations as _mig  # versioned migration registry (lot 1)
 
 # BABELGRADE_DB_PATH (test env override): point the app at a throwaway DB without
@@ -32,7 +46,21 @@ _LOCK = threading.RLock()
 _local = threading.local()
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
+    """A DB handle for the current thread.
+
+    SQLite (default): the legacy thread-local sqlite3 connection — unchanged
+    (RLock + inode restore-detection + per-connection WAL/busy_timeout
+    pragmas). The whole app + the in-process test suites run on this path
+    byte-identically to before the portability work.
+
+    PostgreSQL: a fresh pooled connection (via the SQLAlchemy engine) wrapped
+    in a `PGConn` calling-style bridge (lot-1 C2 will move call sites off it
+    to `db_conn()` + native named parameters, at which point this branch
+    goes away).
+    """
+    if _engine.IS_POSTGRES:
+        return _engine.PGConn(_engine._engine().connect())
     conn = getattr(_local, "conn", None)
     # 2026-12-05 (plan-migrations lot 2): a DB RESTORE replaces the file on
     # disk (os.replace) — a cached connection would keep the OLD inode.
@@ -112,6 +140,9 @@ def _rubric_scoped(alias: str = "r") -> tuple[str, list]:
 
 
 def init_db() -> None:
+    if _engine.IS_POSTGRES:
+        _init_db_postgres()
+        return
     with _LOCK:
         c = _conn()
         # V5-C1 (2026-11-24): switch the DB to WAL journal mode — PERSISTENT
@@ -196,6 +227,62 @@ def _migrate_multiuser() -> None:
         # rubrics: backfill only the NON-preset ones (presets stay shared).
         c.execute("UPDATE rubrics SET owner_id=? "
                   "WHERE owner_id IS NULL AND is_preset=0", (owner_id,))
+        c.commit()
+
+
+def _init_db_postgres() -> None:
+    """PostgreSQL boot path (plan-db-portability D2/D3/D6).
+
+    SQLite keeps its proven executescript DDL + one-shot path
+    (byte-identical, zero regression). A fresh PG install builds its schema
+    from the shared MetaData (D3): all 12 app tables at the current v4 shape
+    + the `migrations` registry + the single analyzes trigger (PG twin of the
+    SQLite inline trigger). Existing PG rows (re-boot / post-restore) are
+    untouched: `create_all` only creates MISSING objects.
+
+    After the DDL, the same forward-only migration runner + owner backfill as
+    SQLite run on the PG connection — the registry stamps the v1..v4 chain
+    exactly as on SQLite, so the fail-safe "DB newer than the image" and the
+    snapshot-before-migration contract are backend-agnostic.
+    """
+    _engine.ensure_database()          # create the target PG db if missing
+    eng = _engine._engine()
+    _schema.create_all(eng)            # D3: MetaData DDL, idempotent
+    with eng.connect() as c:
+        need_trigger = not _dialect.pg_trigger_exists(
+            c, "trg_analyses_raw_default")
+    if need_trigger:
+        _schema.create_trigger(eng)    # PG twin of the SQLite inline trigger
+    # Forward-only migrations + owner backfill, on the bridge connection the
+    # rest of the app uses. `_migrate_multiuser` is idempotent (owner_id IS
+    # NULL backfill) — a fresh PG base has no users yet, so it is a no-op
+    # until the first account registers (bootstrap_admin re-runs it, as on
+    # SQLite).
+    with _LOCK:
+        c = _conn()
+        _mig.ensure_registry(c)
+        _mig.apply_migrations(c)
+        _ensure_owner_columns_pg()
+        _migrate_multiuser()
+
+
+def _ensure_owner_columns_pg() -> None:
+    """owner_id backfill (PG twin of `_ensure_owner_columns`).
+
+    A fresh PG base already has owner_id from the MetaData DDL; this only
+    matters if a PG base was created before the column existed (legacy
+    manual installs). `ALTER TABLE … ADD COLUMN IF NOT EXISTS` is PG-native
+    and portable-safe; SQLite's `ADD COLUMN` (no IF NOT EXISTS) stays in
+    `_ensure_owner_columns`.
+    """
+    with _LOCK:
+        c = _conn()
+        for tbl in ("rubrics", "students", "assignments", "submissions",
+                    "analyses", "annotations", "jobs"):
+            if "owner_id" not in _dialect.table_columns(
+                    c, tbl, _engine.IS_SQLITE):
+                c.execute(
+                    f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS owner_id INTEGER")
         c.commit()
 
 
@@ -555,6 +642,9 @@ def _init_schema() -> None:
 # E402 suppressed for this file only (ruff.toml): these imports MUST run
 # after the connector definitions above, because the submodules pull
 # _LOCK/_conn/now_iso/_owner/_scoped from this package namespace.
+
+from . import dialect as _dialect  # noqa: E402  (PG trigger twin, lot 1)
+from . import schema as _schema    # noqa: E402  (MetaData DDL, D3)
 
 from .rubrics import (
     delete_rubric, get_rubric, list_rubrics, rubric_matches_mode,

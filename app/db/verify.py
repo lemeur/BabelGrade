@@ -26,6 +26,7 @@ import sqlite3
 
 from . import migrations as _mig
 from . import schema_spec as spec
+from . import engine as _engine
 
 _OWNED_NO_OWNER_EXCEPT_PRESET = ("students", "assignments", "submissions",
                                  "analyses", "annotations", "jobs")
@@ -158,6 +159,17 @@ def check_integrity(c: sqlite3.Connection) -> dict:
                         "journal_mode": jm}}
 
 
+def _live_table_names(c) -> set:
+    """The live user table names (portable: `sqlite_master` SQLite /
+    `information_schema.tables` PG)."""
+    if _engine.IS_SQLITE:
+        return {r[0] for r in c.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+    return {r[0] for r in c.execute(
+        "SELECT table_name FROM information_schema.tables "
+        "WHERE table_schema='public'")}
+
+
 def check_coherence(c: sqlite3.Connection) -> dict:
     """Check 6 — business coherence (owner backfill, orphan analyses).
 
@@ -166,8 +178,7 @@ def check_coherence(c: sqlite3.Connection) -> dict:
     """
     warnings = []
     details = {}
-    live = {r[0] for r in c.execute(
-        "SELECT name FROM sqlite_master WHERE type='table'")}
+    live = _live_table_names(c)
     if "users" in live:
         users = c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         if users:
@@ -196,7 +207,31 @@ def check_coherence(c: sqlite3.Connection) -> dict:
 
 
 def verify(c: sqlite3.Connection) -> dict:
-    """Run all checks (read-only). Returns the structured report D3."""
+    """Run all checks (read-only). Returns the structured report D3.
+
+    SQLite runs the full 6-check suite (the proven lot-1/2 mechanism).
+    PostgreSQL runs the portable subset now (registry + coherence, both
+    backend-agnostic SQL) and marks the deep checks (live-vs-spec types,
+    named indexes, trigger DDL, WAL) as lot-2 work — the plan defers the
+    PG catalog introspection to lot 2. A PG connection must not crash the
+    admin panel with a `sqlite_master` PRAGMA.
+    """
+    if _engine.IS_POSTGRES:
+        parts = [_verify_registry_pg(c), _verify_backend_pg(c)]
+        parts.append(check_coherence(c))
+        rep = {
+            "ok": all(p["ok"] for p in parts),
+            "blocking": [f"{msg}" for p in parts for msg in p["blocking"]],
+            "warnings": [f"{msg}" for p in parts for msg in p["warnings"]],
+            "details": {
+                "registry": parts[0]["details"],
+                "index_triggers": {"backend": "postgres",
+                                   "note": "deep checks: lot 2"},
+                "integrity": {"backend": "postgres"},
+                "coherence": parts[2]["details"],
+            },
+        }
+        return rep
     parts = [check_registry(c), check_schema(c), check_index_triggers(c),
              check_integrity(c), check_coherence(c)]
     rep = {
@@ -212,3 +247,33 @@ def verify(c: sqlite3.Connection) -> dict:
         },
     }
     return rep
+
+
+def _verify_registry_pg(c) -> dict:
+    """Check 1 (portable) — the `migrations` registry on PostgreSQL."""
+    blocking = []
+    if not _mig.applied_versions(c):
+        # table may be missing (fresh, pre-registry) → same as SQLite's
+        # "registry: table missing" blocking class
+        from . import dialect as _d
+        if not _d.table_exists(c, "migrations", _engine.IS_SQLITE):
+            blocking.append("registry: table `migrations` missing")
+    applied = sorted(_mig.applied_versions(c))
+    details = {
+        "applied": applied,
+        "schema_version": _mig.SCHEMA_VERSION,
+        "complete": (applied == list(range(1, _mig.SCHEMA_VERSION + 1))),
+    }
+    return {"ok": not blocking, "blocking": blocking, "warnings": [],
+            "details": details}
+
+
+def _verify_backend_pg(c) -> dict:
+    """Backend liveness (portable) — the PG engine is reachable."""
+    blocking, warnings = [], []
+    try:
+        c.execute("SELECT 1")
+    except Exception as e:  # noqa: BLE001 - report, don't crash the panel
+        blocking.append(f"backend: PostgreSQL unreachable ({e.__class__.__name__})")
+    return {"ok": not blocking, "blocking": blocking, "warnings": warnings,
+            "details": {}}

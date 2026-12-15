@@ -13,11 +13,18 @@ Flow (called from init_db in app/db/__init__.py):
         schema state); its apply is a stamp, mirroring `alembic stamp`.
 
 Guarantee: each migration's schema work and its registry row commit in
-the SAME SQLite transaction (explicit BEGIN IMMEDIATE / COMMIT) — a DB
-can never end up with a schema change but no registry row, or the
-inverse. A failing migration rolls both back and raises: init_db fails,
-the app refuses to serve on a half-migrated DB (fail-safe, lot 2 adds
-the user-facing layer around this).
+the SAME transaction — a DB can never end up with a schema change but no
+registry row, or the inverse. A failing migration rolls both back and
+raises: init_db fails, the app refuses to serve on a half-migrated DB
+(fail-safe, lot 2 adds the user-facing layer around this).
+
+Backends (plan-db-portability): the runner is portable — on SQLite it
+uses `BEGIN IMMEDIATE` (exclusive write lock, the proven mechanism); on
+PostgreSQL the equivalent is a plain `BEGIN` (the pool + the DB's
+transaction lock serialise writers). The pre-migration safety snapshot
+is file-based (`VACUUM INTO`) on SQLite; the PostgreSQL logical-dump
+snapshot arrives with lot 2 — until then the runner flags
+`LAST_SNAPSHOT` instead of silently pretending.
 """
 import sqlite3
 from collections.abc import Callable
@@ -25,9 +32,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import dialect as _d
+from . import engine as _eng
+
 # Migration apply: schema work on a connection (registry row is written
 # by the runner, in the same transaction).
-Apply = Callable[[sqlite3.Connection], None]
+Apply = Callable[["sqlite3.Connection | _eng.PGConn"], None]
 
 
 def _now() -> str:
@@ -52,7 +62,7 @@ def _apply_v1(conn: sqlite3.Connection) -> None:
     return None
 
 
-def _apply_v2(conn: sqlite3.Connection) -> None:
+def _apply_v2(conn: "sqlite3.Connection | _eng.PGConn") -> None:
     """Batch-eval (2026-12-05): two additive columns on `submissions`.
 
     - `classroom`: the class a submission is FILED under, kept even when
@@ -68,14 +78,14 @@ def _apply_v2(conn: sqlite3.Connection) -> None:
     Both are plain ADD COLUMN (additive, idempotent) — safe without a
     snapshot. A fresh DB already has them from the CREATE TABLE DDL, so this
     apply is a no-op there and only stamps the registry row."""
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(submissions)")}
+    cols = _d.table_columns(conn, "submissions", _eng.IS_SQLITE)
     if "classroom" not in cols:
         conn.execute("ALTER TABLE submissions ADD COLUMN classroom TEXT")
     if "student_match_json" not in cols:
         conn.execute("ALTER TABLE submissions ADD COLUMN student_match_json TEXT")
 
 
-def _apply_v3(conn: sqlite3.Connection) -> None:
+def _apply_v3(conn: "sqlite3.Connection | _eng.PGConn") -> None:
     """Accounts (2026-12-12): a `role` column on `users`.
 
     - `role` ∈ 'user' | 'admin', default 'user'. The FIRST account ever
@@ -87,7 +97,7 @@ def _apply_v3(conn: sqlite3.Connection) -> None:
     - Additive (ADD COLUMN + a single idempotent backfill UPDATE) — safe
       without a hard snapshot; a fresh DB already has the column from the
       CREATE TABLE DDL, so this apply is a no-op there beyond stamping."""
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+    cols = _d.table_columns(conn, "users", _eng.IS_SQLITE)
     if "role" not in cols:
         conn.execute(
             "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
@@ -99,7 +109,7 @@ def _apply_v3(conn: sqlite3.Connection) -> None:
         "UPDATE users SET role='admin' WHERE id=(SELECT MIN(id) FROM users)")
 
 
-def _apply_v4(conn: sqlite3.Connection) -> None:
+def _apply_v4(conn: "sqlite3.Connection | _eng.PGConn") -> None:
     """Data export/import (2026-12-12): a per-owner import registry.
 
     Records every successful import (by the export's ``export_id``) so a user
@@ -140,22 +150,20 @@ CREATE TABLE IF NOT EXISTS migrations (
 """
 
 
-def ensure_registry(c: sqlite3.Connection) -> None:
-    """M000 — the registry itself (idempotent)."""
-    c.executescript(_REGISTRY_DDL)
+def ensure_registry(c: "sqlite3.Connection | _eng.PGConn") -> None:
+    """M000 — the registry itself (idempotent, portable: plain `CREATE TABLE
+    IF NOT EXISTS` runs on both backends through the engine)."""
+    c.execute(_REGISTRY_DDL)
     c.commit()
 
 
-def applied_versions(c: sqlite3.Connection) -> set[int]:
-    row = c.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name='migrations'"
-    ).fetchone()
-    if row is None:
+def applied_versions(c: "sqlite3.Connection | _eng.PGConn") -> set[int]:
+    if not _d.table_exists(c, "migrations", _eng.IS_SQLITE):
         return set()
     return {r[0] for r in c.execute("SELECT version FROM migrations")}
 
 
-def registry_state(c: sqlite3.Connection) -> dict:
+def registry_state(c: "sqlite3.Connection | _eng.PGConn") -> dict:
     """Compact registry summary (for /api/health + admin panel)."""
     have = sorted(applied_versions(c))
     return {
@@ -166,8 +174,8 @@ def registry_state(c: sqlite3.Connection) -> dict:
     }
 
 
-def _db_path_from(c: sqlite3.Connection) -> Path:
-    """The live database FILE of connection `c` (PRAGMA database_list,
+def _db_path_from(c: "sqlite3.Connection") -> Path:
+    """The live database FILE of a SQLite connection (PRAGMA database_list,
     'main'). Deriving it from the connection keeps the runner decoupled
     from the connector's DB_PATH module attribute (tests repoint it)."""
     row = c.execute("PRAGMA database_list").fetchone()
@@ -175,7 +183,43 @@ def _db_path_from(c: sqlite3.Connection) -> Path:
     return Path(row[2])
 
 
-def apply_migrations(c: sqlite3.Connection) -> list[int]:
+def _snapshot_before(c: "sqlite3.Connection | _eng.PGConn",
+                     pre_version: int, hard: bool) -> None:
+    """Pre-migration safety snapshot (D2/D4), backend-aware.
+
+    SQLite: `VACUUM INTO` on the live file (the proven lot-2 mechanism).
+    PostgreSQL: the logical-dump snapshot arrives with lot 2 — until then
+    the runner records a skip in `LAST_SNAPSHOT` (additive migrations keep
+    booting, flagged) and REFUSES destructive ones (fail-safe, nothing
+    modified).
+    """
+    from . import snapshots as _snap
+    if _eng.IS_SQLITE:
+        assert isinstance(c, sqlite3.Connection)
+        try:
+            _snap.snapshot_before(_db_path_from(c), pre_version, hard=hard)
+        except sqlite3.Error:
+            # VACUUM INTO needs the DB file; if it transiently fails on a
+            # soft migration we proceed flagged, on a hard one we surface it.
+            _snap.LAST_SNAPSHOT.update(
+                {"status": "insufficient_space",
+                 "skipped_reason": "snapshot read failed"})
+            if hard:
+                raise
+        return
+    # PostgreSQL (pre-lot-2): no file snapshot yet.
+    _snap.LAST_SNAPSHOT.update(
+        {"status": "insufficient_space",
+         "skipped_reason": "PostgreSQL snapshot: lot 2 (logical dump)"})
+    if hard:
+        raise RuntimeError(
+            "BabelGrade: this migration is destructive and the PostgreSQL "
+            "safety snapshot (lot 2) is not available on this image — "
+            "nothing was modified. Take a manual dump first "
+            "(pg_dump) or upgrade to an image that ships the PG snapshot.")
+
+
+def apply_migrations(c: "sqlite3.Connection | _eng.PGConn") -> list[int]:
     """Run all pending migrations (version > applied), each atomic with
     its registry row. Returns the list of versions applied this call
     (empty = boot no-op — no snapshot to take in lot 2)."""
@@ -196,24 +240,18 @@ def apply_migrations(c: sqlite3.Connection) -> list[int]:
         # additive migrations (may skip on short space, flagged), hard for
         # destructive ones (raises → app refuses to boot, nothing modified).
         pre_version = max(done) if done else 0
-        from . import snapshots as _snap  # lazy: snapshots imports migrations
-        try:
-            _snap.snapshot_before(_db_path_from(c), pre_version,
-                                  hard=m.destructive)
-        except sqlite3.Error:
-            # VACUUM INTO needs the DB file; if it transiently fails on a
-            # soft migration we proceed flagged, on a hard one we surface it.
-            _snap.LAST_SNAPSHOT.update(
-                {"status": "insufficient_space",
-                 "skipped_reason": "snapshot read failed"})
-            if m.destructive:
-                raise
+        _snapshot_before(c, pre_version, hard=m.destructive)
         # schema work + registry row in ONE transaction. (Any open
         # transaction from the boot path is flushed first; the runner
         # never starts one itself — the boot DDL above commits its own.)
         if c.in_transaction:
             c.execute("COMMIT")
-        c.execute("BEGIN IMMEDIATE")
+        if _eng.IS_SQLITE:
+            c.execute("BEGIN IMMEDIATE")
+        else:
+            # PostgreSQL: plain BEGIN (the transaction itself is the write
+            # lock; no IMMEDIATE equivalent, not needed).
+            c.execute("BEGIN")
         try:
             m.apply(c)
             c.execute("INSERT INTO migrations (version, name, applied_at) "
@@ -222,7 +260,7 @@ def apply_migrations(c: sqlite3.Connection) -> list[int]:
         except BaseException:
             try:
                 c.execute("ROLLBACK")
-            except sqlite3.Error:
+            except Exception:
                 pass
             raise
         applied_now.append(m.version)

@@ -3,11 +3,31 @@
 One compact, cheap read: registry state (check 1 only, ~ms) + snapshot
 inventory. The FULL verify() is on-demand (GET /api/admin/db/verify) so
 the health poll never runs the 6-check suite on every 4-second tick.
+
+Backends (plan-db-portability): SQLite reads a read-only FILE connection
+(`db_path` given); PostgreSQL (db_path is None) runs the same registry read
+on a pooled engine connection — the snapshot inventory is empty until lot 2
+(the PG logical-dump snapshot arrives then).
 """
 import sqlite3
 
 from . import migrations as _mig
 from . import snapshots as _snap
+
+
+def _pg_registry_state() -> dict:
+    """Registry state on the live PostgreSQL engine (read-only).
+
+    A `PGConn` bridge (the same calling-style `_conn()` uses on PG) so the
+    dialect helpers' positional `?` + list args parse — a raw SA connection
+    would reject the list params.
+    """
+    from . import engine as _engine
+    c = _engine.PGConn(_engine._engine().connect())
+    try:
+        return _mig.registry_state(c)
+    finally:
+        c.close()
 
 
 def db_status(db_path) -> dict:
@@ -19,7 +39,19 @@ def db_status(db_path) -> dict:
      "last_migration_snapshot": {"status": ..., "version": ...} | null}
 
     Read-only; a broken DB must not break /api/health — callers catch.
+    `db_path is None` selects the PostgreSQL branch.
     """
+    if db_path is None:
+        reg = _pg_registry_state()
+        return {
+            "schema_version": _mig.SCHEMA_VERSION,
+            "migrations": {
+                "applied": reg["applied"],
+                "complete": reg["complete"],
+            },
+            "snapshots": {"count": 0, "last": None},
+            "snapshot_skipped": _snap.LAST_SNAPSHOT.get("skipped_reason"),
+        }
     c = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         reg = _mig.registry_state(c)
