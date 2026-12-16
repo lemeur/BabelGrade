@@ -18,16 +18,13 @@ from . import snapshots as _snap
 def _pg_registry_state() -> dict:
     """Registry state on the live PostgreSQL engine (read-only).
 
-    A `PGConn` bridge (the same calling-style `_conn()` uses on PG) so the
-    dialect helpers' positional `?` + list args parse — a raw SA connection
-    would reject the list params.
+    Runs through the package's `db_tx()` handle (C2): one pooled connection,
+    `?`-style SQL translated to named bindings by the PG execution facade,
+    connection back to the pool on exit.
     """
-    from . import engine as _engine
-    c = _engine.PGConn(_engine._engine().connect())
-    try:
+    from . import db_tx
+    with db_tx() as c:
         return _mig.registry_state(c)
-    finally:
-        c.close()
 
 
 def db_status(db_path) -> dict:

@@ -39,9 +39,9 @@ def delete_analysis(analysis_id: int):
     a = db.get_analysis(analysis_id)
     if not a:
         raise HTTPException(404, "analysis not found")
-    with db._LOCK:
-        db._conn().execute("DELETE FROM analyses WHERE id=?", (analysis_id,))
-        db._conn().commit()
+    with db.db_tx() as c:
+        c.execute("DELETE FROM analyses WHERE id=?", (analysis_id,))
+        c.commit()
     return {"deleted": analysis_id}
 
 @router.put("/api/analyses/{analysis_id}")
@@ -126,8 +126,7 @@ def update_analysis_teacher(analysis_id: int, body: dict):
         sets["validated_at"] = _SET_NULL  # type: ignore[assignment]
     if not sets:
         return db.enrich_analysis(a)
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         col_exprs = []
         args = []
         for k, v in sets.items():

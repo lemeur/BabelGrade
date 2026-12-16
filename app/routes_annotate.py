@@ -25,8 +25,7 @@ def start_ocr(sub_id: int):
     meta = sub.get("payload_meta") or {}
     if not meta.get("page_paths"):
         raise HTTPException(422, "this submission has no page photos")
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         n = c.execute(
             "SELECT COUNT(*) FROM jobs WHERE submission_id=? AND kind='ocr' "
             "AND status IN ('queued','running')", (sub_id,)).fetchone()[0]
@@ -45,8 +44,7 @@ def get_ocr(sub_id: int):
     if not sub:
         raise HTTPException(404, "submission not found")
     ocr_data = sub.get("ocr")
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         job = c.execute(
             "SELECT * FROM jobs WHERE submission_id=? AND kind='ocr' "
             "ORDER BY id DESC LIMIT 1", (sub_id,)).fetchone()

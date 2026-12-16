@@ -8,9 +8,11 @@ The connector lives here. **Backends** (plan-db-portability D2/D6):
     proven path.
   * **PostgreSQL** (opt-in via `BABELGRADE_DB_URL`, e.g.
     `postgresql+psycopg://user:pw@host:5432/babelgrade`): the SQLAlchemy
-    Core engine (`engine.py`) is the backend. `_conn()` returns a thin
-    `PGConn` calling-style bridge so the call sites run on PG while the lot-1
-    conversion of them to `db_conn()` + native named parameters proceeds.
+    Core engine (`engine.py`) is the backend. Every call site runs inside
+    `db_tx()` (one pooled connection per active operation, `?`-style SQL
+    translated to named bindings by the PG execution facade, commit on
+    clean exit / rollback on error) — C2 retired the per-call `PGConn`
+    bridge: reaching `_conn()` on PG is now a programming error.
 
 Per-entity CRUD lives in sibling modules:
   rubrics.py / students.py / assignments.py / submissions.py
@@ -31,6 +33,7 @@ import os
 import re
 import sqlite3
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -54,13 +57,17 @@ def _conn():
     pragmas). The whole app + the in-process test suites run on this path
     byte-identically to before the portability work.
 
-    PostgreSQL: a fresh pooled connection (via the SQLAlchemy engine) wrapped
-    in a `PGConn` calling-style bridge (lot-1 C2 will move call sites off it
-    to `db_conn()` + native named parameters, at which point this branch
-    goes away).
+    PostgreSQL: C2 retired the per-call `PGConn` bridge — every call site now
+    runs inside `db_tx()` (one pooled connection per active operation,
+    committed on clean exit / rolled back on error). Reaching this function
+    on PG is a programming error: it would open a pooled connection that
+    nothing returns to the pool.
     """
     if _engine.IS_POSTGRES:
-        return _engine.PGConn(_engine._engine().connect())
+        raise RuntimeError(
+            "BabelGrade: PG call sites must run inside `db.db_tx()` "
+            "(C2 bridge retirement) — `_conn()` only serves the legacy "
+            "SQLite path")
     conn = getattr(_local, "conn", None)
     # 2026-12-05 (plan-migrations lot 2): a DB RESTORE replaces the file on
     # disk (os.replace) — a cached connection would keep the OLD inode.
@@ -97,6 +104,90 @@ def _conn():
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+# ---------------------------------------------------------------------------
+# db_tx() — the unified per-operation handle (plan D2, C2)
+#
+# SQLite (default): re-enters the legacy thread-local connection (byte-
+# identical behaviour — nested `db_tx()` / `_conn()` calls in the same
+# thread share it, exactly as before).
+#
+# PostgreSQL: one pooled connection per ACTIVE operation (per thread,
+# re-entrant). Nested calls reuse the open connection; only the outermost
+# exit commits (clean) / rolls back (error) and returns the connection to
+# the pool. This is what makes every call site uniform on both backends
+# and what retires the per-call PGConn bridge (C2): the bridge object is
+# still the PG execution surface (`db_exec`), but its lifetime is now the
+# operation, not the call.
+# ---------------------------------------------------------------------------
+_db_txn_local = threading.local()
+
+
+def db_tx(commit: bool = True):
+    """The unified per-operation DB handle (both backends).
+
+    Usage (every call site, SQLite and PG)::
+
+        with db_tx() as c:
+            c.execute("INSERT INTO … VALUES (?,?,?)", (a, b))
+            c.commit()          # optional — SQLite: as today; PG: no-op
+                                 # inside the block (commit happens on exit)
+
+    SQLite: yields the legacy thread-local connection (unchanged path).
+    PostgreSQL: yields a `PGConn` facade over a pooled connection — re-
+    entrant (a nested `db_tx()` on the same thread reuses the open one),
+    commit on clean outermost exit, rollback on error, connection back to
+    the pool on exit.
+    """
+    @contextmanager
+    def _sqlite_path():
+        with _LOCK:
+            yield _conn()
+
+    @contextmanager
+    def _pg_path():
+        st = getattr(_db_txn_local, "st", None)
+        if st is not None:
+            # Nested (same thread, operation still open): reuse, no commit/
+            # close here — the outermost exit owns the transaction.
+            st["depth"] += 1
+            try:
+                yield st["conn"]
+            finally:
+                st["depth"] -= 1
+            return
+        conn = _engine.PGConn(_engine._engine().connect())
+        st = {"conn": conn, "depth": 1}
+        _db_txn_local.st = st
+        try:
+            yield conn
+            if commit:
+                conn.commit()
+        except BaseException:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            raise
+        finally:
+            _db_txn_local.st = None
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    return _pg_path() if _engine.IS_POSTGRES else _sqlite_path()
+
+
+def db_exec(c, sql, args=None):
+    """Execute `sql` on a `db_tx()` handle.
+
+    SQLite: a plain pass-through to the legacy sqlite3 connection.
+    PostgreSQL: routes through the `PGConn` facade (`?` → named bindings,
+    lastrowid via `lastval()`, transaction-control translation).
+    """
+    return c.execute(sql, args)
 
 
 # ---------------------------------------------------------------- multi-user
@@ -214,8 +305,7 @@ def _migrate_multiuser() -> None:
     """One-shot owner backfill (2026-10-13): existing single-user data is
     attached to the initial account (the first user in the table). Idempotent
     — never touches rows that already carry an owner."""
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         owner = c.execute("SELECT id FROM users ORDER BY id LIMIT 1").fetchone()
         if not owner:
             return  # no account yet (fresh install) — nothing to migrate
@@ -253,17 +343,17 @@ def _init_db_postgres() -> None:
             c, "trg_analyses_raw_default")
     if need_trigger:
         _schema.create_trigger(eng)    # PG twin of the SQLite inline trigger
-    # Forward-only migrations + owner backfill, on the bridge connection the
-    # rest of the app uses. `_migrate_multiuser` is idempotent (owner_id IS
-    # NULL backfill) — a fresh PG base has no users yet, so it is a no-op
-    # until the first account registers (bootstrap_admin re-runs it, as on
-    # SQLite).
-    with _LOCK:
-        c = _conn()
+    # Forward-only migrations + owner backfill, on the pooled connection
+    # the rest of the app uses (C2: `db_tx()`, not the retired `_conn()`
+    # bridge). `_migrate_multiuser` is idempotent (owner_id IS NULL
+    # backfill) — a fresh PG base has no users yet, so it is a no-op
+    # until the first account registers (bootstrap_admin re-runs it, as
+    # on SQLite).
+    with db_tx() as c:
         _mig.ensure_registry(c)
         _mig.apply_migrations(c)
-        _ensure_owner_columns_pg()
-        _migrate_multiuser()
+    _ensure_owner_columns_pg()
+    _migrate_multiuser()
 
 
 def _ensure_owner_columns_pg() -> None:
@@ -275,8 +365,7 @@ def _ensure_owner_columns_pg() -> None:
     and portable-safe; SQLite's `ADD COLUMN` (no IF NOT EXISTS) stays in
     `_ensure_owner_columns`.
     """
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         for tbl in ("rubrics", "students", "assignments", "submissions",
                     "analyses", "annotations", "jobs"):
             if "owner_id" not in _dialect.table_columns(

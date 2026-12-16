@@ -85,12 +85,15 @@ def assignment_stats_ai_result(assignment_id: int):
     o = auth.current_owner()
     owhere = " AND owner_id=?" if o is not None else ""
     oargs = (o,) if o is not None else ()
-    rows = db._conn().execute(
-        "SELECT id, result_json, created_at, finished_at, elapsed_s, error "
-        "FROM jobs WHERE kind='stats_ai' AND status='done' "
-        + owhere +
-        " AND json_extract(payload_json,'$.assignment_id')=? "
-        "ORDER BY id DESC LIMIT 1", oargs + (assignment_id,)).fetchall()
+    jsql, jval = db._dialect.json_text_eq("payload_json", "assignment_id",
+                                         assignment_id, db._engine.IS_SQLITE)
+    with db.db_tx() as c:
+        rows = c.execute(
+            "SELECT id, result_json, created_at, finished_at, elapsed_s, error "
+            "FROM jobs WHERE kind='stats_ai' AND status='done' "
+            + owhere +
+            f" AND {jsql} "
+            "ORDER BY id DESC LIMIT 1", oargs + (jval,)).fetchall()
     if not rows:
         raise HTTPException(404, "No saved AI insight yet")
     r = dict(rows[0])
@@ -111,13 +114,14 @@ def assignment_stats_ai_delete(assignment_id: int):
     o = auth.current_owner()
     owhere = " AND owner_id=?" if o is not None else ""
     oargs = (o,) if o is not None else ()
-    with db._LOCK:
-        c = db._conn()
+    jsql, jval = db._dialect.json_text_eq("payload_json", "assignment_id",
+                                         assignment_id, db._engine.IS_SQLITE)
+    with db.db_tx() as c:
         cur = c.execute(
             "DELETE FROM jobs WHERE kind='stats_ai' AND status='done' "
             + owhere +
-            " AND json_extract(payload_json,'$.assignment_id')=?",
-            oargs + (assignment_id,))
+            f" AND {jsql}",
+            oargs + (jval,))
         c.commit()
         deleted = cur.rowcount
     return {"deleted": deleted}

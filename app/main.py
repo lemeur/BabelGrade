@@ -55,11 +55,12 @@ def create_app() -> FastAPI:
         # before any request touches the DB.
         import logging as _lg
         try:
-            with db._LOCK:
-                _c = db._conn()
-                _c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                _c.commit()
-            _lg.getLogger("elt.db").info("boot: wal_checkpoint(TRUNCATE) done")
+            if db._engine.IS_SQLITE:
+                with db._LOCK:
+                    _c = db._conn()
+                    _c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                    _c.commit()
+                _lg.getLogger("elt.db").info("boot: wal_checkpoint(TRUNCATE) done")
         except Exception as e:  # never block boot on a checkpoint failure
             _lg.getLogger("elt.db").warning("boot: wal_checkpoint failed: %s", e)
         jobs.start_workers()

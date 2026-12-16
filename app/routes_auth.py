@@ -77,11 +77,11 @@ def auth_set_password(payload: dict):
     cur = (payload.get("current") or "").strip()
     if not auth.verify_password(cur, u["password_hash"]):
         raise HTTPException(401, "current password is incorrect")
-    with db._LOCK:
-        db._conn().execute(
+    with db.db_tx() as c:
+        c.execute(
             "UPDATE users SET password_hash=? WHERE id=?",
             (auth.hash_password(pw), o))
-        db._conn().commit()
+        c.commit()
     return {"password_set": True}
 
 @router.post("/api/auth/logout")

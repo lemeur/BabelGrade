@@ -44,8 +44,8 @@ def db_status_route():
 @router.get("/api/admin/db/verify")
 def db_verify_route():
     """Full 6-check report (blocking / warnings). Read-only."""
-    with db._LOCK:
-        rep = verify(db._conn())
+    with db.db_tx() as c:
+        rep = verify(c)
     return rep
 
 
@@ -78,7 +78,7 @@ def db_restore_route(payload: dict):
     # D4.3: connections are NOT closed explicitly — _conn() re-points each
     # thread on inode change (the os.replace below swaps the file under us),
     # so post-restore reads automatically land on the restored DB.
-    with db._LOCK:
+    with db.db_tx():
         try:
             rep = db_snap.restore(db.DB_PATH, target,
                                   pre_version=db_snap._read_version(target))

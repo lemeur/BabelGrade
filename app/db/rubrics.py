@@ -1,7 +1,7 @@
 """Rubrics (grilles CEFR) — persistence."""
 import json
 
-from . import _LOCK, _conn, now_iso, _owner
+from . import db_tx, now_iso, _owner
 # ---------------------------------------------------------------- rubrics
 def _rubric_meta(r: dict) -> dict:
     """Attestation-specific fields not covered by name/mode/criteria."""
@@ -9,8 +9,7 @@ def _rubric_meta(r: dict) -> dict:
 
 
 def upsert_rubric(r: dict) -> None:
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         # Presets keep owner_id NULL (shared); custom rubrics belong to the
         # caller (contextvar). Seeding a preset must never clobber an
         # existing CUSTOM rubric (owned by some user) — the DO UPDATE WHERE
@@ -52,8 +51,8 @@ def get_rubric(rubric_id: str) -> dict | None:
     if o is not None:
         where += " AND (owner_id IS NULL OR owner_id=?)"
         args.append(o)
-    with _LOCK:
-        row = _conn().execute(f"SELECT * FROM rubrics WHERE {where}", args).fetchone()
+    with db_tx() as c:
+        row = c.execute(f"SELECT * FROM rubrics WHERE {where}", args).fetchone()
     if not row:
         return None
     d = dict(row)
@@ -78,8 +77,8 @@ def list_rubrics(mode: str | None = None) -> list[dict]:
     if o is not None:
         q += " WHERE owner_id IS NULL OR owner_id=?"
         args.append(o)
-    with _LOCK:
-        rows = _conn().execute(q, args).fetchall()
+    with db_tx() as c:
+        rows = c.execute(q, args).fetchall()
     out = []
     for row in rows:
         d = dict(row)
@@ -101,9 +100,9 @@ def delete_rubric(rubric_id: str) -> bool:
     if o is not None:
         where += " AND (owner_id IS NULL OR owner_id=?)"
         args.append(o)
-    with _LOCK:
-        n = _conn().execute(f"DELETE FROM rubrics WHERE {where}", args).rowcount
-        _conn().commit()
+    with db_tx() as c:
+        n = c.execute(f"DELETE FROM rubrics WHERE {where}", args).rowcount
+        c.commit()
     return n > 0
 
 

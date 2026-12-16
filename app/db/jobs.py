@@ -1,16 +1,15 @@
 """Job queue + app settings — persistence."""
 import json
 
-from . import _LOCK, _conn, now_iso, _owner, _scoped
+from . import db_tx, now_iso, _owner, _scoped
 def get_setting(key: str, default: str | None = None) -> str | None:
-    with _LOCK:
-        row = _conn().execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    with db_tx() as c:
+        row = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
     return row[0] if row else default
 
 
 def set_setting(key: str, value: str) -> None:
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         c.execute("INSERT INTO settings (key,value) VALUES (?,?) "
                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
         c.commit()
@@ -20,8 +19,7 @@ def create_job(kind: str, payload: dict,
                submission_id: int | None = None,
                analysis_id: int | None = None,
                owner: int | None = None) -> int:
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         cur = c.execute(
             "INSERT INTO jobs (kind,status,payload_json,submission_id,analysis_id,created_at,owner_id) "
             "VALUES (?,'queued',?,?,?, ?,?)",
@@ -35,8 +33,7 @@ def create_job(kind: str, payload: dict,
 
 def job_claim_next() -> dict | None:
     """Atomically take the next queued job (oldest first) and mark it running."""
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         row = c.execute(
             "SELECT id FROM jobs WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
         if not row:
@@ -74,8 +71,7 @@ def job_update(job_id: int, *, status: str | None = None,
     if not sets:
         return
     args.append(job_id)
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         c.execute(f"UPDATE jobs SET {', '.join(sets)} WHERE id=?", args)
         c.commit()
 
@@ -87,8 +83,8 @@ def job_get(job_id: int) -> dict | None:
     if where:
         q += f" AND {where}"
         a2 += wargs
-    with _LOCK:
-        row = _conn().execute(q, a2).fetchone()
+    with db_tx() as c:
+        row = c.execute(q, a2).fetchone()
     if not row:
         return None
     d = dict(row)
@@ -106,8 +102,8 @@ def job_queue_positions() -> dict:
     The queue is global (job_claim_next is not owner-scoped), so positions are
     global. Let 3 simultaneous users see "job n°X, waiting" in the Jobs view,
     the live follow card, and the run chip."""
-    with _LOCK:
-        qids = [r[0] for r in _conn().execute(
+    with db_tx() as c:
+        qids = [r[0] for r in c.execute(
             "SELECT id FROM jobs WHERE status='queued' ORDER BY id")]
     return {jid: i for i, jid in enumerate(qids, 1)}
 
@@ -133,8 +129,8 @@ def job_list(status: str = "", limit: int = 100) -> list[dict]:
         q += " WHERE " + " AND ".join(conds)
     q += " ORDER BY j.id DESC LIMIT ?"
     args.append(limit)
-    with _LOCK:
-        rows = _conn().execute(q, args).fetchall()
+    with db_tx() as c:
+        rows = c.execute(q, args).fetchall()
     out = []
     for row in rows:
         d = dict(row)
@@ -157,8 +153,8 @@ def job_counts() -> dict:
     o = _owner()
     where = " WHERE owner_id=?" if o is not None else ""
     args = (o,) if o is not None else ()
-    with _LOCK:
-        rows = _conn().execute(
+    with db_tx() as c:
+        rows = c.execute(
             f"SELECT status, COUNT(*) FROM jobs{where} GROUP BY status", args).fetchall()
     counts = {"queued": 0, "running": 0, "done": 0, "error": 0, "cancelled": 0}
     for r in rows:
@@ -178,18 +174,17 @@ def job_active_for(analysis_id: int, kinds: tuple | None = None) -> int:
     if kinds:
         q += " AND kind IN (%s)" % ",".join("?" * len(kinds))
         args.extend(kinds)
-    with _LOCK:
-        row = _conn().execute(q, args).fetchone()
+    with db_tx() as c:
+        row = c.execute(q, args).fetchone()
     return row[0] if row else 0
 
 
 def job_cleanup(limit: int = 500) -> int:
     """Delete finished jobs older than the `limit` most recent finished ones."""
-    with _LOCK:
-        c = _conn()
-        c.execute("DELETE FROM jobs WHERE status IN ('done','error','cancelled') "
-                  "AND id NOT IN (SELECT id FROM jobs "
-                  "WHERE status IN ('done','error','cancelled') ORDER BY id DESC LIMIT ?)",
-                  (limit,))
+    with db_tx() as c:
+        cur = c.execute("DELETE FROM jobs WHERE status IN ('done','error','cancelled') "
+                        "AND id NOT IN (SELECT id FROM jobs "
+                        "WHERE status IN ('done','error','cancelled') ORDER BY id DESC LIMIT ?)",
+                        (limit,))
         c.commit()
-        return c.total_changes
+        return cur.rowcount

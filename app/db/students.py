@@ -1,10 +1,9 @@
 """Students — persistence."""
-from . import _LOCK, _conn, now_iso, _owner, _scoped
+from . import db_tx, now_iso, _owner, _scoped
 from . import submissions as _subs
 # ---------------------------------------------------------------- students
 def create_student(name: str, classroom: str = "") -> int:
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         cur = c.execute(
             "INSERT INTO students (name, classroom, created_at, owner_id) VALUES (?,?,?,?)",
             (name, classroom or None, now_iso(), _owner()))
@@ -21,8 +20,7 @@ def update_student(student_id: int, *, name: str | None = None,
     else:
         where = "id=?"
         args = [student_id]
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         row = c.execute(f"SELECT * FROM students WHERE {where}", args).fetchone()
         if not row:
             return None
@@ -51,9 +49,9 @@ def list_students() -> list[dict]:
     )
     if where:
         q += f" WHERE {where}"
-    q += " ORDER BY COALESCE(s.classroom,'') COLLATE NOCASE, s.name COLLATE NOCASE"
-    with _LOCK:
-        rows = _conn().execute(q, args * (2 if where else 1)).fetchall()
+    q += " ORDER BY LOWER(COALESCE(s.classroom,'')), LOWER(s.name)"
+    with db_tx() as c:
+        rows = c.execute(q, args * (2 if where else 1)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -64,8 +62,8 @@ def get_student(student_id: int) -> dict | None:
     if where:
         q += f" AND {where}"
         a += args
-    with _LOCK:
-        row = _conn().execute(q, a).fetchone()
+    with db_tx() as c:
+        row = c.execute(q, a).fetchone()
     return dict(row) if row else None
 
 
@@ -91,8 +89,7 @@ def _delete_students(ids: list, cascade: bool) -> dict:
     o = _owner()
     own_sub = " AND owner_id=?" if o is not None else ""
     own_stu = " AND owner_id=?" if o is not None else ""
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         marks = ",".join("?" * len(ids))
         sub_count = c.execute(
             f"SELECT COUNT(*) FROM submissions WHERE student_id IN ({marks}){own_sub}",
@@ -135,13 +132,13 @@ def count_students_classroom_prefix(prefix: str) -> list[dict]:
         return []
     o = _owner()
     own = " AND s.owner_id=?" if o is not None else ""
-    with _LOCK:
-        rows = _conn().execute(
+    with db_tx() as c:
+        rows = c.execute(
             "SELECT s.id, s.name, s.classroom, "
             "(SELECT COUNT(*) FROM submissions sub WHERE sub.student_id=s.id) AS submissions "
-            f"FROM students s WHERE s.classroom LIKE ? ESCAPE '\\'{own} "
-            "ORDER BY COALESCE(s.classroom,'') COLLATE NOCASE, s.name COLLATE NOCASE",
-            (prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%",)
+            f"FROM students s WHERE s.classroom LIKE ? ESCAPE '!'{own} "
+            "ORDER BY LOWER(COALESCE(s.classroom,'')), LOWER(s.name)",
+            (prefix.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%",)
             + ((o,) if o is not None else ()),
         ).fetchall()
     return [dict(r) for r in rows]
@@ -158,13 +155,12 @@ def delete_students_classroom_prefix(prefix: str, cascade: bool = False) -> dict
     prefix = (prefix or "").strip()
     if not prefix:
         raise ValueError("classroom prefix required")
-    esc = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    esc = prefix.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
     o = _owner()
     own = " AND owner_id=?" if o is not None else ""
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         ids = [r["id"] for r in c.execute(
-            f"SELECT id FROM students WHERE classroom LIKE ? ESCAPE '\\'{own}",
+            f"SELECT id FROM students WHERE classroom LIKE ? ESCAPE '!'{own}",
             (esc,) + ((o,) if o is not None else ()))]
         if not ids:
             return {"deleted": [], "submissions_deleted": 0, "submissions_unlinked": 0}
@@ -175,8 +171,8 @@ def students_as_rows() -> list[dict]:
     """Flat rows for CSV export/import (scoped to the caller)."""
     o = _owner()
     own = " WHERE owner_id=?" if o is not None else ""
-    with _LOCK:
-        rows = _conn().execute(
+    with db_tx() as c:
+        rows = c.execute(
             f"SELECT id, name, classroom, created_at FROM students{own} "
             "ORDER BY id", (o,) if o is not None else ()).fetchall()
     return [dict(r) for r in rows]
@@ -192,8 +188,7 @@ def upsert_student_csv(*, name: str, classroom: str,
     if not name:
         raise ValueError("student name required")
     o = _owner()
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         if student_id:
             q = "SELECT id FROM students WHERE id=?"
             a = [student_id]

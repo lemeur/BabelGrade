@@ -29,8 +29,7 @@ def reset_database(payload: dict):
     # owner filter as a bound parameter (one ? per occurrence)
     own = " WHERE owner_id=?" if o is not None else ""
     a = (o,) if o is not None else ()
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         c.execute(f"DELETE FROM passage_links WHERE analysis_id IN "
                   f"(SELECT id FROM analyses{own})", a)
         c.execute(f"DELETE FROM annotations WHERE submission_id IN "

@@ -9,9 +9,11 @@ This module is the single source of DB access for BabelGrade's two backends:
     the new D2 handles (`db_conn`/`db_tx`), the MetaData DDL (C3) and the
     portable introspection (C4).
   * **PostgreSQL** (opt-in, via `BABELGRADE_DB_URL`) — the engine *is* the
-    backend. `_conn()` returns a thin `PGConn` calling-style bridge so the
-    (initially) unconverted call sites run on PG; as C2 converts them to
-    `db_conn()` + native named parameters this bridge shrinks and can go.
+    backend. Every call site runs inside `db_tx()` / `db_conn()`; the
+    `PGConn` facade is the PG execution surface under those handles
+    (`?` → named bindings, transaction-control absorption, `lastval()`
+    lastrowid, row materialisation). C2 retired the per-call bridge use:
+    the facade's lifetime is now the operation, not the call.
 
 The SQLAlchemy engine does the real DB work on both backends (dialect,
 pooling, `pool_pre_ping`, parameter binding, MetaData DDL). Nothing in this
@@ -116,6 +118,12 @@ _ENGINE_KEY = None  # the URL the live engine was built for
 
 def _make_engine(url: str):
     kw = {"pool_pre_ping": True}
+    if not url.lower().startswith("sqlite"):
+        # PostgreSQL: the app is LLM-bound (DB idle), so a modest bounded pool
+        # is plenty — but it must outgrow the concurrent request/job threads
+        # that can hold a connection at once.
+        kw["pool_size"] = 10
+        kw["max_overflow"] = 20
     if url.lower().startswith("sqlite"):
         # check_same_thread=False: a pooled connection may be used from more
         # than one thread (FastAPI threadpool). SQLite serialises writes via
@@ -149,13 +157,39 @@ def _engine():
                     pass
             _ENGINE = _make_engine(DB_URL)
             _ENGINE_KEY = DB_URL
+            global _ENGINE_GEN
+            _ENGINE_GEN += 1
     return _ENGINE
+
+
+_ENGINE_GEN = 0  # bumped on every engine rebuild (thread-local cache invalidation)
+
+
+def engine_generation() -> int:
+    """The build number of the live engine (cache-invalidation token)."""
+    return _ENGINE_GEN
+
+
+def set_sqlite_path(path) -> None:
+    """Re-point the SQLite backend at a file (test repoint / BABELGRADE_DB_PATH).
+
+    Mirror of `set_postgres_url` for the default backend: updates `DB_URL`
+    (+ `IS_SQLITE`/`IS_POSTGRES`/`DB_PATH`) and forces the next `_engine()`
+    call to rebuild against the new path.
+    """
+    global DB_URL, IS_SQLITE, IS_POSTGRES, DB_PATH
+    p = Path(path)
+    DB_URL = f"sqlite:///{p}"
+    IS_SQLITE = True
+    IS_POSTGRES = False
+    DB_PATH = p
+    reset_engine()
 
 
 def reset_engine() -> None:
     """Dispose the live engine so the next access rebuilds it (test repoint /
     post-restore). Safe to call when no engine exists yet."""
-    global _ENGINE, _ENGINE_KEY
+    global _ENGINE, _ENGINE_KEY, _ENGINE_GEN
     with _ENGINE_LOCK:
         if _ENGINE is not None:
             try:
@@ -164,6 +198,7 @@ def reset_engine() -> None:
                 pass
             _ENGINE = None
             _ENGINE_KEY = None
+        _ENGINE_GEN += 1
 
 
 def ensure_database() -> None:
@@ -400,11 +435,17 @@ class Row(tuple):
 
 
 def map_row(row):
-    """Wrap a SQLAlchemy `Row` (or `None`) in a `Row` with named access."""
+    """Wrap a SQLAlchemy `Row` (or `None`) in a `Row` with named access.
+
+    Built from the row's `_mapping` (a dict, last-wins on duplicate column
+    names — the same semantics SQLite's `dict(sqlite3.Row)` gives) instead of
+    `row.keys()`, which on this SQLAlchemy build resolves through
+    `Row.__getattr__` and breaks on a column literally named `keys`.
+    """
     if row is None:
         return None
-    keys = [k for k in row.keys()]
-    return Row(keys, list(row))
+    d = dict(row._mapping)
+    return Row(list(d.keys()), list(d.values()))
 
 
 # ---------------------------------------------------------------------------
@@ -426,11 +467,15 @@ class PGCursor:
         self._result = result
         # DDL / DML results do not return rows — `fetchall()` on them raises
         # ResourceClosedError; only SELECT-style results materialise rows.
-        # `mappings()` yields Mapping rows: dict access, so a column NAMED
-        # `keys` can never shadow the keys() lookup (`list(mapping)` would
-        # iterate the KEYS, not the values — `dict(r)` is the safe form).
-        self._rows = ([Row(list(r.keys()), list(dict(r).values()))
-                       for r in result.mappings().fetchall()]
+        # Materialise EAGERLY (the pool connection goes back on `close()`, and
+        # the app reads `.fetchall()/.rowcount/.lastrowid` after the
+        # `db_tx()` block has closed the connection). `dict(mapping)` is
+        # last-wins on duplicate column names (`SELECT a.*, sub.id AS
+        # submission_id`) — exactly the semantics of SQLite's
+        # `dict(sqlite3.Row)`, so a `Row` wrapper built from it is
+        # value-consistent (no key without a value).
+        self._rows = ([Row(list(d.keys()), list(d.values()))
+                       for d in (dict(r) for r in result.mappings().fetchall())]
                       if result is not None and result.returns_rows else [])
         self._i = 0
         self.lastrowid = lastrowid
@@ -539,10 +584,13 @@ class PGConn:
     """sqlite3.Connection-compatible facade over the SQLAlchemy engine for the
     PostgreSQL backend.
 
-    Lets the (initially) unconverted call sites run on PG without edits. As
-    C2 converts them to `db_conn()` + native named parameters, this bridge
-    becomes dead code and can be removed. The engine still does all the real
-    DB work (dialect, pooling, parameter binding, transactions).
+    The execution surface every call site uses on PG (via the package's
+    `db_tx()` / `db_exec()`): `?` placeholders are rewritten to named
+    bindings, transaction-control statements map to engine-level ops,
+    `lastrowid` comes from `lastval()` (gated on identity columns), and rows
+    are materialised into `Row` wrappers. The engine does all the real DB
+    work (dialect, pooling, parameter binding, transactions); this facade
+    only adapts the *calling style*.
     """
     __slots__ = ("_c", "_tx_open", "total_changes")
 

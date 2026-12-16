@@ -206,7 +206,7 @@ def check_coherence(c: sqlite3.Connection) -> dict:
     return {"ok": True, "blocking": [], "warnings": warnings, "details": details}
 
 
-def verify(c: sqlite3.Connection) -> dict:
+def verify(c) -> dict:
     """Run all checks (read-only). Returns the structured report D3.
 
     SQLite runs the full 6-check suite (the proven lot-1/2 mechanism).
