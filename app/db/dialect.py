@@ -139,6 +139,7 @@ PG_TRIGGER_DDL_ANALYSES_RAW_DEFAULT = (
 )
 
 
+
 def pg_trigger_statements() -> list[str]:
     """The two statements that stand in for the SQLite inline trigger."""
     return [PG_TRIGGER_ANALYSES_RAW_DEFAULT,

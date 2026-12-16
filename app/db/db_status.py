@@ -27,6 +27,23 @@ def _pg_registry_state() -> dict:
         return _mig.registry_state(c)
 
 
+def _snap_inventory_pg() -> dict:
+    """Snapshot inventory on the PostgreSQL backend (db_path is None).
+
+    Same shape as the SQLite branch (count + newest entry). The PG
+    inventory is the `.pg/` logical-dump directories + `.pre-restore-*.pg`
+    fallbacks on the snapshot volume — `list_snapshots(None)` scans it.
+    """
+    inv = _snap.list_snapshots(None)
+    last = inv[0] if inv else None
+    return {
+        "count": len(inv),
+        "last": (None if last is None
+                 else {"ts": last["ts"], "version": last["version"],
+                       "size_mb": last["size_mb"], "name": last["name"]}),
+    }
+
+
 def db_status(db_path) -> dict:
     """Shape:
     {"schema_version": 1,
@@ -46,7 +63,7 @@ def db_status(db_path) -> dict:
                 "applied": reg["applied"],
                 "complete": reg["complete"],
             },
-            "snapshots": {"count": 0, "last": None},
+            "snapshots": _snap_inventory_pg(),
             "snapshot_skipped": _snap.LAST_SNAPSHOT.get("skipped_reason"),
         }
     c = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)

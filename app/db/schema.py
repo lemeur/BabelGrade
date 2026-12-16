@@ -137,9 +137,15 @@ submissions = Table(
 analyses = Table(
     "analyses", metadata,
     _pk(),
-    Column("submission_id", Integer,
-           ForeignKey("submissions.id", ondelete="CASCADE"), nullable=False),
-    Column("rubric_id", Text, ForeignKey("rubrics.id")),
+    # NOTE: no MetaData FKs on `analyses` — kept aligned with `schema_spec`
+    # (which lists none) and with the live SQLite table (historically
+    # rebuilt without `REFERENCES`). Declaring them here would make
+    # `verify.check_schema` report them as "unspec'd" FKs on PostgreSQL and
+    # would be BLOCKING on SQLite (where the live `analyses` carries none).
+    # Application-level consistency, not DB-enforced FKs, governs `analyses`
+    # on both backends (parity).
+    Column("submission_id", Integer, nullable=False),
+    Column("rubric_id", Text),
     Column("overall_level", Text),
     Column("raw_markdown", Text, server_default=""),
     Column("matrix_json", Text),

@@ -8,6 +8,100 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-16 — Portabilité DB lot 2 : snapshots / verify / restore portables (PostgreSQL)
+
+Suite du plan `docs/plan-db-portability.md` (branche `db-portability`). Le lot 1
+avait livré le connecteur + le boot PG ; **lot 2 = le snapshot, le `verify()` et
+le restore fonctionnent sur les deux backends, avec le même contrat utilisateur
+(confirm `RESTORE`, 409 no-downgrade).** SQLite reste le défaut (zéro changement
+de comportement).
+
+**`snapshots.py` — snapshot par backend.**
+- SQLite : `VACUUM INTO` inchangé (le mécanisme prouvé lot-1/2, fichier `.db`
+  + sidecar `.json`).
+- PostgreSQL : **dump logique** `COPY … TO STDOUT` table par table, dans un
+  ordre FK-safe (`_PG_TABLE_ORDER` : parents d'abord, `migrations` inclus pour
+  qu'un restore round-tripie le registre), écrit dans un répertoire
+  `babelgrade.db.snap-<utc>-v<N>.pg/` portant un `manifest.json` (version +
+  liste des colonnes par table + ordre). **Aucune dépendance binaire**
+  (`pg_dump`) : l'app écrit/lit elle-même le CSV via `COPY` — un restore frais
+  n'a besoin que de PostgreSQL + ce code.
+- `snapshot_before_pg(pre_version, hard)` : miroir du contrat soft/hard
+  (skip + flag sur volume plein, `raise` si destructif). Dump/restore sur une
+  **connexion psycopg dédiée** (le pool de l'app n'est jamais touché — un
+  stream `COPY` bloquerait une connexion pooled).
+
+**`restore_pg(snapshot_dir)` — re-import logique in-place** (jumeau PG du
+`restore` SQLite, il n'y a pas de fichier à échanger). 7 étapes :
+(1) déplacer l'état live dans `.pre-restore-<ts>.pg/` (fallback),
+(2) convergence de schéma (`create_all(checkfirst)` + re-création du trigger
+si absent — le dump ne porte pas le DDL),
+(3) `TRUNCATE … CASCADE` + `COPY … FROM` (une seule TRUNCATE, pas par table),
+(4) **resync des séquences** au-delà des ids importés (`pg_get_serial_sequence`
++ `setval`; les tables vides sont ignorées — `setval(seq, 0)` serait refusé),
+(5) convergence FK (re-ajout des contraintes perdues, nom conventionnel
+`<t>_<col>_fkey`),
+(6) **`_engine.reset_engine()`** (le pool pointait encore sur l'état pré-restore —
+les connexions pooled auraient continué de servir l'ancien état dans leurs
+transactions MVCC ouvertes),
+(7) re-migration avant-course depuis le registre du snapshot + `verify()`.
+Le restore PG **ne doit pas** tourner dans un `db_tx()` (le pool est détruit en
+dessous).
+
+**`verify.py` — les 6 checks sur les deux backends.** Lecteurs de schéma live
+backend-aware (colonnes/PKs/FKs/tables : `PRAGMA table_info`/`foreign_key_list`
+SQLite vs `information_schema` PG, mappés sur le même shape) + comparaison au
+spec partagée. `check_integrity` PG = graphe FK via `pg_constraint`
+(lignes orphelines = violation, même classe bloquante que le
+`foreign_key_check` SQLite). **Le check du trigger passe d'une comparaison de
+DDL brut (fragile, `pg_get_triggerdef` varie selon la version PG : qualification
+`public.`, parenthèses, casse) à une comparaison du NOM DE FONCTION exécuté** —
+le trigger manque toujours, ou ne rappelle plus la fonction du spec, = bloquant ;
+un simple dérive de rendu n'est plus un warning permanent.
+`db_status(None)` expose maintenant l'inventaire de snapshots PG.
+
+**`migrations.py` / `routes_db.py` / `dialect.py` / `db_status.py`.** Le
+snapshot pré-migration PG appelle `snapshot_before_pg` (plus de skip) ; le
+`/restore` est backend-aware (409 no-downgrade + 404/422 identiques) ;
+`restore_available: true` sur les deux. `DB_PATH` (package) suit désormais la
+décision de backend de l'engine (None sur PG) — c'est le point que
+`routes_health`/`routes_db` keyent pour choisir le chemin file-based ; sans
+cela le `db` du `/api/health` rendait `unavailable` sur PG.
+
+**Parité `analyses` (alignement MetaData ↔ spec ↔ SQLite).** Le MetaData PG
+déclarait 2 FK sur `analyses` (`submission_id`→`submissions`,
+`rubric_id`→`rubrics`) que ni le `schema_spec` ni la table SQLite (historiquement
+reconstruite sans `REFERENCES`) ne portaient → `verify` les signalait « unspec'd »
+sur PG. **Retiré du MetaData** : la cohérence de `analyses` est gérée au niveau
+application sur les deux backends (parité), pas par des FK DB. C'est un
+changement de DDL seul (affecte les installs PG neuves + la convergence du
+restore), **zéro impact SQLite** (son `init_db` reste du DDL manuel).
+
+**`_now_utc(usec=True)` — résolution microseconde pour les artefacts PG.**
+Deux snapshots/restore pris dans la même seconde écrasaient le même dossier
+(nom `snap-<ts>-v<N>.pg` identique) ; le hook de migration post-restore et le
+restore lui-même passent sur les microsecondes. SQLite (résolution seconde
+prouvée) inchangé.
+
+**Fix du point mort de la session précédente** : le `reset_engine()` de l'étape
+post-restore avait été avalé par un patch ; restauré + numérotation des étapes
+cohérente (1→7).
+
+**Tests.** `tests/test_db_restore_pg.py` (22 checks, hermetic + gated : SKIP
+exit 0 sans `BABELGRADE_DB_URL`, listable dans la boucle CI SQLite ; scratch DB
+uuid + `BABELGRADE_SNAPSHOT_DIR` dédié) : boot v4 → seed → snapshot `.pg/` →
+corruption (DROP table + orphelin + FK retirée) → `verify` bloquant →
+`restore_pg` (fallback conservé, données restaurées, séquences resynced,
+`verify` ok, NEWER refusé 409, db intacts) → `db_status` inventaire → hook
+snapshot pré-migration. Ajouté au job CI `test-postgres` + à la matrice
+`scripts/l14_pg_matrix.sh`.
+
+**Critères d'acceptation (vert)** : `verify()` sur un DB PG **neuf =
+`ok=True, blocking=[], warnings=[]`** (le panneau « Base » affiche désormais
+« saine » sur les deux backends) ; `test_db_restore_pg` 22/22 ; matrice PG
+13/13 ; régression SQLite inchangée (`test_db_migrations`/`test_db_restore`/
+`test_db_admin_panel` verts) ; `ruff check .` + `compileall` verts.
+
 ## 2026-12-15 — Portabilité DB lot 1 (C1) : connecteur SQLAlchemy Core + boot PostgreSQL
 
 Suite du plan `docs/plan-db-portability.md` (branche `db-portability`) ; C0

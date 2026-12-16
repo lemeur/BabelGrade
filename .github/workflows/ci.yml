@@ -116,3 +116,8 @@ jobs:
         run: |
           BABELGRADE_DB_URL="postgresql+psycopg://postgres:postgres@localhost:5432/babelgrade" \
             python tests/test_db_portability_pg.py
+
+      - name: PostgreSQL snapshots + restore + verify (lot 2)
+        run: |
+          BABELGRADE_DB_URL="postgresql+psycopg://postgres:postgres@localhost:5432/babelgrade" \
+            python tests/test_db_restore_pg.py

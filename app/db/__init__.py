@@ -35,16 +35,18 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from pathlib import Path
 
 from . import engine as _engine  # SQLAlchemy Core connector (D2)
 from . import migrations as _mig  # versioned migration registry (lot 1)
 
-# BABELGRADE_DB_PATH (test env override): point the app at a throwaway DB without
-# touching the real data/ (used by isolated test servers + in-process tests).
-DB_PATH = Path(os.environ.get("BABELGRADE_DB_PATH",
-                             Path(__file__).resolve().parent.parent.parent
-                             / "data" / "babelgrade.db"))
+# The SQLite file (None on PG). MUST track the engine's backend decision: when
+# BABELGRADE_DB_URL points at PostgreSQL there is no database FILE, and every
+# file-based call site (routes_health → db_status, routes_db, _conn's inode
+# check) keys off this being None. Mirror the engine's resolution (which reads
+# BABELGRADE_DB_URL first, then BABELGRADE_DB_PATH) so the package and the
+# engine can never disagree about "is there a file?". Tests still repoint this
+# attribute directly (db.DB_PATH = …) for the throwaway-file pattern.
+DB_PATH = _engine.DB_PATH
 _LOCK = threading.RLock()
 _local = threading.local()
 

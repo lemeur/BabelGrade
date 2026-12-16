@@ -188,10 +188,8 @@ def _snapshot_before(c: "sqlite3.Connection | _eng.PGConn",
     """Pre-migration safety snapshot (D2/D4), backend-aware.
 
     SQLite: `VACUUM INTO` on the live file (the proven lot-2 mechanism).
-    PostgreSQL: the logical-dump snapshot arrives with lot 2 — until then
-    the runner records a skip in `LAST_SNAPSHOT` (additive migrations keep
-    booting, flagged) and REFUSES destructive ones (fail-safe, nothing
-    modified).
+    PostgreSQL: a logical COPY dump to a `.pg/` directory (lot 2) — no
+    binary dependency, restore re-imports it in place.
     """
     from . import snapshots as _snap
     if _eng.IS_SQLITE:
@@ -207,16 +205,8 @@ def _snapshot_before(c: "sqlite3.Connection | _eng.PGConn",
             if hard:
                 raise
         return
-    # PostgreSQL (pre-lot-2): no file snapshot yet.
-    _snap.LAST_SNAPSHOT.update(
-        {"status": "insufficient_space",
-         "skipped_reason": "PostgreSQL snapshot: lot 2 (logical dump)"})
-    if hard:
-        raise RuntimeError(
-            "BabelGrade: this migration is destructive and the PostgreSQL "
-            "safety snapshot (lot 2) is not available on this image — "
-            "nothing was modified. Take a manual dump first "
-            "(pg_dump) or upgrade to an image that ships the PG snapshot.")
+    # PostgreSQL: logical-dump snapshot (lot 2).
+    _snap.snapshot_before_pg(pre_version, hard=hard)
 
 
 def apply_migrations(c: "sqlite3.Connection | _eng.PGConn") -> list[int]:
