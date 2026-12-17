@@ -480,3 +480,15 @@ d'abord que le volume de la base a assez d'espace libre (les copies de
 sécurité y sont stockées), puis relancez. Si le message indique que la base
 est *plus récente* que l'application, c'est qu'une base issue d'une version
 plus récente a été remontée — installez d'abord la dernière version.
+
+**Quelle base de données ? (SQLite par défaut, PostgreSQL en option)**
+
+BabelGrade s'appuie sur **SQLite** par défaut : un seul fichier, aucune
+installation supplémentaire, idéal pour une machine. Le panneau
+**Intégrité de la base** affiche le backend actif en haut (SQLite ou
+PostgreSQL + version). Pour une installation **mutualisée** (plusieurs
+enseignants sur un même serveur), le backend peut être **PostgreSQL** —
+le contrat utilisateur (vérification, copies de sécurité, restauration)
+reste exactement le même. C'est l'administrateur de l'installation qui
+choisit (variable `BABELGRADE_DB_URL` + profil `postgres` du compose) ;
+vous n'avez rien à faire de votre côté.

@@ -51,6 +51,7 @@ PANEL = """() => {
   const status = ov && !ov.classList.contains('hide');
   return {
     status,
+    backend: status ? document.querySelector('#db-backend').textContent : null,
     schema: status ? document.querySelector('#db-schema-ver').textContent : null,
     migApplied: status ? document.querySelector('#db-mig-applied').textContent : null,
     migExpected: status ? document.querySelector('#db-mig-expected').textContent : null,
@@ -96,6 +97,18 @@ with sync_playwright() as p:
     st = panel(pg)
     check("fr: panel open", st["status"] is True)
     check("fr: title", st["title"] == "Intégrité de la base", str(st["title"]))
+    # db-portability lot 4: the Backend cell mirrors the API's `backend`
+    # label via dbBackendLabel() ('sqlite' -> 'SQLite',
+    # 'postgresql 16.3' -> 'PostgreSQL 16').
+    import re as _re
+    _b = api.get("backend") or "sqlite"
+    _m = _re.match(r"^(\w+)\s*(\d+)?", _b)
+    _raw = (_m.group(1).lower() if _m else _b)
+    _name = {"sqlite": "SQLite", "postgresql": "PostgreSQL"}.get(
+        _raw, (_m.group(1).capitalize() if _m else _b))
+    exp_backend = _name + ((" " + _m.group(2)) if _m and _m.group(2) else "")
+    check("fr: backend label matches API", st["backend"] == exp_backend,
+          f"panel={st['backend']} api={_b}")
     check("fr: schema version matches API", st["schema"] == str(api["schema_version"]),
           f"panel={st['schema']} api={api['schema_version']}")
     mig_ok = st["migApplied"] == str(len(api["migrations"]["applied"])) and \

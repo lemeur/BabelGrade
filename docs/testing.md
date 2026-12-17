@@ -12,14 +12,51 @@ le `DEV_DOCS` de `scripts/build_site.py`).
 
 | Famille | Où | Besoin | Qui la lance |
 |---|---|---|---|
-| **Hermétiques** (in-process) | `tests/test_*.py` (TestClient / mock LLM, pas de navigateur) | rien (venv hermes) | la **CI** (`.github/workflows/ci.yml`) |
-| **Playwright live** | `tests/test_*.py` qui pilotent un vrai Chromium | serveur up sur `:8090` + credentials | **`make e2e`** (local) |
+| **Hermétiques (in-process)** | `tests/test_*.py` (TestClient / mock LLM, pas de navigateur) | rien (venv hermes) | la **CI** (`.github/workflows/ci.yml` — job `test` SQLite + job `test-postgres` PG) |
+| **Playwright live** | `tests/test_*.py` qui pilotent un vrai Chromium | serveur up sur `:8090` + credentials | **`make e2e`** (local, backend SQLite par défaut) |
 
 Les suites hermétiques couvrent le backend (multi-user, ownership media, mock
 LLM end-to-end, roster import, prompt ui_language, i18n 4×4 + liveness, OCR
 resnap, WAL concurrence, SSE rebuild). Les suites live couvrent le UI (nav,
 radial, évaluateur, filtres, mobile, a11y, i18n des cartes, équivalence de
 découpage byte-identique, word-selection…).
+
+### La matrice backends (CI `test` + `test-postgres`)
+
+Depuis le plan portabilité DB (`docs/plan-db-portability.md`), le job CI
+`.github/workflows/ci.yml` a **deux jobs** qui se complètent :
+
+- **`test`** (SQLite, le défaut) — lint `ruff`, byte-compile, les 14 suites
+  in-process + `pytest test_ocr_resnap.py`. C'est le backend par défaut, celui
+  que les installs existantes utilisent : aucun comportement ne change.
+- **`test-postgres`** (service `postgres:16`, `BABELGRADE_DB_URL` pointant sur
+  la base du service) — le **boot frais sur PG** (`test_db_portability_pg`),
+  le **snapshot/restore/verify** (`test_db_restore_pg`) et la **chaîne de
+  migrations v1→v4** (`test_db_migrations_pg`). Chaque suite est **gated** :
+  elle SKIP (exit 0) si `BABELGRADE_DB_URL` est absent ou `sqlite://`, donc
+  on ne les liste volontairement **que** dans `test-postgres` — le job SQLite
+  les exécuterait en SKIP sans valeur.
+
+> **Pourquoi pas de job e2e-PG ? :** les suites Playwright pilotent le serveur
+> sur le backend **par défaut** (SQLite) — c'est le comportement que les
+> utilisateurs voient. Le e2e-PG en CI serait un coût Actions sans bénéfice
+> utilisateur pour v1 (le plan classe ça hors périmètre ; à ré-ouvrir si des
+> cas d'usage mutualisés apparaissent). La preuve de portabilité PG est dans
+> les suites in-process du job `test-postgres`.
+
+Pour reproduire la matrice PG en local (VM de dev, conteneur `bg-pg-probe`
+sur `127.0.0.1:5433`) :
+
+```bash
+cd /home/tibo/babelgrade
+export BABELGRADE_DB_URL="postgresql+psycopg://postgres:postgres@127.0.0.1:5433/babelgrade"
+python tests/test_db_portability_pg.py
+python tests/test_db_restore_pg.py
+python tests/test_db_migrations_pg.py
+# ou tout le lot in-process sur PG :
+./scripts/l14_pg_matrix.sh
+```
+
 
 ## 2. La commande canonique : `make e2e`
 
@@ -134,8 +171,10 @@ Re-lancer une suite seule : `./scripts/run_playwright.sh --only p8_home`.
 
 - **Ordre canonique + moteur** : `scripts/run_e2e.py` (source de vérité des 50 suites).
 - **Wrapper** : `scripts/run_playwright.sh` · **alias** : `Makefile` (`make e2e`).
-- **CI hermétique** : `.github/workflows/ci.yml` (lint, compile, 6 suites
-  in-process + pytest `test_ocr_resnap.py`).
+- **CI hermétique** : `.github/workflows/ci.yml` — job `test` (SQLite : lint,
+  compile, 14 suites in-process + pytest `test_ocr_resnap.py`) + job
+  `test-postgres` (service `postgres:16`, suites boot/restore/migrations PG —
+  voir §1 « matrice backends »).
 - **Recette de vérification** avant de clore un item : `TODO.md` § « Recette de
   vérification ».
 - **Détail par feature + fixtures + mocks** : skill `devops/babelgrade`

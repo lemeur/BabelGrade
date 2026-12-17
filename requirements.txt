@@ -6,3 +6,10 @@ PyMuPDF>=1.24
 pillow>=10.0
 numpy>=1.26
 av>=12.0
+# Database layer (plan-db-portability, lot 1): SQLAlchemy Core is the DB
+# intermédiation (engine + dialect + named params + MetaData DDL). SQLite
+# stays the default backend (zero behaviour change); PostgreSQL is opt-in via
+# BABELGRADE_DB_URL for mutualised installs. A pure-SQLite install never
+# imports the psycopg driver at runtime (only the image/CI carry it).
+sqlalchemy>=2.0
+psycopg[binary]>=3.1

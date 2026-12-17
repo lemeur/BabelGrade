@@ -174,8 +174,7 @@ ok &= check("health public", c2.get("/api/health").status_code == 200)
 # Simulate a fresh deployment: wipe users+sessions, create legacy-ish data
 # with NULL owners (as a pre-multi-user dataset would look), then run the
 # gate's "create account" flow and verify the owner backfill attaches it all.
-with db._LOCK:
-    c = db._conn()
+with db.db_tx() as c:
     c.execute("DELETE FROM sessions")
     c.execute("DELETE FROM users")
     # legacy rows with no owner (NULL) — the shape of a pre-multi-user DB

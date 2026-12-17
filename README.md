@@ -148,7 +148,9 @@ the models are cached.
 
 ## How it works
 
-- **Backend** — FastAPI (`app/`), SQLite persistence (`data/babelgrade.db`).
+- **Backend** — FastAPI (`app/`), SQLite persistence by default
+  (`data/babelgrade.db`); PostgreSQL is an opt-in backend for shared
+  installs (`BABELGRADE_DB_URL`, see **Shared installs** below).
   Multi-user: PBKDF2 logins, every owned table scoped to its owner.
 - **LLM** — a local OpenAI-compatible endpoint (by default SGLang serving
   `qwen38-27b`, text + vision). The model *cannot hear audio*; oral
@@ -285,12 +287,41 @@ Configuration (env vars, all optional):
 | `BABELGRADE_INITIAL_LOGIN` | `tibo` (code) / `admin` (compose files) | first-boot account (registration stays open only for this) |
 | `BABELGRADE_INITIAL_PASSWORD` | *(empty)* | first-boot password |
 | `BABELGRADE_DB_PATH` | `data/babelgrade.db` | SQLite path (tests use a throwaway DB) |
+| `BABELGRADE_DB_URL` | *(empty)* | database backend URL; empty = SQLite at `BABELGRADE_DB_PATH`. Set to `postgresql+psycopg://user:pw@host:5432/db` for a shared install (see **Shared installs**) |
 | `BABELGRADE_WHISPER_CACHE` | `~/.cache/huggingface/hub` | faster-whisper model cache (`download_root`) |
 
 Requires Python 3.11+, uvicorn, faster-whisper, PyMuPDF. The Whisper model is
 cached locally and the app runs fully offline (all Hugging Face downloads are
 disabled at import time). The LLM endpoint must be reachable — BabelGrade has
 no LLM fallback.
+
+## Shared installs (PostgreSQL, optional)
+
+One BabelGrade server can host several teachers at once (per-owner scoping
+is built in). For that profile the database backend is **PostgreSQL** instead
+of SQLite — enabled by setting `BABELGRADE_DB_URL`, nothing else changes
+(user behaviour, backups, admin panel are backend-transparent). SQLite stays
+the **default** for every single-machine install.
+
+```bash
+# 1. In .env, point the app at PostgreSQL (a dedicated `babelgrade` database):
+BABELGRADE_DB_URL=postgresql+psycopg://postgres:postgres@postgres:5432/babelgrade
+
+# 2. With the official compose file, add the optional postgres profile:
+docker compose -f compose.prod.yml --profile postgres up -d
+# -> starts the app + a postgres:16 service on its own volume (babelgrade-pgdata)
+
+# 3. Without the profile, `docker compose -f compose.prod.yml up -d` keeps
+#    the SQLite default exactly as before (zero change).
+```
+
+- **PostgreSQL 16** is the reference version; the app writes its own logical
+  dumps for pre-migration snapshots and restores (no `pg_dump` binary needed
+  in the image — the driver is `psycopg3`, already in the container).
+- The admin panel (« Base » / "Database integrity") shows the active backend
+  (SQLite vs PostgreSQL + version) and the same verify/restore contract.
+- Schema migrations run on both backends; the CI matrix exercises the
+  whole in-process suite on a `postgres:16` service (see `docs/testing.md`).
 
 ## Security model
 

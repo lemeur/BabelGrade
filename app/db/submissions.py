@@ -1,7 +1,7 @@
 """Submissions (copies written/orales) + media ownership — persistence."""
 import json
 
-from . import _LOCK, _conn, now_iso, _owner, _scoped
+from . import db_tx, now_iso, _owner, _scoped
 from . import assignments as _asgn
 # ---------------------------------------------------------------- submissions
 def create_submission(*, kind: str, source_type: str, payload_path: str,
@@ -15,8 +15,7 @@ def create_submission(*, kind: str, source_type: str, payload_path: str,
                       accommodations: str | None = None,
                       classroom: str | None = None,
                       student_match: dict | None = None) -> int:
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         cur = c.execute(
             "INSERT INTO submissions (student_id, assignment_id, kind, source_type, payload_path, title, "
             "language, duration_s, target_level, payload_meta_json, context_json, "
@@ -47,8 +46,8 @@ def get_submission(sub_id: int) -> dict | None:
     if where:
         q += f" AND {where}"
         a += wargs
-    with _LOCK:
-        row = _conn().execute(q, a).fetchone()
+    with db_tx() as c:
+        row = c.execute(q, a).fetchone()
     if not row:
         return None
     d = dict(row)
@@ -116,20 +115,20 @@ def list_submissions(student_id: int | None = None, limit: int = 200,
         args.append(assignment_id)
     pfx = (classroom_prefix or "").strip()
     if pfx:
-        where.append("COALESCE(sub.classroom, st.classroom) LIKE ? ESCAPE '\\'")
-        args.append(pfx.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+        where.append("COALESCE(sub.classroom, st.classroom) LIKE ? ESCAPE '!'")
+        args.append(pfx.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")
     tl = (title or "").strip()
     if tl:
-        where.append("sub.title LIKE ? ESCAPE '\\'")
-        args.append("%" + tl.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+        where.append("sub.title LIKE ? ESCAPE '!'")
+        args.append("%" + tl.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")
     if unmatched:
         where.append("sub.student_id IS NULL")
     if where:
         q += "WHERE " + " AND ".join(where) + " "
     q += "ORDER BY sub.id DESC LIMIT ?"
     args.append(limit)
-    with _LOCK:
-        rows = _conn().execute(q, args).fetchall()
+    with db_tx() as c:
+        rows = c.execute(q, args).fetchall()
     out = []
     for r in rows:
         d = dict(r)
@@ -154,8 +153,7 @@ def delete_submission(sub_id: int) -> None:
     args = (sub_id,) + ((o,) if o is not None else ())
     # capture the files BEFORE deleting (the rows go away below)
     own_files = _referenced_file_names("WHERE id=?" + own, args)
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         c.execute(f"DELETE FROM passage_links WHERE analysis_id IN "
                   f"(SELECT id FROM analyses WHERE submission_id=?{own})", args)
         c.execute(f"DELETE FROM analyses WHERE submission_id=?{own}", args)
@@ -177,8 +175,7 @@ def set_submission_ocr(sub_id: int, ocr: dict) -> None:
     if where:
         q += f" AND {where}"
         a2 += wargs
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         c.execute(q, a2)
         c.commit()
 
@@ -212,40 +209,41 @@ def media_owner_map() -> dict:
         return _media_map[1]
     import json as _json
     out: dict = {}
-    for row in _conn().execute(
-            "SELECT payload_meta_json, context_json, eval_notes_json, owner_id "
-            "FROM submissions"):
-        owner = row[3]
-        for col in (row[0] or "", row[1] or "", row[2] or ""):
-            col = (col or "").strip()
-            if not col:
-                continue
+    with db_tx() as c:
+        for row in c.execute(
+                "SELECT payload_meta_json, context_json, eval_notes_json, owner_id "
+                "FROM submissions"):
+            owner = row[3]
+            for col in (row[0] or "", row[1] or "", row[2] or ""):
+                col = (col or "").strip()
+                if not col:
+                    continue
+                try:
+                    d = _json.loads(col)
+                except _json.JSONDecodeError:
+                    continue
+                if not isinstance(d, dict):
+                    continue
+                for v in d.values():
+                    if isinstance(v, str) and v:
+                        out.setdefault(v, owner)
+                    elif isinstance(v, (list, tuple)):
+                        for x in v:
+                            if isinstance(x, str) and x:
+                                out.setdefault(x, owner)
+            # eval_notes may nest {pdf_name, photo_names} explicitly
+            en = row[2] or ""
             try:
-                d = _json.loads(col)
+                en = _json.loads(en.strip()) if en.strip() else {}
             except _json.JSONDecodeError:
-                continue
-            if not isinstance(d, dict):
-                continue
-            for v in d.values():
-                if isinstance(v, str) and v:
-                    out.setdefault(v, owner)
-                elif isinstance(v, (list, tuple)):
-                    for x in v:
-                        if isinstance(x, str) and x:
-                            out.setdefault(x, owner)
-        # eval_notes may nest {pdf_name, photo_names} explicitly
-        en = row[2] or ""
-        try:
-            en = _json.loads(en.strip()) if en.strip() else {}
-        except _json.JSONDecodeError:
-            en = {}
-        if isinstance(en, dict):
-            if isinstance(en.get("pdf_name"), str):
-                out.setdefault(en["pdf_name"], owner)
-            for x in (en.get("photo_names") or []):
-                if isinstance(x, str) and x:
-                    out.setdefault(x, owner)
-    for row in _conn().execute("SELECT * FROM assignments"):
+                en = {}
+            if isinstance(en, dict):
+                if isinstance(en.get("pdf_name"), str):
+                    out.setdefault(en["pdf_name"], owner)
+                for x in (en.get("photo_names") or []):
+                    if isinstance(x, str) and x:
+                        out.setdefault(x, owner)
+    for row in _asgn.assignments_rows_all():
         d = _asgn._assignment_dict(row)
         owner = d.get("owner_id")
         for name in _asgn._assignment_file_names(d):
@@ -259,8 +257,7 @@ def _referenced_file_names(where_sql: str, args: tuple = ()) -> set:
     payload_meta_json / context_json of the matching submissions."""
     import json as _json
     out: set = set()
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         for row in c.execute(
                 "SELECT payload_meta_json, context_json FROM submissions " + where_sql, args):
             for col in (row[0] or "", row[1] or ""):
@@ -344,8 +341,7 @@ def update_submission(sub_id: int, *, payload_path: str | None = None,
     if not sets:
         return
     args.append(sub_id)
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         c.execute(f"UPDATE submissions SET {', '.join(sets)} WHERE id=?", args)
         c.commit()
     _media_map_bump()
@@ -373,8 +369,7 @@ def apply_student_match(sub_id: int, student_id: int | None,
     if where:
         q += f" AND {where}"
         args += wargs
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         c.execute(q, args)
         c.commit()
     _media_map_bump()

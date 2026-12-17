@@ -1,13 +1,12 @@
 """Analyses (rapports IA + attestation) — persistence."""
 import json
 
-from . import _LOCK, _conn, now_iso, _owner, _scoped
+from . import db_tx, now_iso, _owner, _scoped
 from .rubrics import get_rubric
 # ---------------------------------------------------------------- analyses
 def create_analysis(submission_id: int, rubric_id: str | None, status: str = "processing",
                     owner: int | None = None) -> int:
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         cur = c.execute(
             "INSERT INTO analyses (submission_id, rubric_id, status, created_at, owner_id) "
             "VALUES (?,?,?,?,?)",
@@ -59,8 +58,7 @@ def update_analysis(analysis_id: int, *, raw_markdown: str | None = None,
     if where:
         q += f" AND {where}"
         a2 += wargs
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         c.execute(q, a2)
         c.commit()
 
@@ -78,8 +76,8 @@ def get_analysis(analysis_id: int) -> dict | None:
     if where:
         q += f" AND {where}"
         a += wargs
-    with _LOCK:
-        row = _conn().execute(q, a).fetchone()
+    with db_tx() as c:
+        row = c.execute(q, a).fetchone()
     return dict(row) if row else None
 
 
@@ -143,8 +141,8 @@ def latest_analysis_for_submission(submission_id: int) -> dict | None:
     q = ("SELECT a.* FROM analyses a WHERE a.submission_id=?"
          + (f" AND {where}" if where else "")
          + " ORDER BY a.id DESC LIMIT 1")
-    with _LOCK:
-        row = _conn().execute(q, [submission_id] + wargs).fetchone()
+    with db_tx() as c:
+        row = c.execute(q, [submission_id] + wargs).fetchone()
     return dict(row) if row else None
 
 

@@ -229,8 +229,8 @@ def ensure_copy_ocr(sub_id: int | None) -> int | None:
     if not (sub.get("payload_meta") or {}).get("page_paths"):
         return None
     try:
-        with db._LOCK:
-            n = db._conn().execute(
+        with db.db_tx() as c:
+            n = c.execute(
                 "SELECT COUNT(*) FROM jobs WHERE submission_id=? AND kind='ocr' "
                 "AND status IN ('queued','running')", (sub_id,)).fetchone()[0]
         if n:
@@ -347,8 +347,8 @@ def _copy_text_basis(sub_id: int | None) -> dict | None:
                     "text": "\n".join(lines).strip() or None,
                     "header": header,
                     "header_lines": header_lines}
-        with db._LOCK:
-            row = db._conn().execute(
+        with db.db_tx() as c:
+            row = c.execute(
                 "SELECT id FROM jobs WHERE submission_id=? AND kind='ocr' "
                 "AND status IN ('queued','running') LIMIT 1",
                 (sub_id,)).fetchone()
@@ -1427,8 +1427,7 @@ async def _scheduler() -> None:
 
 def recover_orphans() -> int:
     """Re-queue any job left 'running' by a previous (crashed) process."""
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         cur = c.execute("UPDATE jobs SET status='queued', started_at=NULL "
                         "WHERE status='running'")
         c.commit()

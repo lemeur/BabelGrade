@@ -376,8 +376,8 @@ async def run_student_match(sub_id: int, ui_language: str | None = None) -> dict
 def active_match_jobs(sub_id: int) -> int:
     """Count of queued/running 'match' jobs for the submission (idempotence
     gate for the chain after `analyze`)."""
-    with db._LOCK:
-        n = db._conn().execute(
+    with db.db_tx() as c:
+        n = c.execute(
             "SELECT COUNT(*) FROM jobs WHERE submission_id=? AND kind='match' "
             "AND status IN ('queued','running')", (sub_id,)).fetchone()[0]
     return n

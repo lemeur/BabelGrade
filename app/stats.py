@@ -46,8 +46,8 @@ def stats_for_assignment(assignment_id: int) -> dict | None:
          "JOIN submissions s ON s.id=a.submission_id "
          "LEFT JOIN students st ON st.id=s.student_id "
          f"WHERE s.assignment_id=?{own}")
-    with db._LOCK:
-        rows = [dict(r) for r in db._conn().execute(
+    with db.db_tx() as c:
+        rows = [dict(r) for r in c.execute(
             q, (assignment_id,) + ((o,) if o is not None else ())).fetchall()]
 
     requested = len(rows)
@@ -198,8 +198,8 @@ def stats_for_student(student_id: int) -> dict | None:
          "FROM submissions s "
          "LEFT JOIN analyses a ON a.submission_id=s.id "
          f"WHERE s.student_id=?{own} ORDER BY s.created_at ASC, s.id ASC")
-    with db._LOCK:
-        rows = [dict(r) for r in db._conn().execute(
+    with db.db_tx() as c:
+        rows = [dict(r) for r in c.execute(
             q, (student_id,) + ((o,) if o is not None else ())).fetchall()]
 
     def resolve_level(r) -> str | None:

@@ -127,8 +127,7 @@ def _migrate_default_titles() -> int:
     Student · Assignment · date fallback. Runs at startup; only touches rows
     still carrying a legacy placeholder. Returns the number updated.
     """
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         legacy = c.execute(
             "SELECT id, kind, student_id, assignment_id, created_at "
             "FROM submissions "

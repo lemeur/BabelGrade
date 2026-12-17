@@ -85,8 +85,7 @@ async def import_roster_photos(
 
     # dedupe guard: one in-flight roster import per teacher
     o = db._owner()
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         q = ("SELECT COUNT(*) FROM jobs WHERE kind='roster_import' "
              "AND status IN ('queued','running')")
         a: list = []

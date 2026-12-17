@@ -1,7 +1,7 @@
 """Annotations (passages prof) + passage_links — persistence."""
 import json
 
-from . import _LOCK, _conn, now_iso, _owner, _scoped
+from . import db_tx, now_iso, _owner, _scoped
 # ---------------------------------------------------------------- annotations
 def _annotation_dict(row) -> dict:
     d = dict(row)
@@ -26,8 +26,7 @@ def create_annotation(*, submission_id: int, kind: str, span: dict,
                                                          within that line's text)
       oral:    {"start_s": 12.4, "end_s": 18.9}
     Both are clamped/validated by the API layer before this call."""
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         cur = c.execute(
             "INSERT INTO annotations (submission_id, analysis_id, kind, page_idx, "
             "span_json, quote, sticker, level, note, created_at, owner_id) "
@@ -49,8 +48,8 @@ def get_annotation(annotation_id: int) -> dict | None:
     if where:
         q += f" AND {where}"
         a2 += wargs
-    with _LOCK:
-        row = _conn().execute(q, a2).fetchone()
+    with db_tx() as c:
+        row = c.execute(q, a2).fetchone()
     return _annotation_dict(row) if row else None
 
 
@@ -63,15 +62,19 @@ def list_annotations(submission_id: int, analysis_id: int | None = None) -> list
         q += f" AND {where}"
         args += wargs
     if analysis_id is not None:
-        q += " AND (a.analysis_id IS ? OR a.analysis_id IS NULL)"
+        q += " AND (a.analysis_id = ? OR a.analysis_id IS NULL)"
         args.append(analysis_id)
+    # ordering: portable JSON access (D5) — SQLite json_extract / PG ::jsonb->>
+    from . import dialect as _d
+    from . import engine as _eng
+    _sq = _eng.IS_SQLITE
     q += " ORDER BY " \
-         "CASE WHEN sub.kind='oral' " \
-         "  THEN CAST(json_extract(a.span_json,'$.start_s') AS REAL) " \
-         "  ELSE a.page_idx*10000 + json_extract(a.span_json,'$.start_line')*100 " \
-         "     + json_extract(a.span_json,'$.start_char') END, a.id"
-    with _LOCK:
-        rows = _conn().execute(q, args).fetchall()
+         f"CASE WHEN sub.kind='oral' " \
+         f"  THEN {_d.json_num('a.span_json', 'start_s', 'float', _sq)} " \
+         f"  ELSE a.page_idx*10000 + {_d.json_num('a.span_json', 'start_line', 'int', _sq)}*100 " \
+         + f"     + {_d.json_num('a.span_json', 'start_char', 'int', _sq)} END, a.id"
+    with db_tx() as c:
+        rows = c.execute(q, args).fetchall()
     return [_annotation_dict(r) for r in rows]
 
 
@@ -91,8 +94,7 @@ def update_annotation(annotation_id: int, *, quote: str | None = None,
     if span is not None:
         new_span = span
     new_page = row["page_idx"] if page_idx is None else page_idx
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         c.execute(
             "UPDATE annotations SET span_json=?, quote=?, sticker=?, level=?, note=?, "
             "page_idx=?, updated_at=? WHERE id=?",
@@ -110,8 +112,7 @@ def delete_annotation(annotation_id: int) -> bool:
     if where:
         q += f" AND {where}"
         a2 += wargs
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         c.execute("DELETE FROM passage_links WHERE annotation_id=?", (annotation_id,))
         n = c.execute(q, a2).rowcount
         c.commit()
@@ -121,8 +122,7 @@ def delete_annotation(annotation_id: int) -> bool:
 def link_passage(analysis_id: int, annotation_id: int, criterion: str) -> int:
     """Link an annotated passage to a rubric criterion (for the criterion-by-
     criterion evaluation). Idempotent."""
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         existing = c.execute(
             "SELECT id FROM passage_links WHERE analysis_id=? AND annotation_id=? "
             "AND criterion=?", (analysis_id, annotation_id, criterion)).fetchone()
@@ -136,8 +136,7 @@ def link_passage(analysis_id: int, annotation_id: int, criterion: str) -> int:
 
 
 def unlink_passage(analysis_id: int, annotation_id: int, criterion: str) -> bool:
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         n = c.execute(
             "DELETE FROM passage_links WHERE analysis_id=? AND annotation_id=? "
             "AND criterion=?", (analysis_id, annotation_id, criterion)).rowcount
@@ -148,8 +147,8 @@ def unlink_passage(analysis_id: int, annotation_id: int, criterion: str) -> bool
 def passage_links(analysis_id: int) -> list[dict]:
     """All criterion<->passage links for one analysis, each hydrated with the
     annotation's quote/sticker/level/span."""
-    with _LOCK:
-        rows = _conn().execute(
+    with db_tx() as c:
+        rows = c.execute(
             "SELECT pl.*, a.quote, a.sticker, a.level, a.span_json, a.page_idx, "
             "a.note, sub.kind AS sub_kind "
             "FROM passage_links pl "

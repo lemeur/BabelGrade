@@ -37,7 +37,6 @@ re-import guard is the export_id registry, not a filename check.
 import io
 import json
 import os
-import sqlite3
 import uuid
 import zipfile
 from pathlib import Path
@@ -56,34 +55,29 @@ _DATA_TABLES = ("students", "assignments", "submissions", "analyses",
 
 
 # --------------------------------------------------------------------------- helpers
-def _conn_locked() -> sqlite3.Connection:
-    with db._LOCK:
-        return db._conn()
-
-
 def _read_table_rows(owner_id: int, table: str) -> list[dict]:
     """All of the owner's rows in an owned table, as raw dicts (original ids)."""
-    c = _conn_locked()
-    rows = c.execute(
-        f"SELECT * FROM {table} WHERE owner_id=? ORDER BY id", (owner_id,
-        )).fetchall()
+    with db.db_tx() as c:
+        rows = c.execute(
+            f"SELECT * FROM {table} WHERE owner_id=? ORDER BY id", (owner_id,
+            )).fetchall()
     return [dict(r) for r in rows]
 
 
 def _custom_rubrics(owner_id: int) -> list[dict]:
-    c = _conn_locked()
-    rows = c.execute(
-        "SELECT * FROM rubrics WHERE owner_id=? ORDER BY id", (owner_id,
-        )).fetchall()
+    with db.db_tx() as c:
+        rows = c.execute(
+            "SELECT * FROM rubrics WHERE owner_id=? ORDER BY id", (owner_id,
+            )).fetchall()
     return [dict(r) for r in rows]
 
 
 def _passage_links(owner_id: int) -> list[dict]:
     """The owner's passage links: those whose analysis belongs to the owner."""
-    c = _conn_locked()
-    rows = c.execute(
-        "SELECT pl.* FROM passage_links pl JOIN analyses a ON a.id=pl.analysis_id "
-        "WHERE a.owner_id=? ORDER BY pl.id", (owner_id,)).fetchall()
+    with db.db_tx() as c:
+        rows = c.execute(
+            "SELECT pl.* FROM passage_links pl JOIN analyses a ON a.id=pl.analysis_id "
+            "WHERE a.owner_id=? ORDER BY pl.id", (owner_id,)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -144,12 +138,12 @@ def export_data(owner_id: int, upload_dir) -> bytes:
 
 
 # --------------------------------------------------------------------------- import
-def _new_id_base(c: sqlite3.Connection, table: str) -> int:
+def _new_id_base(c, table: str) -> int:
     row = c.execute(f"SELECT COALESCE(MAX(id),0) FROM {table}").fetchone()
     return int(row[0]) + 1
 
 
-def _make_id_map(c: sqlite3.Connection, table: str, rows: list) -> dict:
+def _make_id_map(c, table: str, rows: list) -> dict:
     """original-id -> new-id for every row in ``rows``. New ids start just
     above the current max of the table, assigned in the rows' given order
     (export order = original id order). Keyed on the ACTUAL original ids, not
@@ -158,7 +152,7 @@ def _make_id_map(c: sqlite3.Connection, table: str, rows: list) -> dict:
     return {r["id"]: base + i for i, r in enumerate(rows)}
 
 
-def _rubric_id_map(c: sqlite3.Connection, rubrics: list[dict]) -> dict:
+def _rubric_id_map(c, rubrics: list[dict]) -> dict:
     existing = {r[0] for r in c.execute("SELECT id FROM rubrics")}
     out = {}
     for r in rubrics:
@@ -221,10 +215,10 @@ def import_data(owner_id: int, blob: bytes, upload_dir) -> dict:
         raise ValueError("backup manifest has no export_id")
 
     # Idempotency: same backup, same account → refuse (route maps to 409).
-    c0 = _conn_locked()
-    already = c0.execute(
-        "SELECT 1 FROM data_imports WHERE owner_id=? AND export_id=?",
-        (owner_id, export_id)).fetchone()
+    with db.db_tx() as c0:
+        already = c0.execute(
+            "SELECT 1 FROM data_imports WHERE owner_id=? AND export_id=?",
+            (owner_id, export_id)).fetchone()
     if already:
         raise LookupError("already imported")
 
@@ -236,10 +230,9 @@ def import_data(owner_id: int, blob: bytes, upload_dir) -> dict:
         data = json.loads(raw.decode("utf-8"))
         return data if isinstance(data, list) else []
 
-    with db._LOCK:
-        c = db._conn()
-        # One implicit transaction (starts at the first DML below) covers every
-        # row + the registry stamp; commit makes it atomic, rollback undoes a
+    with db.db_tx() as c:
+        # One transaction covers every row + the registry stamp: a clean
+        # exit commits (atomic), any failure rolls back and undoes a
         # half-finished import. FK ordering is satisfied by the insert order
         # (rubrics → students → assignments → submissions → analyses →
         # annotations → passage_links), so foreign_keys=ON stays happy.

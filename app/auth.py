@@ -96,8 +96,7 @@ def create_user(username: str, password: str,
     # DB has count 0; pre-existing DBs already have their admin via backfill).
     if count_users() == 0:
         role = "admin"
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         low = username.lower()
         cur = c.execute(
             "INSERT INTO users (username, username_lower, password_hash, "
@@ -109,16 +108,16 @@ def create_user(username: str, password: str,
 
 def get_user(user_id: int) -> dict | None:
     from . import db
-    with db._LOCK:
-        row = db._conn().execute(
+    with db.db_tx() as c:
+        row = c.execute(
             "SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     return dict(row) if row else None
 
 
 def user_by_username(username: str) -> dict | None:
     from . import db
-    with db._LOCK:
-        row = db._conn().execute(
+    with db.db_tx() as c:
+        row = c.execute(
             "SELECT * FROM users WHERE username_lower=?",
             ((username or "").strip().lower(),)).fetchone()
     return dict(row) if row else None
@@ -126,8 +125,8 @@ def user_by_username(username: str) -> dict | None:
 
 def count_users() -> int:
     from . import db
-    with db._LOCK:
-        return db._conn().execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    with db.db_tx() as c:
+        return c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
 
 
 # Per-process throttle for the sliding-expiry session write (2026-12-12): the
@@ -162,8 +161,7 @@ def user_by_session_token(token: str) -> dict | None:
     do_sweep = (_last_session_sweep_ts == 0.0
                 or (time.monotonic() - _last_session_sweep_ts)
                     >= _SESSION_SWEEP_INTERVAL_S)
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         row = c.execute(
             "SELECT * FROM sessions WHERE token=?", (token,)).fetchone()
         if not row:
@@ -186,8 +184,7 @@ def user_by_session_token(token: str) -> dict | None:
 def create_session(user_id: int) -> str:
     from . import db
     token = secrets.token_urlsafe(32)
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         c.execute("INSERT INTO sessions (token, user_id, created_at) VALUES (?,?,?)",
                   (token, user_id, db.now_iso()))
         c.commit()
@@ -196,16 +193,15 @@ def create_session(user_id: int) -> str:
 
 def delete_session(token: str) -> None:
     from . import db
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         c.execute("DELETE FROM sessions WHERE token=?", (token,))
         c.commit()
 
 
 def first_user() -> dict | None:
     from . import db
-    with db._LOCK:
-        row = db._conn().execute(
+    with db.db_tx() as c:
+        row = c.execute(
             "SELECT * FROM users ORDER BY id LIMIT 1").fetchone()
     return dict(row) if row else None
 
@@ -238,8 +234,8 @@ def bootstrap_admin() -> bool:
 def list_users() -> list[dict]:
     """All accounts (public fields only — no password hashes)."""
     from . import db
-    with db._LOCK:
-        rows = db._conn().execute(
+    with db.db_tx() as c:
+        rows = c.execute(
             "SELECT id, username, created_at, role FROM users ORDER BY id").fetchall()
     out = []
     for r in rows:
@@ -266,8 +262,7 @@ def set_user_role(user_id: int, role: str) -> dict:
     u = get_user(user_id)
     if not u:
         raise LookupError("user not found")
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         if role == "user" and (u.get("role") or "user") == "admin":
             admins = c.execute(
                 "SELECT COUNT(*) FROM users WHERE role='admin'").fetchone()[0]
@@ -286,8 +281,7 @@ def reset_user_password(user_id: int, password: str) -> None:
         raise LookupError("user not found")
     if len(password or "") < _MIN_PASSWORD:
         raise ValueError(f"password must be at least {_MIN_PASSWORD} characters")
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         c.execute("UPDATE users SET password_hash=? WHERE id=?",
                   (hash_password(password), user_id))
         c.commit()
@@ -319,8 +313,8 @@ def delete_user(user_id: int, *, data: str = "wipe") -> dict:
         # count the OTHER admins: at least one must survive the deletion.
         # (counting including the target would allow deleting the last
         # admin whenever a second, to-be-different account exists.)
-        with db._LOCK:
-            others = db._conn().execute(
+        with db.db_tx() as c:
+            others = c.execute(
                 "SELECT COUNT(*) FROM users WHERE role='admin' AND id<>?",
                 (user_id,)).fetchone()[0]
         if others < 1:
@@ -330,8 +324,7 @@ def delete_user(user_id: int, *, data: str = "wipe") -> dict:
     # map is built from the data rows; after deletion they'd be gone).
     owned_files = {name for name, owner in db.media_owner_map().items()
                    if owner == o}
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         if data == "wipe":
             # same shape as the per-user reset, but the media files follow
             own = " WHERE owner_id=?"

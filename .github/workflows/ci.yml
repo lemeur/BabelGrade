@@ -69,3 +69,60 @@ jobs:
 
       - name: Unit tests (pytest)
         run: python -m pytest tests/test_ocr_resnap.py -q
+
+  # PostgreSQL backend (plan-db-portability lot 1, D2/D6): opt-in via
+  # BABELGRADE_DB_URL. The suite is gated — it SKIPS when the URL is
+  # unset/SQLite, so this job is the ONLY place it actually runs. The
+  # postgres service is `postgres:16` (the plan's target version); the
+  # `postgres` user is a superuser so `ensure_database` can create the
+  # scratch database the suite re-points at.
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: babelgrade
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt ruff pytest
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Byte-compile (app + tests + scripts)
+        run: python -m compileall -q app tests/mock_llm_server.py tests/test_*.py scripts
+
+      - name: PostgreSQL portability suite (fresh-DB boot proof)
+        run: |
+          BABELGRADE_DB_URL="postgresql+psycopg://postgres:postgres@localhost:5432/babelgrade" \
+            python tests/test_db_portability_pg.py
+
+      - name: PostgreSQL snapshots + restore + verify (lot 2)
+        run: |
+          BABELGRADE_DB_URL="postgresql+psycopg://postgres:postgres@localhost:5432/babelgrade" \
+            python tests/test_db_restore_pg.py
+
+      - name: PostgreSQL migration chain v1 -> v4 (lot 3)
+        run: |
+          BABELGRADE_DB_URL="postgresql+psycopg://postgres:postgres@localhost:5432/babelgrade" \
+            python tests/test_db_migrations_pg.py

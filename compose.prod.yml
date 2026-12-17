@@ -14,6 +14,13 @@
 # media, Whisper model cache) lives under /app/data, mounted on the named
 # volume "babelgrade-data" below. It survives `docker compose down` and image
 # upgrades. Back it up by exporting that volume (see docs/migrations.md).
+#
+# SHARED INSTALL (PostgreSQL, optional — plan db-portability lot 4):
+# multiple teachers on one server -> add the postgres profile:
+#   1. in .env set BABELGRADE_DB_URL=postgresql+psycopg://postgres:postgres@postgres:5432/babelgrade
+#   2. docker compose -f compose.prod.yml --profile postgres up -d
+# Without the profile (default) the app keeps its SQLite database — zero
+# change for existing installs. See README "Shared installs".
 services:
   babelgrade:
     image: ghcr.io/lemeur/babelgrade:latest
@@ -28,6 +35,10 @@ services:
       BABELGRADE_LLM_BASE: ${BABELGRADE_LLM_BASE:-http://host.docker.internal:8078/v1}
       BABELGRADE_LLM_MODEL: ${BABELGRADE_LLM_MODEL:-qwen38-27b}
       BABELGRADE_LLM_API_KEY: ${BABELGRADE_LLM_API_KEY:-}
+      # Database backend. Empty (default) = SQLite in the babelgrade-data
+      # volume. Point it at PostgreSQL for shared installs, e.g.:
+      #   postgresql+psycopg://postgres:postgres@postgres:5432/babelgrade
+      BABELGRADE_DB_URL: ${BABELGRADE_DB_URL:-}
       # First-boot account. Leave the password empty to create the first
       # account from the in-app "Create account" screen instead.
       BABELGRADE_INITIAL_LOGIN: ${BABELGRADE_INITIAL_LOGIN:-admin}
@@ -41,6 +52,29 @@ services:
       - "${BABELGRADE_PORT:-8090}:8090"
     volumes:
       - babelgrade-data:/app/data   # SQLite DB, uploads, Whisper model cache
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false   # only when the postgres profile is active
+  # Optional PostgreSQL backend (--profile postgres). Only starts with the
+  # profile; the app itself only connects to it when BABELGRADE_DB_URL is set.
+  postgres:
+    image: postgres:16
+    container_name: babelgrade-pg
+    restart: unless-stopped
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_DB: ${BABELGRADE_PG_DB:-babelgrade}
+      POSTGRES_USER: ${BABELGRADE_PG_USER:-postgres}
+      POSTGRES_PASSWORD: ${BABELGRADE_PG_PASSWORD:-postgres}
+    volumes:
+      - babelgrade-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   babelgrade-data:
+  babelgrade-pgdata:

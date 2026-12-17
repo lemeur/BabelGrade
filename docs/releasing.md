@@ -48,6 +48,28 @@ If the migration is purely additive and the three in-process suites above are
 green, that is enough for the release (the snapshot hook runs automatically on
 every real boot of an old base — lot 2).
 
+**PostgreSQL backend (since the db-portability work, plan
+`docs/plan-db-portability.md`)** — the CI job `test-postgres` (service
+`postgres:16`) already runs the boot / snapshot-restore / migration-chain
+suites on PG for every commit, so a schema change landing on `main` is
+verified on both backends by the time the tag is cut. Locally, add to the
+checklist above when a migration ships:
+
+```bash
+# same three suites, re-pointed at a scratch PG database (dev container
+# bg-pg-probe on 127.0.0.1:5433, or any postgres:16 you can reach):
+export BABELGRADE_DB_URL="postgresql+psycopg://postgres:postgres@127.0.0.1:5433/babelgrade"
+python tests/test_db_portability_pg.py
+python tests/test_db_restore_pg.py
+python tests/test_db_migrations_pg.py
+```
+
+The shipped image carries `psycopg` (via `requirements.txt`) so the
+`compose.prod.yml --profile postgres` install works out of the box; no extra
+package is needed on the target machine. The bundle test in §4 stays on the
+SQLite default (a clean folder, no PG service) — that is the behaviour every
+existing install has.
+
 ## 3. Build the archive
 
 ```bash

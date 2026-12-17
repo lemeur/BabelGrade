@@ -8,6 +8,265 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-17 — Portabilité DB lots 3 & 4 : chaîne de migrations v1→v4 (2 backends) + packaging & docs (PostgreSQL optionnel)
+
+Suite du plan `docs/plan-db-portability.md` (branche `db-portability`). Le lot 2
+avait rendu snapshot/verify/restore portables ; **lots 3 & 4 = la chaîne de
+migrations converge une base « legacy » de v1 à v4 sur les DEUX backends (fail-
+safe conservé) + l'installation partagée PostgreSQL est livrée, documentée et
+affichée dans le panneau admin.** Le comportement SQLite par défaut reste
+inchangé sur les deux.
+
+### Lot 3 — chaîne de migrations v1 → v4 testée sur les deux backends
+
+**Test de chaîne livré : `tests/test_db_migrations_pg.py` (20 checks, PG) +
+le jumeau SQLite `tests/test_db_migrations.py` (inchangé, ré-exécuté vert).**
+La suite PG (hermetic, gated — SKIP si `BABELGRADE_DB_URL` absent/sqlite,
+donc listable dans le job SQLite sans effet) :
+1. boot scratch PG (v4, registre stamped, trigger + tables),
+2. seed « era data » d'une install pré-batch-eval (user + student +
+   submission + analysis — pattern prouvé `test_db_restore_pg` : 1 seul
+   `db_tx`, inserts paramétrés, pas de `importlib.reload`),
+3. **regression v1** : drop des ajouts v2/v3/v4 (`submissions.classroom`,
+   `student_match_json`, `users.role`, `data_imports`, registre) — les lignes
+   d'era data survivent aux drop de colonnes,
+4. `apply_migrations()` converge v1 → v4 : colonnes re-créées, backfill
+   `users.role` (min-id user → admin), registre stamped [1..4],
+5. `verify()` **clean** sur la base migrée (0 blocking, 0 warnings — confirme
+   la tâche 3 du lot : `schema_spec.py` reste source de vérité portable,
+   `verify()` consomme le catalog du backend via `dialect.py`, aucune
+   spécificité SQLite résiduelle),
+6. **restore post-migration sur PG** : snapshot du v4, corruption simulée,
+   `restore_pg()` round-tripie (data + registre intacts),
+7. **fail-safe** : un registre stamped plus avancé que l'image refuse le boot
+   sur PG (`RuntimeError` « NEWER than this application image »).
+
+Tâche 1 du lot (DDL des `_apply_v*` en SQL portable) : vérification formelle
+— v2/v3/v4 étaient déjà portables (`ALTER TABLE ADD COLUMN` / `CREATE TABLE IF
+NOT EXISTS`), le DDL de v1 passe par la métadonnée SQLAlchemy Core (lot 1) ;
+la preuve exécutable est le point 4 ci-dessus sur PG.
+
+**CI matrice :** `ci.yml` — nouveau step `test-postgres` « PostgreSQL migration
+chain v1 → v4 (lot 3) » (le job `test` SQLite ne l'exécute pas : la suite est
+gated et SKIP-safe, mais la politique du repo = une suite PG ne s'exécute que
+dans `test-postgres`). Matrice l14 locale : `test_db_migrations_pg` OK (pg),
+`test_db_restore_pg` OK (pg), `test_db_migrations` OK (sqlite), `ruff check .`
+vert.
+
+Critères d'acceptation du lot 3 : ✅ fixture v1 → v4 vert sur SQLite et PG ;
+✅ fail-safe « DB plus avancé que l'image » conservé sur les deux.
+
+### Lot 4 — packaging & docs (PostgreSQL optionnel)
+
+**`compose.prod.yml` — profile `postgres` optionnel.**
+- Sans le profile (défaut) : seul le service `babelgrade` part, SQLite dans
+  le volume `babelgrade-data` — **zéro changement** pour les installs
+  existantes (validé par `docker compose config` : service list = `['babelgrade']`).
+- Avec `--profile postgres` : service `postgres:16` + volume dédié
+  `babelgrade-pgdata` + `BABELGRADE_DB_URL` exposée (défaut vide = SQLite) ;
+  `depends_on postgres: condition service_healthy, required: false` (composé
+  validé Compose v5.0.2). `BABELGRADE_PG_{DB,USER,PASSWORD}` en `.env` avec
+  défauts `babelgrade`/`postgres`/`postgres`.
+
+**Panneau admin « Base » — ligne Backend.** L'API `/api/admin/db/status`
+portait déjà le champ `backend` (`engine.backend_label()` : `sqlite` ou
+`postgresql <maj.min>` via `SHOW server_version`) ; le lot 4 l'affiche :
+cellule `#db-backend` en tête du panneau + `dbBackendLabel()` (app.js :
+`sqlite` → « SQLite », `postgresql 16.3` → « PostgreSQL 16 ») + clé i18n
+`db.backend` ×4 (EN/FR/ES/DE). Test `test_db_admin_panel.py` étendu d'un
+check « backend label matches API » (17 checks live, 17/17 vert, CANONICAL).
+
+**Docs.**
+- `README.md` : § « Shared installs (PostgreSQL, optional) » + ligne Backend
+  de « How it works » + `BABELGRADE_DB_URL` dans la table des variables.
+- `docs/migrations.md` : nouveau § « Backends (SQLite par défaut,
+  PostgreSQL optionnel) » (connecteur/dialect/verify/snapshots + les jumeaux
+  de tests PG + compose profile) ; map des modules complétée (`engine.py`,
+  `dialect.py`, jumeaux `test_db_*_pg`) ; intro et § « Hors périmètre »
+  corrigés (Postgres n'en fait plus partie).
+- `docs/testing.md` : § « matrice backends » (job CI `test` SQLite vs
+  `test-postgres` PG16, pourquoi les suites gated ne sont listées que dans
+  le job PG, commande de repro locale `l14_pg_matrix.sh`) ; §1 et §7
+  alignés.
+- `docs/userguide.md` §12 : encadré « Quelle base de données ? » (contrat
+  utilisateur inchangé, le panneau affiche le backend actif).
+- `docs/releasing.md` : ajout §2b checklist PG (CI `test-postgres` couvre le
+  schema change au tag ; 3 suites PG en local ; l'image embarque déjà
+  `psycopg` via requirements ; le test bundle §4 reste SQLite = le défaut
+  user).
+- `.env.example` : `BABELGRADE_DB_URL` commenté (défaut vide = SQLite).
+- `docs/onepager-fr/onepager.html` : ligne Stack « SQLite (par défaut) ou
+  PostgreSQL (installations partagées) ». ⚠️ le PDF du onepager n'est pas
+  régénéré (aucun outil de génération sur la VM) — à régénérer avec tibo au
+  prochain passage onepager.
+
+Critères d'acceptation du lot 4 : ✅ `docker compose -f compose.prod.yml
+--profile postgres up` = app + postgres:16 sémantiquement correct (config
+validée) ; ✅ sans profile = identique à aujourd'hui ; ✅ docs modifiées
+(site Pages redéployé au push main — à confirmer au merge).
+
+## 2026-12-16 — Portabilité DB lot 2 : snapshots / verify / restore portables (PostgreSQL)
+
+Suite du plan `docs/plan-db-portability.md` (branche `db-portability`). Le lot 1
+avait livré le connecteur + le boot PG ; **lot 2 = le snapshot, le `verify()` et
+le restore fonctionnent sur les deux backends, avec le même contrat utilisateur
+(confirm `RESTORE`, 409 no-downgrade).** SQLite reste le défaut (zéro changement
+de comportement).
+
+**`snapshots.py` — snapshot par backend.**
+- SQLite : `VACUUM INTO` inchangé (le mécanisme prouvé lot-1/2, fichier `.db`
+  + sidecar `.json`).
+- PostgreSQL : **dump logique** `COPY … TO STDOUT` table par table, dans un
+  ordre FK-safe (`_PG_TABLE_ORDER` : parents d'abord, `migrations` inclus pour
+  qu'un restore round-tripie le registre), écrit dans un répertoire
+  `babelgrade.db.snap-<utc>-v<N>.pg/` portant un `manifest.json` (version +
+  liste des colonnes par table + ordre). **Aucune dépendance binaire**
+  (`pg_dump`) : l'app écrit/lit elle-même le CSV via `COPY` — un restore frais
+  n'a besoin que de PostgreSQL + ce code.
+- `snapshot_before_pg(pre_version, hard)` : miroir du contrat soft/hard
+  (skip + flag sur volume plein, `raise` si destructif). Dump/restore sur une
+  **connexion psycopg dédiée** (le pool de l'app n'est jamais touché — un
+  stream `COPY` bloquerait une connexion pooled).
+
+**`restore_pg(snapshot_dir)` — re-import logique in-place** (jumeau PG du
+`restore` SQLite, il n'y a pas de fichier à échanger). 7 étapes :
+(1) déplacer l'état live dans `.pre-restore-<ts>.pg/` (fallback),
+(2) convergence de schéma (`create_all(checkfirst)` + re-création du trigger
+si absent — le dump ne porte pas le DDL),
+(3) `TRUNCATE … CASCADE` + `COPY … FROM` (une seule TRUNCATE, pas par table),
+(4) **resync des séquences** au-delà des ids importés (`pg_get_serial_sequence`
++ `setval`; les tables vides sont ignorées — `setval(seq, 0)` serait refusé),
+(5) convergence FK (re-ajout des contraintes perdues, nom conventionnel
+`<t>_<col>_fkey`),
+(6) **`_engine.reset_engine()`** (le pool pointait encore sur l'état pré-restore —
+les connexions pooled auraient continué de servir l'ancien état dans leurs
+transactions MVCC ouvertes),
+(7) re-migration avant-course depuis le registre du snapshot + `verify()`.
+Le restore PG **ne doit pas** tourner dans un `db_tx()` (le pool est détruit en
+dessous).
+
+**`verify.py` — les 6 checks sur les deux backends.** Lecteurs de schéma live
+backend-aware (colonnes/PKs/FKs/tables : `PRAGMA table_info`/`foreign_key_list`
+SQLite vs `information_schema` PG, mappés sur le même shape) + comparaison au
+spec partagée. `check_integrity` PG = graphe FK via `pg_constraint`
+(lignes orphelines = violation, même classe bloquante que le
+`foreign_key_check` SQLite). **Le check du trigger passe d'une comparaison de
+DDL brut (fragile, `pg_get_triggerdef` varie selon la version PG : qualification
+`public.`, parenthèses, casse) à une comparaison du NOM DE FONCTION exécuté** —
+le trigger manque toujours, ou ne rappelle plus la fonction du spec, = bloquant ;
+un simple dérive de rendu n'est plus un warning permanent.
+`db_status(None)` expose maintenant l'inventaire de snapshots PG.
+
+**`migrations.py` / `routes_db.py` / `dialect.py` / `db_status.py`.** Le
+snapshot pré-migration PG appelle `snapshot_before_pg` (plus de skip) ; le
+`/restore` est backend-aware (409 no-downgrade + 404/422 identiques) ;
+`restore_available: true` sur les deux. `DB_PATH` (package) suit désormais la
+décision de backend de l'engine (None sur PG) — c'est le point que
+`routes_health`/`routes_db` keyent pour choisir le chemin file-based ; sans
+cela le `db` du `/api/health` rendait `unavailable` sur PG.
+
+**Parité `analyses` (alignement MetaData ↔ spec ↔ SQLite).** Le MetaData PG
+déclarait 2 FK sur `analyses` (`submission_id`→`submissions`,
+`rubric_id`→`rubrics`) que ni le `schema_spec` ni la table SQLite (historiquement
+reconstruite sans `REFERENCES`) ne portaient → `verify` les signalait « unspec'd »
+sur PG. **Retiré du MetaData** : la cohérence de `analyses` est gérée au niveau
+application sur les deux backends (parité), pas par des FK DB. C'est un
+changement de DDL seul (affecte les installs PG neuves + la convergence du
+restore), **zéro impact SQLite** (son `init_db` reste du DDL manuel).
+
+**`_now_utc(usec=True)` — résolution microseconde pour les artefacts PG.**
+Deux snapshots/restore pris dans la même seconde écrasaient le même dossier
+(nom `snap-<ts>-v<N>.pg` identique) ; le hook de migration post-restore et le
+restore lui-même passent sur les microsecondes. SQLite (résolution seconde
+prouvée) inchangé.
+
+**Fix du point mort de la session précédente** : le `reset_engine()` de l'étape
+post-restore avait été avalé par un patch ; restauré + numérotation des étapes
+cohérente (1→7).
+
+**Tests.** `tests/test_db_restore_pg.py` (22 checks, hermetic + gated : SKIP
+exit 0 sans `BABELGRADE_DB_URL`, listable dans la boucle CI SQLite ; scratch DB
+uuid + `BABELGRADE_SNAPSHOT_DIR` dédié) : boot v4 → seed → snapshot `.pg/` →
+corruption (DROP table + orphelin + FK retirée) → `verify` bloquant →
+`restore_pg` (fallback conservé, données restaurées, séquences resynced,
+`verify` ok, NEWER refusé 409, db intacts) → `db_status` inventaire → hook
+snapshot pré-migration. Ajouté au job CI `test-postgres` + à la matrice
+`scripts/l14_pg_matrix.sh`.
+
+**Critères d'acceptation (vert)** : `verify()` sur un DB PG **neuf =
+`ok=True, blocking=[], warnings=[]`** (le panneau « Base » affiche désormais
+« saine » sur les deux backends) ; `test_db_restore_pg` 22/22 ; matrice PG
+13/13 ; régression SQLite inchangée (`test_db_migrations`/`test_db_restore`/
+`test_db_admin_panel` verts) ; `ruff check .` + `compileall` verts.
+
+## 2026-12-15 — Portabilité DB lot 1 (C1) : connecteur SQLAlchemy Core + boot PostgreSQL
+
+Suite du plan `docs/plan-db-portability.md` (branche `db-portability`) ; C0
+(`61bbbbe`) avait livré le pivot SQLAlchemy Core. **C1 = le connecteur D2
+fonctionnel sur les deux backends, SQLite par défaut inchangé.**
+
+**`app/db/engine.py` (nouveau, ~580 L)** — couche d'intermédiation :
+`DB_URL` (env `BABELGRADE_DB_URL`, défaut `sqlite:///<repo>/data/babelgrade.db`),
+engine SQLAlchemy Core lazy + `pool_pre_ping` + re-poinçable (`set_postgres_url`
+= équivalent PG du re-point `db.DB_PATH` des tests, `reset_engine`),
+bootstrap SQLite (WAL/`foreign_keys`/`busy_timeout` via event `connect`),
+`ensure_database()` (création de la base PG via connection maintenance
+psycopg autocommit), `db_conn()`/`db_tx()` (handles D2 par requête),
+`named()` (traduction `?` → `:pN`, literals + commentaires respectés, mapping
+de dict passé tel quel), `Row` (vue `sqlite3.Row`-compatible :
+`dict(row)`/`row["col"]`/`row[0]`/`keys()`/`_mapping`), et le **bridge
+`PGConn`** (façade `sqlite3.Connection`-compatible sur l'engine : le SQL
+brut de l'app tourne sur PG sans conversion des call sites, transaction
+ctrl BEGIN/COMMIT/ROLLBACK routées en ops engine, `PRAGMA` no-op,
+`lastval()` pour `lastrowid`).
+
+**`app/db/schema.py` (nouveau, D3)** — MetaData Core source du DDL PG :
+12 tables au shape v4 + `migrations`, types portables (JSON = `TEXT`,
+dates = `TEXT` ISO), PK = `Column(Integer, Identity())` → PG
+`GENERATED BY DEFAULT AS IDENTITY` (BY DEFAULT = insert id explicite du
+data-import légales).
+
+**Boot PG (`_init_db_postgres` dans `__init__.py`)** — `ensure_database` →
+`create_all` MetaData → trigger `trg_analyses_raw_default` (twin PG
+idempotent) → runner de migrations **inchangé et portable**
+(`BEGIN` simple sur PG, snapshot pré-migration = flag skip lot 2,
+`apply_migrations` identique) → backfill owner PG (`ADD COLUMN IF NOT
+EXISTS`) → `_migrate_multiuser`.
+
+**Portabilité du plan d'admin** — `db_status` (branche `db_path is None` =
+PG, inventaire snapshots vide + `restore_available:false`), `routes_db`
+(`backend` dans le status, `/restore` → 501 sur PG tant que lot 2),
+`verify()` (branche PG = registry + liveness + coherence portables ; les 4
+checks profonds catalog/WAL = lot 2).
+
+**Tests** — `tests/test_db_portability_pg.py` (15 checks, hermetic : SKIP
+exit 0 sans `BABELGRADE_DB_URL` donc listable dans la boucle CI SQLite ;
+re-point scratch DB uuid ; boot fresh, 13 tables, identity 4 tables
+`pg_attribute.attidentity`, registre v1–v4, trigger, `lastval`,
+write/read, `db_status(None)`, `verify()`). Job CI **`test-postgres`**
+(`postgres:16` service, py 3.11/3.13) : lint + compile + la suite.
+**Régression SQLite** : `ruff` vert, 14 suites in-process vertes, boot
+scratch `:8091` + `/api/health` ok (migrations [1,2,3,4], 13 tables).
+
+**Pitfalls durcis (reproduits sur la VM) :**
+(1) `lastrowid` PG = `lastval()` **uniquement si la table cible a une
+identity** (`pg_attribute.attidentity`) — `lastval()` sur une session sans
+nextval **abandonne la transaction** PG et empoisonne la connexion ;
+(2) `str(URL)` masque le mot de passe en `***` (auth `FATAL` sur la base
+maintenance) ; (3) `CREATE DATABASE` ne peut pas courir dans une
+transaction (SQLAlchemy autobegin) → maintenance en psycopg autocommit ;
+(4) **Core `Integer` PK ne rend PAS l'auto-increment** (contrat ORM) — sans
+`Identity()` le schema PG perdait ses séquences et le runner avalait les
+INSERTs échoués du registre (v1 disparu, v2–v4 appliqués) ;
+(5) résultats `text()` DML n'ont pas `returns_rows` → `fetchall()` lève
+`ResourceClosedError` ; (6) `fetchall()` sur `Row` avec colonne nommée
+`keys` → `list(mapping)` = clés, pas valeurs (`dict(r).values()`).
+
+Reste du lot 1 : C2 (conversion des call sites vers `db_conn()` +
+paramètres nommés natifs, retrait du bridge) + matrice CI complète
+(suites in-process sur PG, L1.4) ; lots 2–3 = snapshots/verify/restore
+profonds PG + chaîne migrations testée ; lot 4 = packaging/docs.
+
 ## 2026-12-13 — Fix E2E (2ᵉ vague) : 2 suites live durcies contre les flakes de charge
 
 Deuxième passe `make e2e` complète (58 suites, 858 s) : 56/58, avec 2 échecs

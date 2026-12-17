@@ -37,15 +37,14 @@ def check(name, cond, extra=""):
 
 
 def session_row(token):
-    with db._LOCK:
-        row = db._conn().execute(
+    with db.db_tx() as c:
+        row = c.execute(
             "SELECT token, created_at FROM sessions WHERE token=?",
             (token,)).fetchone()
     return dict(row) if row else None
 
 
-with db._LOCK:
-    c = db._conn()
+with db.db_tx():
     u1 = auth.create_user("sweep-a", "pw-987654")
     u2 = auth.create_user("sweep-b", "pw-987654")
     t1 = auth.create_session(u1)
@@ -82,8 +81,7 @@ try:
     #    active: a lapsed session is rejected AND pruned on that call,
     #    without the hourly sweep running.
     auth._last_session_sweep_ts = time.monotonic()  # throttle ACTIVE
-    with db._LOCK:
-        conn = db._conn()
+    with db.db_tx() as conn:
         conn.execute("UPDATE sessions SET created_at=? WHERE token=?",
                      (ca_orig, t2))
         conn.commit()
@@ -107,8 +105,7 @@ try:
           res4 is not None and row5["created_at"] != created_pre,
           f"{created_pre} -> {row5['created_at']}")
 finally:
-    with db._LOCK:
-        c = db._conn()
+    with db.db_tx() as c:
         c.execute("DELETE FROM sessions")
         c.execute("DELETE FROM users WHERE id IN (?,?)", (u1, u2))
         c.commit()

@@ -201,10 +201,10 @@ def set_model(model: str | None) -> dict:
     if model:
         db.set_setting(MODEL_SETTING_KEY, model)
     else:
-        with db._LOCK:
-            db._conn().execute(
+        with db.db_tx() as c:
+            c.execute(
                 "DELETE FROM settings WHERE key=?", (MODEL_SETTING_KEY,))
-            db._conn().commit()
+            c.commit()
     return {"model_override": model, "default": resolve()}
 
 
@@ -221,11 +221,11 @@ def set_default(profile_id: str | None) -> dict:
         db.set_setting(SETTING_KEY, profile_id)
     else:
         # clear the override: delete the row (settings is a key/value table).
-        # set_setting can't express "no value", so delete under the lock.
-        with db._LOCK:
-            db._conn().execute(
+        # set_setting can't express "no value", so delete in a transaction.
+        with db.db_tx() as c:
+            c.execute(
                 "DELETE FROM settings WHERE key=?", (SETTING_KEY,))
-            db._conn().commit()
+            c.commit()
     return {"default": profile_id}
 
 

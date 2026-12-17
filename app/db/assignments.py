@@ -1,7 +1,7 @@
 """Assignments (sujets) — persistence."""
 import json
 
-from . import _LOCK, _conn, now_iso, _owner, _scoped
+from . import db_tx, now_iso, _owner, _scoped
 from . import submissions as _subs
 # ---------------------------------------------------------------- assignments
 ASSIGNMENT_LIST_COLS = ("instruction_photo_names", "document_pdf_page_names",
@@ -37,8 +37,7 @@ def create_assignment(*, name: str, description: str = "",
                 eval_notes_pdf_page_names: list | None = None,
                 eval_notes_photo_names: list | None = None,
                 owner: int | None = None) -> int:
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         cur = c.execute(
             "INSERT INTO assignments (name, description, target_level, skill, kind, instruction, "
             "instruction_pdf_name, instruction_photo_names, document_text, "
@@ -70,8 +69,8 @@ def get_assignment(assignment_id: int) -> dict | None:
     if where:
         q += f" AND {where}"
         a += args
-    with _LOCK:
-        row = _conn().execute(q, a).fetchone()
+    with db_tx() as c:
+        row = c.execute(q, a).fetchone()
     return _assignment_dict(row) if row else None
 
 
@@ -84,8 +83,8 @@ def list_assignments() -> list[dict]:
     if where:
         q += f" WHERE {where}"
     q += " ORDER BY t.id DESC"
-    with _LOCK:
-        rows = _conn().execute(q, args * (2 if where else 1)).fetchall()
+    with db_tx() as c:
+        rows = c.execute(q, args * (2 if where else 1)).fetchall()
     return [_assignment_dict(r) for r in rows]
 
 
@@ -134,8 +133,7 @@ def update_assignment(assignment_id: int, **fields) -> int:
     if where:
         q += f" AND {where}"
         a2 += wargs
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         c.execute(q, a2)
         c.commit()
         _subs._media_map_bump()
@@ -170,8 +168,7 @@ def delete_assignment(assignment_id: int) -> dict:
     if where:
         q += f" AND {where}"
         a2 += wargs
-    with _LOCK:
-        c = _conn()
+    with db_tx() as c:
         linked = c.execute(
             "SELECT COUNT(*) FROM submissions WHERE assignment_id=?"
             + (f" AND {where.replace('assignments', 'submissions')}"
@@ -190,12 +187,18 @@ def delete_assignment(assignment_id: int) -> dict:
             "files_removed": removed}
 
 
+def assignments_rows_all():
+    """Generator over every assignment row (the shared read surface for the
+    media-ownership map + the referencing-file count — one pooled op each)."""
+    with db_tx() as c:
+        for row in c.execute("SELECT * FROM assignments"):
+            yield row
+
+
 def assignments_referencing_file(filename: str) -> int:
     """Count assignments referencing a media filename (list columns or single-name
     columns). Used to avoid deleting a file an assignment still points at."""
-    with _LOCK:
-        c = _conn()
-        rows = c.execute("SELECT * FROM assignments").fetchall()
+    rows = list(assignments_rows_all())
     n = 0
     for row in rows:
         d = _assignment_dict(row)
