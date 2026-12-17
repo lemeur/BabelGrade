@@ -6,8 +6,9 @@ the health poll never runs the 6-check suite on every 4-second tick.
 
 Backends (plan-db-portability): SQLite reads a read-only FILE connection
 (`db_path` given); PostgreSQL (db_path is None) runs the same registry read
-on a pooled engine connection — the snapshot inventory is empty until lot 2
-(the PG logical-dump snapshot arrives then).
+on a pooled engine connection. The snapshot inventory on PG is the `.pg/`
+logical-dump directories + `.pre-restore-*.pg` fallbacks on the snapshot
+volume (`list_snapshots(None)` scans them).
 """
 import sqlite3
 
