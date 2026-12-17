@@ -8,6 +8,59 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-17 — Portabilité DB lot 4 : packaging & docs (PostgreSQL optionnel)
+
+Suite du plan `docs/plan-db-portability.md` (lots 1–3 livrés `db7a30c`).
+**Lot 4 = l'installation partagée est livrée, documentée et affichée dans le
+panneau admin ; le comportement SQLite par défaut reste inchangé.**
+
+**`compose.prod.yml` — profile `postgres` optionnel.**
+- Sans le profile (défaut) : seul le service `babelgrade` part, SQLite dans
+  le volume `babelgrade-data` — **zéro changement** pour les installs
+  existantes (validé par `docker compose config` : service list = `['babelgrade']`).
+- Avec `--profile postgres` : service `postgres:16` + volume dédié
+  `babelgrade-pgdata` + `BABELGRADE_DB_URL` exposée (défaut vide = SQLite) ;
+  `depends_on postgres: condition service_healthy, required: false` (composé
+  validé Compose v5.0.2). `BABELGRADE_PG_{DB,USER,PASSWORD}` en `.env` avec
+  défauts `babelgrade`/`postgres`/`postgres`.
+
+**Panneau admin « Base » — ligne Backend.** L'API `/api/admin/db/status`
+portait déjà le champ `backend` (`engine.backend_label()` : `sqlite` ou
+`postgresql <maj.min>` via `SHOW server_version`) ; le lot 4 l'affiche :
+cellule `#db-backend` en tête du panneau + `dbBackendLabel()` (app.js :
+`sqlite` → « SQLite », `postgresql 16.3` → « PostgreSQL 16 ») + clé i18n
+`db.backend` ×4 (EN/FR/ES/DE). Test `test_db_admin_panel.py` étendu d'un
+check « backend label matches API » (17 checks live, 17/17 vert, CANONICAL).
+
+**Docs.**
+- `README.md` : § « Shared installs (PostgreSQL, optional) » + ligne Backend
+  de « How it works » + `BABELGRADE_DB_URL` dans la table des variables.
+- `docs/migrations.md` : nouveau § « Backends (SQLite par défaut,
+  PostgreSQL optionnel) » (connecteur/dialect/verify/snapshots + les jumeaux
+  de tests PG + compose profile) ; map des modules complétée (`engine.py`,
+  `dialect.py`, jumeaux `test_db_*_pg`) ; intro et § « Hors périmètre »
+  corrigés (Postgres n'en fait plus partie).
+- `docs/testing.md` : § « matrice backends » (job CI `test` SQLite vs
+  `test-postgres` PG16, pourquoi les suites gated ne sont listées que dans
+  le job PG, commande de repro locale `l14_pg_matrix.sh`) ; §1 et §7
+  alignés.
+- `docs/userguide.md` §12 : encadré « Quelle base de données ? » (contrat
+  utilisateur inchangé, le panneau affiche le backend actif).
+- `docs/releasing.md` : ajout §2b checklist PG (CI `test-postgres` couvre le
+  schema change au tag ; 3 suites PG en local ; l'image embarque déjà
+  `psycopg` via requirements ; le test bundle §4 reste SQLite = le défaut
+  user).
+- `.env.example` : `BABELGRADE_DB_URL` commenté (défaut vide = SQLite).
+- `docs/onepager-fr/onepager.html` : ligne Stack « SQLite (par défaut) ou
+  PostgreSQL (installations partagées) ». ⚠️ le PDF du onepager n'est pas
+  régénéré (aucun outil de génération sur la VM) — à régénérer avec tibo au
+  prochain passage onepager.
+
+Critères d'acceptation du lot 4 : ✅ `docker compose -f compose.prod.yml
+--profile postgres up` = app + postgres:16 sémantiquement correct (config
+validée) ; ✅ sans profile = identique à aujourd'hui ; ✅ docs modifiées
+(site Pages redéployé au push main — à confirmer au merge).
+
 ## 2026-12-17 — Portabilité DB lot 3 : chaîne de migrations v1 → v4 testée sur les deux backends
 
 Suite du plan `docs/plan-db-portability.md` (branche `db-portability`). Le lot 2

@@ -1191,6 +1191,17 @@ $('#users-list').addEventListener('click',e=>{
    registry, snapshots; a "Verify" button runs the full 6-check report;
    a per-snapshot "Restore" button (type-RESTORE-confirmed). */
 function closeDbPanel(){$('#db-overlay').classList.add('hide');}
+function dbBackendLabel(b){
+  /* 'sqlite' -> 'SQLite' ; 'postgresql 16.3' -> 'PostgreSQL 16' */
+  if(!b)return '—';
+  const m=b.match(/^(\w+)\s*(\d+)?/);
+  if(!m)return b;
+  const raw=m[1].toLowerCase();
+  const name= raw==='sqlite' ? 'SQLite'
+           : raw==='postgresql' ? 'PostgreSQL'
+           : m[1].replace(/^./,(c)=>c.toUpperCase());
+  return m[2]?name+' '+m[2]:name;
+}
 function dbSnapKindLabel(k){return k==='pre-restore'?t('db.kindPre'):t('db.kindSnapshot');}
 function dbFmtTs(iso){
   try{const d=new Date(iso);return d.toLocaleString();}catch(_){return iso||'';}
@@ -1199,6 +1210,7 @@ async function dbLoadStatus(){
   const box=$('#db-overlay');
   try{
     const s=await api('/api/admin/db/status');
+    $('#db-backend').textContent=dbBackendLabel(s.backend);
     $('#db-schema-ver').textContent=s.schema_version;
     const ap=(s.migrations&&s.migrations.applied)||[];
     $('#db-mig-applied').textContent=ap.length;
