@@ -121,3 +121,8 @@ jobs:
         run: |
           BABELGRADE_DB_URL="postgresql+psycopg://postgres:postgres@localhost:5432/babelgrade" \
             python tests/test_db_restore_pg.py
+
+      - name: PostgreSQL migration chain v1 -> v4 (lot 3)
+        run: |
+          BABELGRADE_DB_URL="postgresql+psycopg://postgres:postgres@localhost:5432/babelgrade" \
+            python tests/test_db_migrations_pg.py

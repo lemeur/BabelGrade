@@ -8,6 +8,50 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-17 — Portabilité DB lot 3 : chaîne de migrations v1 → v4 testée sur les deux backends
+
+Suite du plan `docs/plan-db-portability.md` (branche `db-portability`). Le lot 2
+avait rendu snapshot/verify/restore portables ; **lot 3 = le runner de
+migrations converge une base « legacy » de v1 à v4 sur les DEUX backends, avec
+le fail-safe conservé.**
+
+**Test de chaîne livré : `tests/test_db_migrations_pg.py` (20 checks, PG) +
+le jumeau SQLite `tests/test_db_migrations.py` (inchangé, ré-exécuté vert).**
+La suite PG (hermetic, gated — SKIP si `BABELGRADE_DB_URL` absent/sqlite,
+donc listable dans le job SQLite sans effet) :
+1. boot scratch PG (v4, registre stamped, trigger + tables),
+2. seed « era data » d'une install pré-batch-eval (user + student +
+   submission + analysis — pattern prouvé `test_db_restore_pg` : 1 seul
+   `db_tx`, inserts paramétrés, pas de `importlib.reload`),
+3. **regression v1** : drop des ajouts v2/v3/v4 (`submissions.classroom`,
+   `student_match_json`, `users.role`, `data_imports`, registre) — les lignes
+   d'era data survivent aux drop de colonnes,
+4. `apply_migrations()` converge v1 → v4 : colonnes re-créées, backfill
+   `users.role` (min-id user → admin), registre stamped [1..4],
+5. `verify()` **clean** sur la base migrée (0 blocking, 0 warnings — confirme
+   la tâche 3 du lot : `schema_spec.py` reste source de vérité portable,
+   `verify()` consomme le catalog du backend via `dialect.py`, aucune
+   spécificité SQLite résiduelle),
+6. **restore post-migration sur PG** : snapshot du v4, corruption simulée,
+   `restore_pg()` round-tripie (data + registre intacts),
+7. **fail-safe** : un registre stamped plus avancé que l'image refuse le boot
+   sur PG (`RuntimeError` « NEWER than this application image »).
+
+Tâche 1 du lot (DDL des `_apply_v*` en SQL portable) : vérification formelle
+— v2/v3/v4 étaient déjà portables (`ALTER TABLE ADD COLUMN` / `CREATE TABLE IF
+NOT EXISTS`), le DDL de v1 passe par la métadonnée SQLAlchemy Core (lot 1) ;
+la preuve exécutable est le point 4 ci-dessus sur PG.
+
+**CI matrice :** `ci.yml` — nouveau step `test-postgres` « PostgreSQL migration
+chain v1 → v4 (lot 3) » (le job `test` SQLite ne l'exécute pas : la suite est
+gated et SKIP-safe, mais la politique du repo = une suite PG ne s'exécute que
+dans `test-postgres`). Matrice l14 locale : `test_db_migrations_pg` OK (pg),
+`test_db_restore_pg` OK (pg), `test_db_migrations` OK (sqlite), `ruff check .`
+vert.
+
+Critères d'acceptation du lot 3 : ✅ fixture v1 → v4 vert sur SQLite et PG ;
+✅ fail-safe « DB plus avancé que l'image » conservé sur les deux.
+
 ## 2026-12-16 — Portabilité DB lot 2 : snapshots / verify / restore portables (PostgreSQL)
 
 Suite du plan `docs/plan-db-portability.md` (branche `db-portability`). Le lot 1
