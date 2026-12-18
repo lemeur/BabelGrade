@@ -166,25 +166,64 @@ function rLabelMetrics(text,arcLen,T,level){
      Préparer's / Analyser's items) cap smaller at 13px so long labels like
      "Classe / élèves" stay on one line instead of overflowing the sector.
      The text is only broken into 2 lines if it does NOT fit on one line at
-     the chosen size (and is >12 chars). */
+     the chosen size (and is >12 chars).
+     2026-12-18 (radial-fix) : lisibilité — un label long (ex. « Importer une
+     classe (photos) », 27 car.) ne doit JAMAIS être écrasé sous 10px : au-
+     dessous, le texte est illisible (tibo, 2026-12-18). On descend le plancher
+     à 9px, et si le texte ne tient toujours pas en 2 lignes on le CASSE EN 3
+     lignes (le plancher de 9px tient alors dans la bande T) plutôt que de
+     trahir la lisibilité. */
   const maxW=arcLen*0.92;
   let fs=Math.min(level>=1?13:15,T*0.22);
   const fitsOneLine=()=>text.length*0.58*fs<=maxW;
+  /* 2026-12-18 (radial-fix) : meilleure coupure en k lignes — on teste tous
+     les break points (espaces) et on garde la configuration où la ligne la
+     plus longue tient le mieux dans maxW. Évite d'écraser un label long sous
+     9px (illisible, tibo 2026-12-18 : « Importer une classe (photos) »). */
+  const bestBreak=(k)=>{
+    /* k = nombre de lignes cible (2 ou 3). Renvoie la liste de segments ou null. */
+    const sp=[];
+    for(let i=0;i<text.length;i++)if(text[i]===' '&&i>=2&&text.length-i>=2)sp.push(i);
+    if(sp.length<k-1)return null;
+    let bestSegs=null,bestScore=-1;
+    /* toutes les combinaisons de k-1 coupures parmi les espaces */
+    const rec=(start,depth,cur)=>{
+      if(depth===k-1){
+        const cuts=cur.map(i=>sp[i]);
+        const segs=[];
+        let prev=0;
+        for(const cut of cuts){segs.push(text.slice(prev,cut));prev=cut+1;}
+        segs.push(text.slice(prev));
+        const longest=Math.max(...segs.map(s=>s.length));
+        const score=maxW/(longest*0.58*fs);   /* >1 = ça tient */
+        if(score>bestScore){bestScore=score;bestSegs=segs;}
+        return;
+      }
+      for(let i=start;i<sp.length;i++){cur.push(i);rec(i+1,depth+1,cur);cur.pop();}
+    };
+    rec(0,0,[]);
+    return bestSegs;
+  };
   let lines;
   if(text.length<=12||fitsOneLine()){
     lines=[text];
   }else{
-    /* break at the space CLOSEST TO THE MIDDLE (both parts ≥2 chars) */
-    let best=-1,bd=1e9;
-    for(let i=0;i<text.length;i++)if(text[i]===' '){
-      if(i<2||text.length-i<2)continue;
-      const d=Math.abs(i-text.length/2);
-      if(d<bd){bd=d;best=i;}
+    /* 2 lignes d'abord ; si la plus longue ligne ne tient toujours pas à
+       fs≥9, on passe à 3 lignes (police préservée) plutôt que d'écraser. */
+    const two=bestBreak(2);
+    if(two){
+      lines=two;
+      const fitsTwo=()=>Math.max(...lines.map(l=>l.length))*0.58*fs<=maxW;
+      if(!fitsTwo()&&fs>=9){
+        const three=bestBreak(3);
+        if(three)lines=three;
+      }
+    }else{
+      lines=[text];
     }
-    lines=best>0?[text.slice(0,best),text.slice(best+1)]:[text];
   }
   const est=()=>Math.max(...lines.map(l=>l.length))*0.58*fs;
-  while(est()>maxW&&fs>8)fs-=0.5;
+  while(est()>maxW&&fs>9)fs-=0.5;
   /* A 2-line label (e.g. "Classe / élèves") would otherwise push its second
      line against/past the sector's outer arc on phones (band height T is small):
      shrink the font a hair AND shift the first line up by half a line-height so
@@ -193,7 +232,7 @@ function rLabelMetrics(text,arcLen,T,level){
      single line (unchanged), pulled up by (fs+3)/2 for two lines. */
   if(lines.length>1)fs=Math.max(9,fs*0.92);
   const lineOff=lines.length>1?T*0.24-(fs+3)*0.5:T*0.24;
-  return {lines,fs,lineOff,emojiOnly:lines.length>2||est()>maxW*1.15};
+  return {lines,fs,lineOff,emojiOnly:lines.length>3||est()>maxW*1.15};
 }
 function rBuildLevel(L,active){
   const {C,T}=RST;
@@ -248,7 +287,11 @@ function rBuildLevel(L,active){
       const tx=document.createElementNS(RNS,'text');
       tx.setAttribute('class','lbl');tx.setAttribute('text-anchor','middle');
       tx.style.fontSize=lm.fs+'px';
-      lm.lines.slice(0,2).forEach((ln,k)=>{
+      /* 2026-12-18 (radial-fix) : jusqu'à 3 lignes (les labels longs comme
+         « Importer une classe (photos) » sont coupés en 3 pour rester
+         lisibles ≥9px — rLabelMetrics). Le lineOff centre le bloc dans la
+         bande quel que soit le nombre de lignes. */
+      lm.lines.slice(0,3).forEach((ln,k)=>{
         const ts=document.createElementNS(RNS,'tspan');
         ts.setAttribute('x',x);ts.setAttribute('y',y+lm.lineOff+k*(lm.fs+3));
         ts.textContent=ln;tx.appendChild(ts);
