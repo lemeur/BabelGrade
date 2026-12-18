@@ -8,6 +8,37 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-18 — Menu radial : pivot de rotation au centre + fan-out du 1er secteur statique (branche `radial-fix`)
+
+**Bug racine mesuré** : l'animation d'ouverture des sous-couronnes (fan-out « deck
+de cartes ») ne pivotait PAS autour du centre du menu. `transform-origin:center` +
+`transform-box:view-box` résout le centre de la boîte englobante du CONTENU ; le SVG
+radial a `overflow:visible` → cette boîte déborde du viewBox → le pivot tombait à
+~404 px du moyeu (mesuré : pivot (926,635) vs centre (640,349) en 1280×900). Les
+secteurs tournaient autour d'un point faux → l'éventailsemblait détaché du menu
+(le GIF README montrait ce défaut).
+
+**Fix (2 bugs)** :
+1. **Pivot** : `rDetectOrigin()` (`static/ui-radial.js`) mesure une fois par
+   navigateur où `view-box` résout l'origine (Chromium : boîte (0,0,W,H) → `0 0` =
+   centre ; autres moteurs : boîte ancrée au coin min du viewBox → centre =
+   (D/2,D/2)) et pose `--r-origin` sur le SVG à **chaque** `rEnsureSvg()` — le menu
+   se recentre à chaque resize, D change avec le viewport. CSS :
+   `transform-origin:var(--r-origin,0 0)` sur les secteurs `g-enter`/`g-exit` +
+   `#pie-stage g`. ⚠️ NE JAMAIS remettre `center`/`50% 50%`.
+2. **Fan-out du 1er secteur** : `--fan` du secteur idx 0 des sous-niveaux n'était
+   pas 0 (décalé du demi-GAP) + le keyframe `secIn` partait de `opacity:0` → la
+   « carte du devant » animait quand même. Fix : JS force `--fan=0` pour idx 0 en
+   level≥1 ; CSS `@keyframes secInNoFade` (opacité 1 dès le départ) appliqué via
+   `g.g-enter[data-lv]:not([data-lv="0"]) .sector[data-idx="0"]`. L0 inchangé (ses
+   3 verbes se déploient en éventail au boot).
+
+**Vérifié** : probe pivot = 0.0 px du centre en 1280×900 / 900×1300 / 1400×520
+(recentrage resize OK) ; trajectoire des labels = arc (distance au hub constante
+~176–180 px, seul l'angle varie) ; positions finales = théoriques (−125°/−90°/−51°) ;
+test_p8_home 63/63, test_wiz_reentry_roundtrip 10/10, test_wiz_student_green 7/7 ;
+A/B visuel `center` vs `0 0` conforme.
+
 ## 2026-12-17 — Portabilité DB lots 3 & 4 : chaîne de migrations v1→v4 (2 backends) + packaging & docs (PostgreSQL optionnel)
 
 Suite du plan `docs/plan-db-portability.md` (branche `db-portability`). Le lot 2
