@@ -140,11 +140,21 @@ def heuristic_match(sub: dict, transcript: dict | None = None) -> dict:
         if fname and _name_in_text(name, fname):
             found.append("nom du fichier audio")
         if found:
-            score = 1.0 if ("en-tête de la copie" in found
-                            or len(found) > 1) else 0.9
+            # P2 guardrail: a match supported ONLY by the OCR-read header is
+            # NOT auto-linked — the header is student-supplied text and an
+            # injection could plant another student's name there. It stays a
+            # candidate (score 0.95) for the LLM pass / teacher confirmation.
+            # Auto-link requires >=2 independent sources, or a non-header
+            # source (texte / nom du fichier audio).
+            solo_header = (found == ["en-tête de la copie"])
+            score = 0.95 if solo_header else (
+                1.0 if ("en-tête de la copie" in found or len(found) > 1)
+                else 0.9)
             hits.append({"name": name, "student_id": st["id"],
-                         "score": score, "via": " + ".join(found)})
-    status = ("heuristic" if len(hits) == 1
+                         "score": score, "via": " + ".join(found),
+                         "solo_header": solo_header})
+    auto = [h for h in hits if not h.get("solo_header")]
+    status = ("heuristic" if len(auto) == 1
               else "ambiguous" if len(hits) > 1 else "unmatched")
     return {"status": status, "candidates": hits, "evidence": ev,
             "roster_size": len(roster)}
@@ -331,8 +341,14 @@ async def run_student_match(sub_id: int, ui_language: str | None = None) -> dict
         has_evidence = bool(ev.get("ocr_head") or ev.get("transcript_head")
                             or ev.get("audio_filename"))
         cands = h.get("candidates") or []
-        if len(cands) == 1:
-            c = cands[0]
+        # P2 guardrail: auto-link ONLY on a candidate backed by a non-header
+        # source (texte / nom du fichier audio) or >=2 sources. A candidate
+        # whose only evidence is the OCR-read copy header goes through the
+        # LLM pass + teacher confirmation instead (an injection could plant a
+        # name there).
+        auto = [c for c in cands if not c.get("solo_header")]
+        if h.get("status") == "heuristic" and len(auto) == 1:
+            c = auto[0]
             audit = _match_result_to_audit(
                 "matched", c["student_id"], c.get("score", 0.9),
                 f"nom complet trouvé dans le travail ({c.get('via','')})",
@@ -340,7 +356,7 @@ async def run_student_match(sub_id: int, ui_language: str | None = None) -> dict
                 {"candidate_name": c.get("name")})
             db.apply_student_match(sub_id, c["student_id"], audit)
             return audit
-        # 0 or >=2 candidates (or no evidence at all) -> LLM disambiguation.
+        # 0 or >=2 candidates (or only header-only evidence) -> LLM disambiguation.
         llm = await llm_disambiguate(sub, transcript, ui_language)
         if llm.get("status") == "unknown":
             # the AI read a name on the work that is not in the class roster:

@@ -260,6 +260,31 @@ db.apply_student_match(fresh, None, None)
 record("8. chain: audit cleared -> re-enqueue allowed",
        matching.chain_match_after_analyze(fresh, "fr") is not None)
 
+# ---------------------------------------------------------------- 9. P2 guardrail: header-only evidence is never auto-linked
+st9 = db.create_student(name="Hugo Test", classroom="26/27-LS")
+sub9 = db.create_submission(kind="written", source_type="pending",
+                             payload_path="", title="copy 9",
+                             student_id=None, assignment_id=asg,
+                             classroom="26/27-LS")
+# OCR header names Hugo Test, but the answer text does NOT contain his name
+# (an injection could plant the name in the header only).
+ocr9 = ocr_for(["The story begins...", "…"])
+ocr9["header"] = {"student_name": "Hugo Test", "class_name": "26/27-LS",
+                  "exercise_type": "expression_ecrite"}
+db.set_submission_ocr(sub9, ocr9)
+matching.llm_client.chat = lambda *a, **k: {"content": json.dumps({
+    "student": None, "confidence": 0.0,
+    "evidence": "nom absent du texte", "alternatives": []}),
+    "truncated": False}
+res9 = asyncio.run(matching.run_student_match(sub9))
+g9 = db.get_submission(sub9)
+m9 = (g9.get("student_match") if g9 else None) or {}
+record("9. P2: header-only name is NOT auto-linked (goes to LLM/teacher)",
+       g9 is not None and g9["student_id"] is None
+       and m9.get("status") in ("suggested", "ambiguous", "unmatched")
+       and m9.get("method") == "llm",
+       str(m9))
+
 # restore the real client
 import app.llm_client as _llm
 matching.llm_client.chat = _llm.chat
