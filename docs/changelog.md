@@ -10,6 +10,20 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 
 ## 2026-12-18 — Menu radial : pivot de rotation au centre + fan-out du 1er secteur statique (branche `radial-fix`)
 
+**2e correctif (même branche, `451b748`) — lisibilité des labels longs.** tibo a
+signalé que le texte de « Préparer → Importer classe (photos) » avait disparu.
+Diagnostic : le label était bien dans le DOM mais **écrasé à ~9.66px** (plan-
+cher 8px de `rLabelMetrics` + la ligne la plus longue, 15 car., dans un arc de
+92px) → quasi illisible ; et le rendu `slice(0,2)` tronquait même la 3e ligne.
+**Préexistant** (la logique de fit n'avait pas changé depuis des mois), révélé
+par le travail radial-fix. Fix : `bestBreak(k)` teste toutes les coupures en k
+lignes et garde la meilleure ; plancher relevé à 9px ; coupure en 3 lignes si
+un label ne tient pas en 2 à fs≥9 ; rendu des tspans porté à `slice(0,3)`.
+Résultat : « Importer / une classe / (photos) » en 3 lignes à 11.96px (desktop).
+⚠️ Pitfall de test : un `page.route("**/*")` qui ré-écrit les en-têtes de
+réponse casse le login (l'API ne renvoie plus le bon cookie) — ne pas l'utiliser
+pour du cache-busting sur cette app.
+
 **Bug racine mesuré** : l'animation d'ouverture des sous-couronnes (fan-out « deck
 de cartes ») ne pivotait PAS autour du centre du menu. `transform-origin:center` +
 `transform-box:view-box` résout le centre de la boîte englobante du CONTENU ; le SVG
