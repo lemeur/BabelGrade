@@ -165,11 +165,10 @@ the models are cached.
   distributed across remote systems (additional inference machines) without
   changing the API or the UI. See
   [docs/async-jobs.md](docs/async-jobs.md).
-- **Frontend** — a vanilla-JS SPA: `static/index.html` (markup) +
-  `static/app.js` (all logic) + `static/style.css` (all styling), localised
-  in **EN / FR / ES / DE**, with a simplified "home" mode driven by an
-  animated radial menu. (Split from a single 10 k-line file in P2.8 gen 2,
-  2026-12-03 — same 3-file philosophy, no build tool, no framework.)
+- **Frontend** — a vanilla-JS single-page app: plain HTML, CSS and JS
+  modules in `static/`, no build tool, no framework. Localised in
+  **EN / FR / ES / DE**, with a simplified "home" mode driven by an
+  animated radial menu.
 
 ## Custom rubrics
 
@@ -380,7 +379,7 @@ app/routes_*.py        route modules (auth, rubrics, students, assignments,
 app/assess.py          prompts, fluency metrics, JSON parse/validate
 app/llm_client.py      OpenAI-compatible client (stream + JSON extract)
 app/whisper.py         offline faster-whisper wrapper (cached model)
-app/db.py              SQLite + forward migration
+app/db/                SQLite connector + per-entity CRUD + migrations/snapshots
 app/stats.py           assignment + per-student stats
 app/rubrics.py         LVA/LVB attestation presets + /20 conversion tables
 app/auth.py            multi-user auth (PBKDF2, owner scoping)
@@ -389,7 +388,8 @@ app/media.py           upload staging + PDF/scan/doc-audio extraction
 app/ocr.py             LLM-direct OCR for the annoter (per-line boxes 0..1000)
 app/imaging.py         image enhancement for copy-photo OCR
 app/config.py          paths + upload limits
-static/index.html      single-page UI (EN/FR/ES/DE)
+static/                single-page UI: index.html + app.js + ui-*.js modules
+                       + style.css (EN/FR/ES/DE)
 docs/                  user guide, architecture, async-jobs (sources for the docs site)
 site/                  GitHub Pages docs site (built from docs/ + README by scripts/build_site.py)
 tests/                 hermetic + Playwright E2E suites, mock LLM server (input fixtures in tests/fixtures/, tracked; screenshot outputs are gitignored)
