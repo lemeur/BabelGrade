@@ -97,6 +97,50 @@ function rGeom(){
   const D=2*(C+RMAXL*T);
   return {C,T,D};
 }
+/* ---- rotation pivot, engine-aware (2026-12-18, radial-fix) ----
+   Les secteurs animent un rotate() AUTOUR DU CENTRE du menu = l'origine
+   locale (0,0) (le viewBox est centré sur 0).Mais « où transform-origin
+   mesure-t-il ses longueurs ? » dépend du moteur, via sa boîte de référence
+   transform-box:view-box :
+     - Chromium : boîte = (0,0,W,H) en coords utilisateur → l'origine `0 0`
+       EST le centre du menu. `center` = (W/2,H/2) = un coin → bug d'origine :
+       l'éventail pivotait à ~D/2·√2 px du moyeu (mesuré 404px).
+     - Moteurs ancrant la boîte au coin min du viewBox (-D/2,-D/2) :
+       `0 0` = coin haut-gauche ; le centre du menu = `center` ou
+       (D/2,D/2) px.
+   Plutôt que de coder en dur un cas ou l'autre (et le menu EST recentré à
+   chaque resize — D change avec le viewport), on MESURE le pivot une fois
+   par navigateur (rDetectOrigin) et on l'expose en --r-origin sur le SVG ;
+   le CSS utilise transform-origin:var(--r-origin,0 0). */
+let R_ORIGIN_MODE=null;
+function rDetectOrigin(){
+  if(R_ORIGIN_MODE)return R_ORIGIN_MODE;
+  try{
+    const svg=document.createElementNS(RNS,'svg');
+    svg.setAttribute('viewBox','-100 -100 200 200');
+    svg.setAttribute('width','200');svg.setAttribute('height','200');
+    svg.style.cssText='position:fixed;left:-99999px;top:0;visibility:hidden';
+    const g=document.createElementNS(RNS,'g');
+    g.style.transformBox='view-box';g.style.transformOrigin='0 0';
+    const r=document.createElementNS(RNS,'rect');
+    r.setAttribute('x','40');r.setAttribute('y','-4');
+    r.setAttribute('width','8');r.setAttribute('height','8');
+    g.appendChild(r);svg.appendChild(g);document.body.appendChild(svg);
+    const sr=svg.getBoundingClientRect();
+    const b0=r.getBoundingClientRect();
+    g.style.transform='rotate(180deg)';
+    const b1=r.getBoundingClientRect();   /* force un reflow synchrone */
+    svg.remove();
+    /* pivot implicite (millieu des deux positions) en coords utilisateur
+       du SVG de test (échelle 1:1, min = -100) : */
+    const ux=(b0.left+b0.width/2+b1.left+b1.width/2)/2-sr.left-100;
+    const uy=(b0.top+b0.height/2+b1.top+b1.height/2)/2-sr.top-100;
+    /* pivot ≈ (0,0) avec origine `0 0` → moteur « zero-based » ;
+       pivot ≈ (-100,-100) (coin du viewBox) → moteur « viewbox-anchored ». */
+    R_ORIGIN_MODE=(Math.abs(ux)<1&&Math.abs(uy)<1)?'zero':'viewbox';
+  }catch(e){R_ORIGIN_MODE='zero';}
+  return R_ORIGIN_MODE;
+}
 function rEnsureSvg(){
   const g=rGeom();Object.assign(RST,g);
   let svg=RST.svg;
@@ -110,6 +154,10 @@ function rEnsureSvg(){
   svg.setAttribute('viewBox',`${-g.D/2} ${-g.D/2} ${g.D} ${g.D}`);
   svg.style.left=(RST.cx-g.D/2)+'px';
   svg.style.top=(RST.cy-g.D/2)+'px';
+  /* pivot de rotation = centre du menu, adapté au moteur (rDetectOrigin) et
+     recalculé à CHAQUE rendu : D change au resize, le menu est recentré. */
+  const mode=rDetectOrigin();
+  svg.style.setProperty('--r-origin',mode==='viewbox'?(g.D/2)+'px '+(g.D/2)+'px':'0 0');
   return svg;
 }
 function rLabelMetrics(text,arcLen,T,level){
@@ -118,25 +166,64 @@ function rLabelMetrics(text,arcLen,T,level){
      Préparer's / Analyser's items) cap smaller at 13px so long labels like
      "Classe / élèves" stay on one line instead of overflowing the sector.
      The text is only broken into 2 lines if it does NOT fit on one line at
-     the chosen size (and is >12 chars). */
+     the chosen size (and is >12 chars).
+     2026-12-18 (radial-fix) : lisibilité — un label long (ex. « Importer une
+     classe (photos) », 27 car.) ne doit JAMAIS être écrasé sous 10px : au-
+     dessous, le texte est illisible (tibo, 2026-12-18). On descend le plancher
+     à 9px, et si le texte ne tient toujours pas en 2 lignes on le CASSE EN 3
+     lignes (le plancher de 9px tient alors dans la bande T) plutôt que de
+     trahir la lisibilité. */
   const maxW=arcLen*0.92;
   let fs=Math.min(level>=1?13:15,T*0.22);
   const fitsOneLine=()=>text.length*0.58*fs<=maxW;
+  /* 2026-12-18 (radial-fix) : meilleure coupure en k lignes — on teste tous
+     les break points (espaces) et on garde la configuration où la ligne la
+     plus longue tient le mieux dans maxW. Évite d'écraser un label long sous
+     9px (illisible, tibo 2026-12-18 : « Importer une classe (photos) »). */
+  const bestBreak=(k)=>{
+    /* k = nombre de lignes cible (2 ou 3). Renvoie la liste de segments ou null. */
+    const sp=[];
+    for(let i=0;i<text.length;i++)if(text[i]===' '&&i>=2&&text.length-i>=2)sp.push(i);
+    if(sp.length<k-1)return null;
+    let bestSegs=null,bestScore=-1;
+    /* toutes les combinaisons de k-1 coupures parmi les espaces */
+    const rec=(start,depth,cur)=>{
+      if(depth===k-1){
+        const cuts=cur.map(i=>sp[i]);
+        const segs=[];
+        let prev=0;
+        for(const cut of cuts){segs.push(text.slice(prev,cut));prev=cut+1;}
+        segs.push(text.slice(prev));
+        const longest=Math.max(...segs.map(s=>s.length));
+        const score=maxW/(longest*0.58*fs);   /* >1 = ça tient */
+        if(score>bestScore){bestScore=score;bestSegs=segs;}
+        return;
+      }
+      for(let i=start;i<sp.length;i++){cur.push(i);rec(i+1,depth+1,cur);cur.pop();}
+    };
+    rec(0,0,[]);
+    return bestSegs;
+  };
   let lines;
   if(text.length<=12||fitsOneLine()){
     lines=[text];
   }else{
-    /* break at the space CLOSEST TO THE MIDDLE (both parts ≥2 chars) */
-    let best=-1,bd=1e9;
-    for(let i=0;i<text.length;i++)if(text[i]===' '){
-      if(i<2||text.length-i<2)continue;
-      const d=Math.abs(i-text.length/2);
-      if(d<bd){bd=d;best=i;}
+    /* 2 lignes d'abord ; si la plus longue ligne ne tient toujours pas à
+       fs≥9, on passe à 3 lignes (police préservée) plutôt que d'écraser. */
+    const two=bestBreak(2);
+    if(two){
+      lines=two;
+      const fitsTwo=()=>Math.max(...lines.map(l=>l.length))*0.58*fs<=maxW;
+      if(!fitsTwo()&&fs>=9){
+        const three=bestBreak(3);
+        if(three)lines=three;
+      }
+    }else{
+      lines=[text];
     }
-    lines=best>0?[text.slice(0,best),text.slice(best+1)]:[text];
   }
   const est=()=>Math.max(...lines.map(l=>l.length))*0.58*fs;
-  while(est()>maxW&&fs>8)fs-=0.5;
+  while(est()>maxW&&fs>9)fs-=0.5;
   /* A 2-line label (e.g. "Classe / élèves") would otherwise push its second
      line against/past the sector's outer arc on phones (band height T is small):
      shrink the font a hair AND shift the first line up by half a line-height so
@@ -145,7 +232,7 @@ function rLabelMetrics(text,arcLen,T,level){
      single line (unchanged), pulled up by (fs+3)/2 for two lines. */
   if(lines.length>1)fs=Math.max(9,fs*0.92);
   const lineOff=lines.length>1?T*0.24-(fs+3)*0.5:T*0.24;
-  return {lines,fs,lineOff,emojiOnly:lines.length>2||est()>maxW*1.15};
+  return {lines,fs,lineOff,emojiOnly:lines.length>3||est()>maxW*1.15};
 }
 function rBuildLevel(L,active){
   const {C,T}=RST;
@@ -171,7 +258,14 @@ function rBuildLevel(L,active){
        Level 0 : ancrage au 1er verbe. --fan = ancrage - mid(secteur), rotation
        autour du CENTRE de la roue (transform-origin centre du viewBox). */
     const anchorMid = L.level===0 ? (spans[0][0]+spans[0][1])/2 : L.span[0];
-    grp.style.setProperty('--fan',(anchorMid-((a0+a1)/2))+'deg');
+    /* 2026-12-18 (tibo, radial-fix) : le 1er secteur (idx 0) doit être la carte du
+       devant — il ne doit PAS animer de rotation, il est déjà visible au repos.
+       Pour les sous-niveaux (level>=1), forcer --fan=0 pour idx 0 ; les autres
+       glissent depuis leur position de pile (fan négatif = rotation horaire vers
+       leur position finale). Level 0 : inchangé (le premier verbe est ancré au
+       sommet, les autres tournent depuis leur empilement). */
+    const fan = (L.level>=1 && i===0) ? 0 : (anchorMid-((a0+a1)/2));
+    grp.style.setProperty('--fan',fan+'deg');
     grp.setAttribute('class','sector'+(i===L.sel?(active?' selected':' sel-inner'):''));
     grp.setAttribute('role','menuitem');
     grp.setAttribute('aria-label',t(it.i18n));
@@ -193,7 +287,11 @@ function rBuildLevel(L,active){
       const tx=document.createElementNS(RNS,'text');
       tx.setAttribute('class','lbl');tx.setAttribute('text-anchor','middle');
       tx.style.fontSize=lm.fs+'px';
-      lm.lines.slice(0,2).forEach((ln,k)=>{
+      /* 2026-12-18 (radial-fix) : jusqu'à 3 lignes (les labels longs comme
+         « Importer une classe (photos) » sont coupés en 3 pour rester
+         lisibles ≥9px — rLabelMetrics). Le lineOff centre le bloc dans la
+         bande quel que soit le nombre de lignes. */
+      lm.lines.slice(0,3).forEach((ln,k)=>{
         const ts=document.createElementNS(RNS,'tspan');
         ts.setAttribute('x',x);ts.setAttribute('y',y+lm.lineOff+k*(lm.fs+3));
         ts.textContent=ln;tx.appendChild(ts);
