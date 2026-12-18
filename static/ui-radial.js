@@ -97,6 +97,50 @@ function rGeom(){
   const D=2*(C+RMAXL*T);
   return {C,T,D};
 }
+/* ---- rotation pivot, engine-aware (2026-12-18, radial-fix) ----
+   Les secteurs animent un rotate() AUTOUR DU CENTRE du menu = l'origine
+   locale (0,0) (le viewBox est centré sur 0).Mais « où transform-origin
+   mesure-t-il ses longueurs ? » dépend du moteur, via sa boîte de référence
+   transform-box:view-box :
+     - Chromium : boîte = (0,0,W,H) en coords utilisateur → l'origine `0 0`
+       EST le centre du menu. `center` = (W/2,H/2) = un coin → bug d'origine :
+       l'éventail pivotait à ~D/2·√2 px du moyeu (mesuré 404px).
+     - Moteurs ancrant la boîte au coin min du viewBox (-D/2,-D/2) :
+       `0 0` = coin haut-gauche ; le centre du menu = `center` ou
+       (D/2,D/2) px.
+   Plutôt que de coder en dur un cas ou l'autre (et le menu EST recentré à
+   chaque resize — D change avec le viewport), on MESURE le pivot une fois
+   par navigateur (rDetectOrigin) et on l'expose en --r-origin sur le SVG ;
+   le CSS utilise transform-origin:var(--r-origin,0 0). */
+let R_ORIGIN_MODE=null;
+function rDetectOrigin(){
+  if(R_ORIGIN_MODE)return R_ORIGIN_MODE;
+  try{
+    const svg=document.createElementNS(RNS,'svg');
+    svg.setAttribute('viewBox','-100 -100 200 200');
+    svg.setAttribute('width','200');svg.setAttribute('height','200');
+    svg.style.cssText='position:fixed;left:-99999px;top:0;visibility:hidden';
+    const g=document.createElementNS(RNS,'g');
+    g.style.transformBox='view-box';g.style.transformOrigin='0 0';
+    const r=document.createElementNS(RNS,'rect');
+    r.setAttribute('x','40');r.setAttribute('y','-4');
+    r.setAttribute('width','8');r.setAttribute('height','8');
+    g.appendChild(r);svg.appendChild(g);document.body.appendChild(svg);
+    const sr=svg.getBoundingClientRect();
+    const b0=r.getBoundingClientRect();
+    g.style.transform='rotate(180deg)';
+    const b1=r.getBoundingClientRect();   /* force un reflow synchrone */
+    svg.remove();
+    /* pivot implicite (millieu des deux positions) en coords utilisateur
+       du SVG de test (échelle 1:1, min = -100) : */
+    const ux=(b0.left+b0.width/2+b1.left+b1.width/2)/2-sr.left-100;
+    const uy=(b0.top+b0.height/2+b1.top+b1.height/2)/2-sr.top-100;
+    /* pivot ≈ (0,0) avec origine `0 0` → moteur « zero-based » ;
+       pivot ≈ (-100,-100) (coin du viewBox) → moteur « viewbox-anchored ». */
+    R_ORIGIN_MODE=(Math.abs(ux)<1&&Math.abs(uy)<1)?'zero':'viewbox';
+  }catch(e){R_ORIGIN_MODE='zero';}
+  return R_ORIGIN_MODE;
+}
 function rEnsureSvg(){
   const g=rGeom();Object.assign(RST,g);
   let svg=RST.svg;
@@ -110,6 +154,10 @@ function rEnsureSvg(){
   svg.setAttribute('viewBox',`${-g.D/2} ${-g.D/2} ${g.D} ${g.D}`);
   svg.style.left=(RST.cx-g.D/2)+'px';
   svg.style.top=(RST.cy-g.D/2)+'px';
+  /* pivot de rotation = centre du menu, adapté au moteur (rDetectOrigin) et
+     recalculé à CHAQUE rendu : D change au resize, le menu est recentré. */
+  const mode=rDetectOrigin();
+  svg.style.setProperty('--r-origin',mode==='viewbox'?(g.D/2)+'px '+(g.D/2)+'px':'0 0');
   return svg;
 }
 function rLabelMetrics(text,arcLen,T,level){
@@ -171,7 +219,14 @@ function rBuildLevel(L,active){
        Level 0 : ancrage au 1er verbe. --fan = ancrage - mid(secteur), rotation
        autour du CENTRE de la roue (transform-origin centre du viewBox). */
     const anchorMid = L.level===0 ? (spans[0][0]+spans[0][1])/2 : L.span[0];
-    grp.style.setProperty('--fan',(anchorMid-((a0+a1)/2))+'deg');
+    /* 2026-12-18 (tibo, radial-fix) : le 1er secteur (idx 0) doit être la carte du
+       devant — il ne doit PAS animer de rotation, il est déjà visible au repos.
+       Pour les sous-niveaux (level>=1), forcer --fan=0 pour idx 0 ; les autres
+       glissent depuis leur position de pile (fan négatif = rotation horaire vers
+       leur position finale). Level 0 : inchangé (le premier verbe est ancré au
+       sommet, les autres tournent depuis leur empilement). */
+    const fan = (L.level>=1 && i===0) ? 0 : (anchorMid-((a0+a1)/2));
+    grp.style.setProperty('--fan',fan+'deg');
     grp.setAttribute('class','sector'+(i===L.sel?(active?' selected':' sel-inner'):''));
     grp.setAttribute('role','menuitem');
     grp.setAttribute('aria-label',t(it.i18n));

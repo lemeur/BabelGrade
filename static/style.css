@@ -1680,19 +1680,41 @@ body.home-active #menu-data-wrap{display:none}
    précédent (stagger --i, le 1er = carte du devant). PAS de scale : la
    rotation seule (autour du centre de la roue) fait balayer les cartes
    tangentiellement — pas une spirale « aspirée au centre ». Exit : même
-   balayement en sens inverse, les cartes retournent sous le 1er. */
-g.g-enter .sector{transform-box:view-box;transform-origin:center;
+   balayement en sens inverse, les cartes retournent sous le 1er.
+   2026-12-18 (radial-fix) : le 1er secteur (idx 0) des sous-niveaux est la
+   carte du DEVANT — il ne doit PAS animer d'opacité ni de rotation, il est
+   déjà visible et en position au repos. Les autres (idx >= 1) glissent depuis
+   leur pile (--fan négatif) en apparaissant (opacité 0→1) et en tournant
+   vers leur position finale. */
+/* 2026-12-18 (radial-fix, ROOT CAUSE) : le pivot de rotation DOIT être le
+   centre du menu (= l'origine locale (0,0), viewBox centré sur 0).Mais
+   « où transform-origin mesure-t-il `0 0` / `center` ? » dépend du moteur :
+   Chromium résout view-box depuis (0,0,W,H) → `0 0` = centre (correct),
+   `center` = un coin → l'éventail pivotait à ~404px du moyeu (mesuré :
+   pivot (926,635) vs centre (640,349)) ; d'autres moteurs ancrent la boîte
+   au coin min du viewBox → `0 0` = coin, le centre = (D/2,D/2).Le JS
+   (rDetectOrigin) MESURE le comportement réel et pose --r-origin sur le SVG
+   à chaque rendu (le menu est recentré à chaque resize — D change). */
+g.g-enter .sector{transform-box:view-box;transform-origin:var(--r-origin,0 0);
   animation:secIn .5s cubic-bezier(.2,.75,.25,1) both;
   /* Stagger par carte (--i*190ms) ; le sous-menu ne se replie QUE si L0 n'est
      pas encore posé (cas boot) — au clic sur un verbe déjà posé, L1 démarre
      à ~60ms. (2026-10-28 : +290ms/niveau supprimé → L1 trop lent à ouvrir.) */
   animation-delay:calc(60ms + var(--i,0)*190ms)}
+/* idx 0 des SOUS-NIVEAUX (level>=1) : carte du devant — pas de fondu,
+   déjà visible (le fan est forcé à 0 par le JS pour ce secteur). L0 garde
+   son animation complète (ses 3 verbes se déploient en éventail au boot). */
+g.g-enter[data-lv]:not([data-lv="0"]) .sector[data-idx="0"]{
+  animation:secInNoFade .5s cubic-bezier(.2,.75,.25,1) both;
+  animation-delay:calc(60ms + var(--i,0)*190ms)}
 @keyframes secIn{0%{opacity:0;transform:rotate(var(--fan,0deg))}
   45%{opacity:1}100%{opacity:1;transform:rotate(0deg)}}
-g.g-exit .sector{transform-box:view-box;transform-origin:center;
+@keyframes secInNoFade{0%{opacity:1;transform:rotate(var(--fan,0deg))}
+  100%{opacity:1;transform:rotate(0deg)}}
+g.g-exit .sector{transform-box:view-box;transform-origin:var(--r-origin,0 0);
   animation:secOut .3s ease-in both;
   animation-delay:calc(var(--i,0)*45ms);pointer-events:none}
 @keyframes secOut{0%{opacity:1;transform:rotate(0deg)}
   100%{opacity:0;transform:rotate(var(--fan,0deg))}}
 g.g-exit{pointer-events:none}
-#pie-stage g{transform-box:view-box;transform-origin:50% 50%}
+#pie-stage g{transform-box:view-box;transform-origin:var(--r-origin,0 0)}
