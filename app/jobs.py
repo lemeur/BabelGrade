@@ -31,7 +31,7 @@ import contextvars
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import assess, auth, config, db, llm_client, whisper
+from . import assess, auth, config, db, llm_client, sanitize, whisper
 from .rubrics import compute_attestation
 
 # (A, c3, 2026-12-07): the current job's "job N <kind>" tag, readable from
@@ -681,6 +681,23 @@ async def _stage_submission(job_id: int, js: JobStream, p: dict):
             image_data_urls = pdf_urls
             image_names = pdf_names
 
+    # ---- P3 guardrail: normalise + detect injection in student text ----
+    # The student's work (pasted text / PDF text / Whisper transcript) is
+    # untrusted DATA. Strip invisible characters (which can hide an
+    # instruction from the teacher) and scan for obvious injection command
+    # phrases; the hits are stored on the submission so the teacher is
+    # alerted that the copy may contain an attempt to manipulate the AI.
+    injection_hits: list[str] = []
+    if kind == "oral" and transcript:
+        _t, hits = sanitize.sanitize_for_prompt(transcript.get("text") or "")
+        injection_hits += hits
+        if hits:
+            transcript = dict(transcript)
+            transcript["text"] = _t
+    elif kind == "written":
+        written_text, hits = sanitize.sanitize_for_prompt(written_text)
+        injection_hits += hits
+
     # ---- persistence: submission + analysis already created by the request
     # handler (ids carried in the job row); fill them in now. ----
     sub_id = db.job_get(job_id).get("submission_id")
@@ -695,7 +712,8 @@ async def _stage_submission(job_id: int, js: JobStream, p: dict):
                          payload_meta=_submission_payload_meta(kind, audio_name,
                                                                image_names,
                                                                p.get("copy_pdf_name"),
-                                                               original_audio_name=p.get("original_audio_name")),
+                                                               original_audio_name=p.get("original_audio_name"),
+                                                               injection_hits=injection_hits),
                          context=m._strip_persist_context(assignment_context)
                          if assignment else _strip_ctx(assignment_context),
                          eval_notes=m._strip_persist_eval_notes(eval_notes)
@@ -711,6 +729,7 @@ async def _stage_submission(job_id: int, js: JobStream, p: dict):
         "image_data_urls": image_data_urls, "transcript": transcript,
         "sub_id": sub_id, "analysis_id": analysis_id, "fluency": fluency,
         "transcript_blob": _transcript_blob(transcript),
+        "injection_hits": injection_hits,
     }
 
 
@@ -989,13 +1008,16 @@ async def _run_llm_stream(job_id: int, js: JobStream, messages: list) -> tuple[s
 
 # --------------------------------------------------------------------- helpers
 def _submission_payload_meta(kind: str, audio_name, image_names: list,
-                             copy_pdf_name, original_audio_name=None) -> dict | None:
+                             copy_pdf_name, original_audio_name=None,
+                             injection_hits: list | None = None) -> dict | None:
     """The submission's stored payload_meta (media file names) at the end of
     a worker run. Written copies: page photos (page_paths) + the work PDF
     (copy_pdf_name, kept on disk so run_ai / reanalyze can re-read it);
     oral: the audio file + its ORIGINAL upload file name (batch-eval: the
     teacher often names the recording after the student — the matcher uses
-    it as evidence). None when there is nothing to persist."""
+    it as evidence). `injection_hits`: P3 guardrail — obvious injection
+    command phrases detected in the student's text, so the UI can alert the
+    teacher. None when there is nothing to persist."""
     meta: dict = {}
     if kind == "oral" and audio_name:
         meta["audio_name"] = audio_name
@@ -1007,6 +1029,8 @@ def _submission_payload_meta(kind: str, audio_name, image_names: list,
             meta["page_count"] = len(image_names)
         if copy_pdf_name:
             meta["copy_pdf_name"] = copy_pdf_name
+    if injection_hits:
+        meta["injection_hits"] = injection_hits
     return meta or None
 
 

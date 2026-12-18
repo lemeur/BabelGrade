@@ -568,6 +568,9 @@ async function renderHistoryDetail(ds){
           <img src="/api/files/${p}" style="width:120px;height:100px;object-fit:cover;border:1px solid var(--line);border-radius:6px;display:block">
           <span style="font-size:11px;color:var(--muted)">${t('hist.page')} ${i+1}</span></a>`).join('')}
         </div>`;
+    const injHits=(s.payload_meta&&s.payload_meta.injection_hits)||[];
+    if(injHits.length)
+      html+=`<div class="warn" style="margin-top:12px">⚠ ${t('hist.injectionWarn')} : ${injHits.map(x=>esc(x)).join(' · ')}</div>`;
     html+=`</div>`; // close the bordered detail card
   }
   if(aid){

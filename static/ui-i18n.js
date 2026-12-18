@@ -45,6 +45,7 @@ const I18N={
   'hist.loading':'Loading…','hist.studentText':'Student text','hist.transcript':'Transcript','hist.assignmentCtx':'Assignment context',
   'hist.instruction':'Instruction','hist.doc':'Source document','hist.instrPhotos':'Instruction photo(s)','hist.docPhotos':'Source document photo(s)',
   'hist.evalInstr':'Evaluation instructions','hist.copyPhotos':'Copy photos','hist.showDoc':'Show full document',
+  'hist.injectionWarn':'Possible prompt-injection attempt detected in this work — the AI was instructed to ignore it, verify the evaluation yourself',
   'hist.from':'from','hist.scanned':'scanned PDF — no text layer, read via vision','hist.listen':'listen to the source audio','hist.downloadPdf':'download the source PDF','hist.download':'download','hist.page':'Page','hist.readBy':'read by the model',
   'assignments.title':'Assignments','assignments.sub':'the work to be assessed',
 
@@ -109,6 +110,7 @@ const I18N={
   'hist.loading':'Chargement…','hist.studentText':'Texte de l’élève','hist.transcript':'Transcription','hist.assignmentCtx':'Contexte du sujet',
   'hist.instruction':'Consigne','hist.doc':'Document source','hist.instrPhotos':'Photo(s) de la consigne','hist.docPhotos':'Photo(s) du document source',
   'hist.evalInstr':'Consignes d’évaluation','hist.copyPhotos':'Photos de la copie','hist.showDoc':'Afficher le document complet',
+  'hist.injectionWarn':'Tentative d’injection de instructions détectée dans ce travail — l’IA a été instruite de l’ignorer, vérifie l’évaluation toi-même',
   'hist.from':'de','hist.scanned':'PDF scanné — pas de couche texte, lu par vision','hist.listen':'écouter l’audio source','hist.downloadPdf':'télécharger le PDF source','hist.download':'télécharger','hist.page':'Page','hist.readBy':'lu par le modèle',
   'assignments.title':'Sujets','assignments.sub':'le travail à évaluer',
 
@@ -173,6 +175,7 @@ const I18N={
   'hist.loading':'Cargando…','hist.studentText':'Texto del estudiante','hist.transcript':'Transcripción','hist.assignmentCtx':'Contexto de la tarea',
   'hist.instruction':'Consigna','hist.doc':'Documento fuente','hist.instrPhotos':'Foto(s) de la consigna','hist.docPhotos':'Foto(s) del documento fuente',
   'hist.evalInstr':'Consignas de evaluación','hist.copyPhotos':'Fotos de la copia','hist.showDoc':'Mostrar el documento completo',
+  'hist.injectionWarn':'Posible intento de inyección de instrucciones detectado en este trabajo — la IA fue instruida para ignorarlo, verifica la evaluación tú mismo',
   'hist.from':'de','hist.scanned':'PDF escaneado — sin capa de texto, leído por visión','hist.listen':'escuchar el audio fuente','hist.downloadPdf':'descargar el PDF fuente','hist.download':'descargar','hist.page':'Página','hist.readBy':'leído por el modelo',
   'assignments.title':'Tareas','assignments.sub':'el trabajo a evaluar',
 
@@ -237,6 +240,7 @@ const I18N={
   'hist.loading':'Wird geladen…','hist.studentText':'Text der Schüler:in','hist.transcript':'Transkript','hist.assignmentCtx':'Aufgabenkontext',
   'hist.instruction':'Anleitung','hist.doc':'Quelldokument','hist.instrPhotos':'Foto(s) der Anleitung','hist.docPhotos':'Foto(s) des Quelldokuments',
   'hist.evalInstr':'Bewertungsanweisungen','hist.copyPhotos':'Fotos des Blatts','hist.showDoc':'Volles Dokument anzeigen',
+  'hist.injectionWarn':'Möglicher Prompt-Injection-Versuch in diesem Werk erkannt — die KI wurde angewiesen, ihn zu ignorieren; überprüfen Sie die Bewertung selbst',
   'hist.from':'aus','hist.scanned':'gescanntes PDF — keine Textebene, per Vision gelesen','hist.listen':'Quellaudio anhören','hist.downloadPdf':'Quell-PDF herunterladen','hist.download':'herunterladen','hist.page':'Seite','hist.readBy':'vom Modell gelesen',
   'assignments.title':'Aufgaben','assignments.sub':'die zu bewertende Arbeit',
 
