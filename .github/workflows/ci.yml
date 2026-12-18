@@ -62,7 +62,8 @@ jobs:
                    test_db_migrations test_db_restore \
                    test_batch_eval_db test_batch_eval_matching \
                    test_batch_eval_endpoints test_llm_retry \
-                   test_session_sweep_throttle test_copy_header; do
+                   test_session_sweep_throttle test_copy_header \
+                   test_prompt_guardrails; do
             echo "=== $t ==="
             python tests/$t.py
           done
