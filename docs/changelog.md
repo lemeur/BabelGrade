@@ -19,6 +19,24 @@ Fix CSS uniquement via la classe `.detail-open` existante
 .hist-count {display:none}`). Vérifié live sur `#history/1133` + suites
 `test_p4_filters` / `test_p5_filters` (29/29 chacune).
 
+**Réorganisation vue détail en 3 blocs repliables (`4574b20`)** — la vue
+`#history/<id>` est restructurée en 3 blocs `<details>` :
+1. **Travail de l'élève** (fermé par défaut) — en-tête toujours visible
+   (titre, élève, date, cible, résultat, chip vs-target) ; à l'ouverture :
+   texte élève / transcription, carte « Copy transcription » (déplacée ici
+   depuis `renderReport`), contexte du sujet dans un sous-bloc replié.
+   L'alerte d'injection reste **hors** du bloc (sécurité).
+2. **Évaluation du niveau** (ouvert par défaut) — synthèse exécutive +
+   grille d'attestation, extraites de `renderReport`.
+3. **Analyse IA** (fermé par défaut) — brouillon de feedback + points forts /
+   axes à travailler + bouton « Lancer l'analyse IA » (câblé sur
+   `startRunAi`). La bannière « Avis IA » redondante est supprimée de
+   l'historique.
+
+3 nouvelles clés i18n × 4 langues (`hist.b1/b2/b3`). Vérifié live sur
+`#history/1133` ; `test_p0_deep_link` 19/19, `test_p1_dedup` 17/17, i18n
+4×4 équilibré.
+
 ## RELEASE v0.6.0 (2026-12-19, tag `v0.6.0`)
 
 Release mineure = le contenu des PR #4–#7 + le fix en-tête marge, au-dessus de
