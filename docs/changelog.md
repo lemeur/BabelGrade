@@ -8,6 +8,17 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## Unpublished — branche `ui-improvements` (2026-12-19)
+
+**Fix vue détail Évaluations (`164c932`)** — sur un deep-link `#history/<id>`
+(visualisation d'un seul item), seul « ← Retour à la liste » doit rester
+visible : le toggle « Filtres », la ligne de filtres, les chips de filtres
+actifs et le compteur « 200 productions » appartenaient à la vue liste.
+Fix CSS uniquement via la classe `.detail-open` existante
+(`#view-history.detail-open #hist-filter-tgl, #hist-filters, #hist-chips,
+.hist-count {display:none}`). Vérifié live sur `#history/1133` + suites
+`test_p4_filters` / `test_p5_filters` (29/29 chacune).
+
 ## RELEASE v0.6.0 (2026-12-19, tag `v0.6.0`)
 
 Release mineure = le contenu des PR #4–#7 + le fix en-tête marge, au-dessus de
