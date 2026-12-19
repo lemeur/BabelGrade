@@ -8,6 +8,42 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-19 — En-tête de copie : lignes manuscrites en MARGE (fix « Mehdi / KECIC / 2-8 »)
+
+Bug signalé par tibo sur la dernière évaluation IA (sub 1142, « P1DedupTest ·
+McCartney ») : l'élève avait écrit son **nom de famille (KECIC)** et sa
+**classe (2-8)** dans la **marge gauche** de la copie, entremêlés avec les
+lignes de la production. L'extraction d'en-tête (texte seul, `app/ocr.py`)
+ne lisait que le prénom « Mehdi » (ligne 0, haut de page) et passait à côté
+des deux lignes de marge → `student_name: "Mehdi"`, `class_name: null`,
+`header_lines: [0,1]`.
+
+Correctif (3 couches, toutes dans `app/ocr.py`) :
+
+- **Géométrie de marge** (`_margin_x_threshold`) : le cluster de bords
+  gauches du corps de la réponse est trouvé par fenêtre glissante de 120
+  unités normalisée (max de lignes, égalité → droite — la marge est à
+  gauche du corps). `body_x0` = bord gauche du cluster, `margin_thr` =
+  `body_x0 − 40`. Une copie uniforme (toutes les lignes au même x) ne
+  signe rien ; < 3 lignes encadrées → pas de signal.
+- **Prompt taggé** : chaque ligne numérotée envoyée au LLM d'en-tête porte
+  la mention `(left margin)` quand son encadrement démarre à gauche du
+  corps ; les règles du prompt demandent de combiner prénom (haut) + nom
+  (marge) en un nom complet.
+- **Filet déterministe** (`_margin_header_idx`) : les lignes COURTES
+  (≤ 40 car.) écrites à gauche du corps sont fusionnées dans
+  `header_lines` même quand le LLM les manque (cap 6 lignes). Le LLM
+  garde la propriété des VALEURS (`student_name` etc.).
+
+Résultat live sur la copie de Mehdi : `student_name: "Mehdi KECIC"`,
+`class_name: "2-8"`, `header_lines: [0,1,2,4]` (les 4 lignes d'en-tête
+teintées dans la transcription). La donnée de prod de la sub 1142 a été
+recalculée et persistée.
+
+Tests : `tests/test_copy_header.py` + 7 checks « 3b. left-margin geometry »
+(fenêtre, tag du prompt, copie uniforme sans faux positif, filet
+déterministe). Suite live `test_copy_header_ui.py` 13/13 inchangée.
+
 ## 2026-12-19 — Guardrails prompt-injection P1–P4 (branche `security/guardrails-audit`)
 
 Audit sécurité (rapport `docs/security-guardrails.md`, `e111659`) de la

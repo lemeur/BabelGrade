@@ -103,6 +103,15 @@ EXTRACT_HEADER_PROMPT = (
     "or production / expression, written or oral), sometimes the teacher's "
     "name, the date and/or the title of the task. The rest of the text is "
     "the student's ANSWER and must not be treated as header. "
+    "Some lines are tagged \"(left margin)\": they are written in the LEFT "
+    "MARGIN of the page and are INTERLEAVED with the answer lines in the "
+    "reading order. Students often write their full name (first name and "
+    "surname on separate lines), the class, or the exercise type in the "
+    "margin. A tagged margin line that is a name, a class designation or "
+    "an exercise type IS header material: include its index in header_lines, "
+    "and combine the margin name lines to build the student's FULL name "
+    "(a first name near the top and a surname in the margin belong to the "
+    "same student). "
     "Output ONLY a JSON object, no markdown, no commentary: "
     "{\"header_lines\": [<the 0-based indices of the header lines, in "
     "order, at most 15>; use [] when the copy has NO header], "
@@ -128,27 +137,122 @@ EXTRACT_HEADER_PROMPT = (
 def _flatten_ocr_lines(ocr: dict) -> list[dict]:
     """The non-empty lines of an ocr_json blob in reading order (same
     flattening as the report's copy-text basis and the batch matcher):
-    page 1 then page 2 …, each entry {page, i, text} with `i` = the line's
-    index INSIDE ITS PAGE (the ocr_json line index)."""
+    page 1 then page 2 …, each entry {page, i, text, box} with `i` = the
+    line's index INSIDE ITS PAGE (the ocr_json line index). `box` is the
+    line's bounding box when the OCR stored one (the header extractor uses
+    it to spot left-margin writes; absent on legacy blobs)."""
     out = []
     for pi, pg in enumerate(ocr.get("pages") or []):
         for ln in pg.get("lines") or []:
             t = (ln.get("text") or "").strip()
             if t:
-                out.append({"page": pi, "i": ln.get("i"), "text": t})
+                entry = {"page": pi, "i": ln.get("i"), "text": t}
+                if isinstance(ln.get("box"), (list, tuple)):
+                    entry["box"] = list(ln["box"])
+                out.append(entry)
     return out
 
 
-def _header_numbered_text(ocr: dict, cap: int = 60) -> str:
+def _header_numbered_text(ocr: dict, cap: int = 60,
+                          margin_thr: float | None = None) -> str:
     """The numbered lines fed to the header-extraction LLM (capped so a
     20-page copy cannot blow the prompt — the header is at the top, so cap
-    the FRONT of the text and note the truncation)."""
+    the FRONT of the text and note the truncation). Lines written in the
+    LEFT MARGIN of the page are tagged "(left margin)" so the model can
+    tell them apart from the answer body: on real copies the student often
+    writes the surname / class in the margin, INTERLEAVED with the answer
+    lines (the 2026-12-19 "Mehdi / KECIC / 2-8" case: a text-only pass
+    read the first name but missed the margin lines). `margin_thr` = the
+    x0 threshold from `_margin_x_threshold` (None = no margin signal)."""
     lines = _flatten_ocr_lines(ocr)
     head = lines[:cap]
-    txt = "\n".join(f"[{k}] {ln['text']}" for k, ln in enumerate(head))
+    txt = "\n".join(_hdr_line_label(k, ln, margin_thr)
+                    for k, ln in enumerate(head))
     if len(lines) > cap:
-        txt += f"\n(… {len(lines) - cap} more lines follow — the header, if any, is at the top)"
+        txt += (f"\n(… {len(lines) - cap} more lines follow — the header, "
+                "if any, is at the top)")
     return txt
+
+
+def _hdr_line_label(k: int, ln: dict, margin_thr: float | None) -> str:
+    """One numbered prompt line, tagged when it sits in the left margin."""
+    tag = ""
+    box = ln.get("box")
+    if margin_thr is not None and isinstance(box, (list, tuple)) \
+            and len(box) == 4:
+        try:
+            if float(box[0]) < margin_thr:
+                tag = " (left margin)"
+        except (TypeError, ValueError):
+            pass
+    return f"[{k}]{tag} {ln['text']}"
+
+
+def _margin_x_threshold(lines: list[dict]) -> tuple[float | None, float | None]:
+    """(margin_thr, body_x0) — the geometry of the copy's left edges.
+
+    `body_x0` = the left edge of the answer body's left-edge cluster: the
+    widest-count group of line left edges inside a 120-normalized-unit
+    sliding window (ties break to the RIGHT — the margin sits left of the
+    body, and the body column is the biggest group of left edges on a
+    handwritten copy). `margin_thr` = `body_x0 − 40`: a line whose box
+    starts left of it is a LEFT-MARGIN write (student name / class at the
+    far left of the photo). On a uniform copy (every line at the same x)
+    the window IS the whole copy, so `margin_thr` tags nothing. Returns
+    (None, None) when the layout gives no signal (< 3 boxed lines, or no
+    window holding >= 3 left edges). Pure geometry over the OCR boxes —
+    no LLM."""
+    x0s = []
+    for ln in lines:
+        box = ln.get("box")
+        if isinstance(box, (list, tuple)) and len(box) == 4:
+            try:
+                x0s.append(float(box[0]))
+            except (TypeError, ValueError):
+                x0s.append(None)
+        else:
+            x0s.append(None)
+    valid = sorted(x for x in x0s if x is not None)
+    if len(valid) < 3:
+        return None, None
+    best_n, best_a = 0, None
+    for a in valid:
+        n = sum(1 for x in valid if a <= x <= a + 120)
+        if n > best_n or (n == best_n and best_a is not None and a > best_a):
+            best_n, best_a = n, a
+    if best_n < 3 or best_a is None:
+        return None, None
+    return best_a - 40, best_a
+
+
+def _margin_header_idx(lines: list[dict]) -> list[int]:
+    """Deterministic safety net: the indices of the SHORT left-margin lines.
+
+    The header LLM sometimes still misses a margin line (the prompt tags
+    them, but the model decides); on the 2026-12-19 copy it read "Mehdi"
+    but missed "KECIC" and "2-8". A short line written LEFT of the answer
+    body's dominant cluster is essentially always copy metadata (name /
+    class / exercise type) — an answer sentence never starts left of the
+    body column. Capped at 6 lines, length-gated at 40 chars (the same
+    spirit as the 120-char answer gate in `extract_copy_header`). Indices
+    are GLOBAL (over the flattened lines), like `header_lines`."""
+    thr, _ = _margin_x_threshold(lines)
+    if thr is None:
+        return []
+    out = []
+    for k, ln in enumerate(lines):
+        box = ln.get("box")
+        if not isinstance(box, (list, tuple)) or len(box) != 4:
+            continue
+        try:
+            x0 = float(box[0])
+        except (TypeError, ValueError):
+            continue
+        if x0 < thr and len(ln.get("text") or "") <= 40:
+            out.append(k)
+            if len(out) >= 6:
+                break
+    return out
 
 
 def parse_header_result(parsed, n_lines: int) -> dict | None:
@@ -204,9 +308,17 @@ def extract_copy_header(ocr: dict, chat_fn=None, progress=None,
     lines = _flatten_ocr_lines(ocr)
     if not lines:
         return None
+    # Margin geometry (2026-12-19): tag the left-margin lines for the LLM
+    # prompt AND compute the deterministic safety net over the same lines.
+    # The prompt tags lines LEFT of the body column's left edge (body_x0);
+    # the safety net uses the wider margin_thr (body_x0 − 40) so a slightly
+    # mis-anchored margin write is still caught.
+    thr, body_x0 = _margin_x_threshold(lines)
+    margin_idx = _margin_header_idx(lines)
     chat = chat_fn if chat_fn is not None else llm_client.chat
     try:
-        user = "Lines of the copy:\n" + _header_numbered_text(ocr)
+        user = "Lines of the copy:\n" + _header_numbered_text(ocr,
+                                                              margin_thr=body_x0)
         res = chat(
             [{"role": "user",
               "content": EXTRACT_HEADER_PROMPT + "\n\n" + user}],
@@ -222,6 +334,12 @@ def extract_copy_header(ocr: dict, chat_fn=None, progress=None,
     by_global = {k: ln for k, ln in enumerate(lines)}
     hdr["header_lines"] = [k for k in hdr["header_lines"]
                            if len(by_global[k]["text"]) <= 120]
+    # Deterministic safety net (2026-12-19): a SHORT line written in the
+    # LEFT MARGIN, interleaved with the answer body, is copy metadata the
+    # model may have missed ("KECIC" / "2-8" on the Mehdi copy). Merge it
+    # in — the LLM still owns the field VALUES (student_name etc.).
+    merged = sorted(set(hdr["header_lines"]) | set(margin_idx))[:15]
+    hdr["header_lines"] = merged
     return hdr
 
 TRANSCRIBE_PROMPT = (

@@ -168,6 +168,75 @@ record("3. extract: a failing LLM call → None (never raises)",
 record("3. extract: empty transcription → None (no LLM call)",
        ocr.extract_copy_header(ocr_for([]), chat_fn=mock_chat_boom) is None)
 
+# ------------------------------------------------- 3b. left-margin geometry
+# 2026-12-19 (sub 1142, "Mehdi / KECIC / 2-8"): the student wrote the
+# surname and the class in the LEFT MARGIN, interleaved with the answer
+# body. A text-only header pass read the first name but missed both. The
+# fix tags margin lines for the LLM (box geometry) AND merges the short
+# margin lines into header_lines deterministically.
+MARGIN_LINES = [
+    ("Mehdi", [95, 95, 160, 125]),
+    ("Compprehension écrite [FR]", [360, 90, 590, 120]),
+    ("KECIC", [95, 125, 185, 150]),
+    ("1 This text is an article entitled \" Stella McCartney", [230, 130, 870, 170]),
+    ("2-8", [95, 150, 145, 175]),
+    ("made the Planet fashionnble . It was written by", [230, 155, 830, 195]),
+    ("Ayesha Javed and published in Time Magazine on", [240, 185, 870, 220]),
+    ("March 19, 2026 . And it talks about fashion", [240, 205, 800, 245]),
+]
+
+
+def margin_ocr(pairs):
+    return {"generated_at": "now", "engine": "llm-direct", "language": "en",
+            "header": None,
+            "pages": [{"name": "p1", "w": 1000, "h": 1400,
+                       "lines": [{"i": i, "text": t, "box": b}
+                                 for i, (t, b) in enumerate(pairs)],
+                       "notes": []}]}
+
+
+_mflat = ocr._flatten_ocr_lines(margin_ocr(MARGIN_LINES))
+_thr, _body = ocr._margin_x_threshold(_mflat)
+record("3b. geometry: body cluster found, margin threshold left of it",
+       _body == 230.0 and _thr == 190.0, f"thr={_thr} body={_body}")
+record("3b. geometry: the 3 margin writes are the header lines",
+       ocr._margin_header_idx(_mflat) == [0, 2, 4],
+       str(ocr._margin_header_idx(_mflat)))
+_prompt = ocr._header_numbered_text(margin_ocr(MARGIN_LINES), margin_thr=_body)
+record("3b. prompt: margin lines tagged, body lines not",
+       "[0] (left margin) Mehdi" in _prompt
+       and "[2] (left margin) KECIC" in _prompt
+       and "[4] (left margin) 2-8" in _prompt
+       and "[1] Compprehension" in _prompt
+       and "[3] 1 This text" in _prompt, _prompt[:200])
+record("3b. geometry: a UNIFORM copy (no margin) tags nothing",
+       ocr._margin_x_threshold([{"box": [50, 50, 900, 120]}] * 8) == (10.0, 50.0)
+       and ocr._margin_header_idx([{"box": [50, 50, 900, 120], "text": "x"}] * 8) == [])
+record("3b. geometry: fewer than 3 boxed lines → no signal",
+       ocr._margin_x_threshold([{"box": [50, 50, 900, 120]}] * 2) == (None, None))
+record("3b. geometry: no boxes at all (legacy) → no signal",
+       ocr._margin_x_threshold([{"text": "x"}] * 5) == (None, None))
+
+
+def mock_chat_misses_margin(messages, **kw):
+    # The model reads only the top lines and MISSES the margin writes —
+    # the deterministic safety net must still merge them in.
+    user = messages[-1]["content"]
+    assert "(left margin) KECIC" in user, user
+    return {"content": json.dumps({"header_lines": [0, 1],
+                                   "student_name": "Mehdi",
+                                   "class_name": None,
+                                   "exercise_type": "comprehension écrite",
+                                   "teacher_name": None, "date": None,
+                                   "title": None}),
+            "truncated": False}
+
+
+_hdr3b = ocr.extract_copy_header(margin_ocr(MARGIN_LINES),
+                                 chat_fn=mock_chat_misses_margin)
+record("3b. extract: margin lines merged even when the LLM misses them",
+       _hdr3b and _hdr3b["header_lines"] == [0, 1, 2, 4], str(_hdr3b))
+
 # -------------------------------------------------------- 4. matching evidence
 sub_h = db.create_submission(kind="written", source_type="pending",
                              payload_path="", title="copy H",
