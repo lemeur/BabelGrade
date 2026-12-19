@@ -41,7 +41,7 @@ const I18N={
   'hist.title':'Evaluations','hist.classroom':'Classroom (prefix)','hist.student':'Student','hist.assignment':'Assignment','hist.all':'— all students —','hist.reset':'Reset','f.filters':'Filters','fchip.clear':'Remove the {k} filter',
   'hist.hint':'Click a row or card to open its detail below.','hist.swipe':'← → swipe the table for more columns','hist.valid':'validated',
   'h.when':'When','h.student':'Student','h.classroom':'Classroom','h.assignment':'Assignment','h.kind':'Kind','h.title':'Title','h.rubric':'Rubric','h.level':'Level',
-  'hist.adhoc':'ad-hoc','hist.close':'✕ Close','hist.back':'← Back to the list','hist.countUnit':'productions','hist.assignmentPill':'Assignment','hist.rubricPill':'Rubric','hist.target':'Target','hist.noAnalysis':'No analysis yet — run one from the Analyze tab.','hist.loadFail':'analysis load failed',
+  'hist.adhoc':'ad-hoc','hist.back':'← Back to the list','hist.countUnit':'productions','hist.assignmentPill':'Assignment','hist.rubricPill':'Rubric','hist.target':'Target','hist.noAnalysis':'No analysis yet — run one from the Analyze tab.','hist.loadFail':'analysis load failed',
   'hist.loading':'Loading…','hist.studentText':'Student text','hist.transcript':'Transcript','hist.assignmentCtx':'Assignment context',
   'hist.instruction':'Instruction','hist.doc':'Source document','hist.instrPhotos':'Instruction photo(s)','hist.docPhotos':'Source document photo(s)',
   'hist.evalInstr':'Evaluation instructions','hist.copyPhotos':'Copy photos','hist.showDoc':'Show full document',
@@ -107,7 +107,7 @@ const I18N={
   'hist.title':'Évaluations','hist.classroom':'Classe (préfixe)','hist.student':'Élève','hist.assignment':'Sujet','hist.all':'— tous les élèves —','hist.reset':'Réinitialiser','f.filters':'Filtres','fchip.clear':'Retirer le filtre {k}',
   'hist.hint':'Cliquez sur une ligne ou une carte pour ouvrir son détail ci-dessous.','hist.swipe':'← → faites glisser le tableau pour plus de colonnes','hist.valid':'validé',
   'h.when':'Quand','h.student':'Élève','h.classroom':'Classe','h.assignment':'Sujet','h.kind':'Type','h.title':'Titre','h.rubric':'Grille','h.level':'Niveau',
-  'hist.adhoc':'ad-hoc','hist.close':'✕ Fermer','hist.back':'← Retour à la liste','hist.countUnit':'productions','hist.assignmentPill':'Sujet','hist.rubricPill':'Grille','hist.target':'Cible','hist.noAnalysis':'Pas encore d’analyse — lancez-en une depuis l’onglet Analyser.','hist.loadFail':'chargement de l’analyse échoué',
+  'hist.adhoc':'ad-hoc','hist.back':'← Retour à la liste','hist.countUnit':'productions','hist.assignmentPill':'Sujet','hist.rubricPill':'Grille','hist.target':'Cible','hist.noAnalysis':'Pas encore d’analyse — lancez-en une depuis l’onglet Analyser.','hist.loadFail':'chargement de l’analyse échoué',
   'hist.loading':'Chargement…','hist.studentText':'Texte de l’élève','hist.transcript':'Transcription','hist.assignmentCtx':'Contexte du sujet',
   'hist.instruction':'Consigne','hist.doc':'Document source','hist.instrPhotos':'Photo(s) de la consigne','hist.docPhotos':'Photo(s) du document source',
   'hist.evalInstr':'Consignes d’évaluation','hist.copyPhotos':'Photos de la copie','hist.showDoc':'Afficher le document complet',
@@ -173,7 +173,7 @@ const I18N={
   'hist.title':'Evaluaciones','hist.classroom':'Aula (prefijo)','hist.student':'Estudiante','hist.assignment':'Tarea','hist.all':'— todos los estudiantes —','hist.reset':'Reiniciar','f.filters':'Filtros','fchip.clear':'Quitar el filtro {k}',
   'hist.hint':'Haz clic en una fila o tarjeta para abrir su detalle abajo.','hist.swipe':'← → desliza la tabla para más columnas','hist.valid':'validado',
   'h.when':'Cuándo','h.student':'Estudiante','h.classroom':'Aula','h.assignment':'Tarea','h.kind':'Tipo','h.title':'Título','h.rubric':'Rúbrica','h.level':'Nivel',
-  'hist.adhoc':'ad hoc','hist.close':'✕ Cerrar','hist.back':'← Volver a la lista','hist.countUnit':'producciones','hist.assignmentPill':'Tarea','hist.rubricPill':'Rúbrica','hist.target':'Objetivo','hist.noAnalysis':'Aún no hay análisis — lánzalo desde la pestaña Analizar.','hist.loadFail':'fallo al cargar el análisis',
+  'hist.adhoc':'ad hoc','hist.back':'← Volver a la lista','hist.countUnit':'producciones','hist.assignmentPill':'Tarea','hist.rubricPill':'Rúbrica','hist.target':'Objetivo','hist.noAnalysis':'Aún no hay análisis — lánzalo desde la pestaña Analizar.','hist.loadFail':'fallo al cargar el análisis',
   'hist.loading':'Cargando…','hist.studentText':'Texto del estudiante','hist.transcript':'Transcripción','hist.assignmentCtx':'Contexto de la tarea',
   'hist.instruction':'Consigna','hist.doc':'Documento fuente','hist.instrPhotos':'Foto(s) de la consigna','hist.docPhotos':'Foto(s) del documento fuente',
   'hist.evalInstr':'Consignas de evaluación','hist.copyPhotos':'Fotos de la copia','hist.showDoc':'Mostrar el documento completo',
@@ -239,7 +239,7 @@ const I18N={
   'hist.title':'Bewertungen','hist.classroom':'Klasse (Präfix)','hist.student':'Schüler:in','hist.assignment':'Aufgabe','hist.all':'— alle Schüler:innen —','hist.reset':'Zurücksetzen','f.filters':'Filter','fchip.clear':'Filter {k} entfernen',
   'hist.hint':'Zeile oder Karte anklicken, um die Details unten zu öffnen.','hist.swipe':'← → Tabelle wischen für mehr Spalten','hist.valid':'validiert',
   'h.when':'Wann','h.student':'Schüler:in','h.classroom':'Klasse','h.assignment':'Aufgabe','h.kind':'Art','h.title':'Titel','h.rubric':'Rubrik','h.level':'Stufe',
-  'hist.adhoc':'Ad-hoc','hist.close':'✕ Schließen','hist.back':'← Zur Liste zurück','hist.countUnit':'Produktionen','hist.assignmentPill':'Aufgabe','hist.rubricPill':'Rubrik','hist.target':'Ziel','hist.noAnalysis':'Noch keine Analyse — starte eine über den Tab Analysieren.','hist.loadFail':'Analyse-Load fehlgeschlagen',
+  'hist.adhoc':'Ad-hoc','hist.back':'← Zur Liste zurück','hist.countUnit':'Produktionen','hist.assignmentPill':'Aufgabe','hist.rubricPill':'Rubrik','hist.target':'Ziel','hist.noAnalysis':'Noch keine Analyse — starte eine über den Tab Analysieren.','hist.loadFail':'Analyse-Load fehlgeschlagen',
   'hist.loading':'Wird geladen…','hist.studentText':'Text der Schüler:in','hist.transcript':'Transkript','hist.assignmentCtx':'Aufgabenkontext',
   'hist.instruction':'Anleitung','hist.doc':'Quelldokument','hist.instrPhotos':'Foto(s) der Anleitung','hist.docPhotos':'Foto(s) des Quelldokuments',
   'hist.evalInstr':'Bewertungsanweisungen','hist.copyPhotos':'Fotos des Blatts','hist.showDoc':'Volles Dokument anzeigen',
@@ -449,6 +449,20 @@ function i18nReRenderDynamic(){
      &&$('#view-ststats')&&!$('#view-ststats').classList.contains('hide'))
     renderStudentStats(STSTATS_DATA);
   if($('#hist')&&!$('#hist').closest('.hide')&&HIST_SEL)renderHistoryDetail(Object.assign({},HIST_SEL._row,{sub:HIST_SEL._sub,aid:HIST_SEL._aid}));
+  /* tibo ask 2026-12-19: keep the detail-open top title in sync with the
+     language switch (it is set by _setHistSel, which a plain re-render
+     does not call). */
+  {
+    const titleEl=$('#hist-title-main');
+    if(titleEl&&$('#view-history').classList.contains('detail-open')&&HIST_SEL){
+      const m=HIST_SEL._row;
+      const parts=[t('hist.b2').split(' ')[0]];
+      if(m.title)parts.push(m.title);
+      titleEl.textContent=parts.join(' · ');
+    }else if(titleEl&&!$('#view-history').classList.contains('detail-open')){
+      titleEl.textContent=t('hist.title');
+    }
+  }
   if($('#view-rubrics')&&!$('#view-rubrics').closest('.hide')){renderRubricList();renderRubricDetail();}
   /* Official grid text (criterion names / level descriptors / gap chips) is
      display-translated, not [data-i18n]-driven — re-point the visible cells of

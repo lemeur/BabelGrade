@@ -189,8 +189,21 @@ function _setHistSel(tr){
     x.classList.toggle('sel',tr&&x.dataset.sub===tr.dataset.sub);
     x.setAttribute('aria-selected',tr&&x===tr?'true':'false');});
   // point 3: the detail owns the view while a row is open — the list collapses
-  // to the filter band; #hist-close / #hist-back bring the list back
+  // to the filter band; #hist-back brings the list back
   $('#view-history').classList.toggle('detail-open',!!tr);
+  /* tibo ask 2026-12-19: when a detail is open, the top title becomes
+     "Évaluation · <data-title>" (singular + the row's full title, which
+     already reads "student · assignment · date"). */
+  const titleEl=$('#hist-title-main');
+  if(titleEl){
+    if(tr){
+      const parts=[t('hist.b2').split(' ')[0]]; // "Évaluation" (first word)
+      if(tr.dataset.title)parts.push(tr.dataset.title);
+      titleEl.textContent=parts.join(' · ');
+    }else{
+      titleEl.textContent=t('hist.title');
+    }
+  }
 }
 function _closeHistDetail(){
   _setHistSel(null);
@@ -529,7 +542,6 @@ async function renderHistoryDetail(ds){
     html+=`<summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;padding:10px 0;font-weight:600">
       <span style="color:var(--muted);transition:transform .15s">▸</span>
       <span style="flex:1">${t('hist.b1')}</span>
-      <button class="btn sm ghost x" id="hist-close">${t('hist.close')}</button>
     </summary>`;
     html+=`<div class="detail-head ess" style="margin-top:10px">
       <h2>${esc(meta.title||s.title||'—')}</h2>
