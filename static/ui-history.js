@@ -505,32 +505,56 @@ async function renderHistoryDetail(ds){
   // submission payload (text / transcript)
   let s=null;
   try{s=await api('/api/submissions/'+sub);}catch(e){}
+  /* copy-text basis fetched ONCE here (block 1 renders it; the report pass
+     below runs with copy_text:null so renderReport doesn't double-render the
+     card in block 2). */
+  const ct=await histCopyTextOf(s,sub);
+  /* the analysis row is fetched ONCE here and shared by the header (vs-target
+     chip) and blocks 2-3. */
+  let a=null;
+  if(aid){try{a=await api('/api/analyses/'+aid);}catch(e){}}
   if(s){
     const pills=[];
     if(s.assignment_name)pills.push(`<span class="pill soft" title="${t('hist.assessedAssignment')}">📋 ${t('hist.assignmentPill')}: ${esc(s.assignment_name)}</span>`);
     if(s.rubric_name||meta.rubric)pills.push(`<span class="pill">${t('hist.rubricPill')}: ${esc(gGrid(s.rubric_name||meta.rubric||''))}</span>`);
     pills.push(`<span class="pill">${t('hist.target')}: ${s.target_level?levelPill(s.target_level):'<span class="muted">—</span>'}</span>`);
     if(s.accommodations)pills.push(`<span class="pill" title="${t('hist.accomTip')}">⚖️ ${esc(s.accommodations)}</span>`);
-    html+=`<div class="card" style="border:2px solid var(--acc)">`;
-    // detail header (P0: make the "this updates the detail below" obvious)
-    html+=`<div class="detail-head ess">
+    /* vs-target chip from the stored matrix (was a post-hoc DOM insert in the
+       old layout; now baked into the header pills). */
+    if(a&&a.matrix&&a.matrix.versus_target&&a.matrix.versus_target!=='n/a')
+      pills.push(`<span class="vt ${a.matrix.versus_target}" title="${esc(t('tip.vsTarget'))}">${t('rep.vsTarget')}: ${esc(a.matrix.versus_target)}</span>`);
+    
+    // ===== BLOCK 1: STUDENT WORK (collapsible) =====
+    html+=`<details class="card hd-work" style="border:2px solid var(--acc)">`;
+    html+=`<summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;padding:10px 0;font-weight:600">
+      <span style="color:var(--muted);transition:transform .15s">▸</span>
+      <span style="flex:1">${t('hist.b1')}</span>
+      <button class="btn sm ghost x" id="hist-close">${t('hist.close')}</button>
+    </summary>`;
+    html+=`<div class="detail-head ess" style="margin-top:10px">
       <h2>${esc(meta.title||s.title||'—')}</h2>
       <span class="pill">${esc(meta.student)}</span>
       ${meta.classroom?`<span class="pill muted">${esc(meta.classroom)}</span>`:''}
       <span class="pill muted">${esc(meta.when)}</span>
       ${pills.join('')}
       ${meta.level?`<span class="pill" title="${esc(t('tip.result'))}">${t('rep.levelLbl')} ${levelPill(meta.level)}</span>`:''}
-      <button class="btn sm ghost x" id="hist-close">${t('hist.close')}</button>
     </div>`;
+    
+    // Student text / transcript
     if(s.kind==='written'&&s.payload_path&&s.payload_path!=='')
       html+=`<h3>${t('hist.studentText')}</h3><pre style="white-space:pre-wrap;font-size:14px">${esc(s.payload_path)}</pre>`;
     if(s.kind==='oral'&&s.payload_path)
       html+=`<h3>${t('hist.transcript')}</h3><pre style="white-space:pre-wrap;font-size:14px">${esc(s.payload_path)}</pre>`;
+    
+    // Copy transcription card (OCR) — moved from renderReport into BLOCK 1
+    if(ct)html+=copyTextCardHtml(ct,sub);
+    
+    // Assignment context (nested collapsible)
     const ctx=s.context||null;
     if(ctx&&(ctx.instruction||ctx.document_text||ctx.document_pdf_name
              ||(ctx.instruction_photo_names||[]).length||
              (ctx.document_photo_names||[]).length)){
-      html+=`<h3 style="margin-top:16px">${t('hist.assignmentCtx')}</h3>`;
+      html+=`<details style="margin-top:16px"><summary style="cursor:pointer;color:var(--acc);font-weight:600">${t('hist.assignmentCtx')}</summary>`;
       if(ctx.instruction){
         const pdfNote=ctx.instruction_pdf_name?` <span class="muted">(${t('hist.from')} <a href="/api/files/${ctx.instruction_pdf_name}" target="_blank" rel="noopener">${esc(ctx.instruction_pdf_name)}</a>)</span>`:'';
         html+=`<div style="margin-bottom:10px"><b>${t('hist.instruction')}</b>${pdfNote}<pre style="white-space:pre-wrap;font-size:14px;margin:4px 0 0">${esc(ctx.instruction)}</pre></div>`;
@@ -553,7 +577,9 @@ async function renderHistoryDetail(ds){
         html+=`<div style="margin-top:8px"><b>${t('hist.instrPhotos')}</b> <span class="muted">(${t('hist.readBy')})</span>${ctxPhotos(ctx.instruction_photo_names)}</div>`;
       if(ctx.document_photo_names)
         html+=`<div style="margin-top:8px"><b>${t('hist.docPhotos')}</b> <span class="muted">(${t('hist.readBy')})</span>${ctxPhotos(ctx.document_photo_names)}</div>`;
+      html+=`</details>`;
     }
+    
     const en=s.eval_notes||null;
     if(en&&(en.text||en.pdf_name)){
       html+=`<h3 style="margin-top:16px">${t('hist.evalInstr')}</h3>`;
@@ -568,32 +594,101 @@ async function renderHistoryDetail(ds){
           <img src="/api/files/${p}" style="width:120px;height:100px;object-fit:cover;border:1px solid var(--line);border-radius:6px;display:block">
           <span style="font-size:11px;color:var(--muted)">${t('hist.page')} ${i+1}</span></a>`).join('')}
         </div>`;
+    html+=`</details>`; // close BLOCK 1
+    /* injection hits render OUTSIDE the collapsed block 1 — a security
+       warning must never hide behind a chevron. */
     const injHits=(s.payload_meta&&s.payload_meta.injection_hits)||[];
     if(injHits.length)
       html+=`<div class="warn" style="margin-top:12px">⚠ ${t('hist.injectionWarn')} : ${injHits.map(x=>esc(x)).join(' · ')}</div>`;
-    html+=`</div>`; // close the bordered detail card
   }
+  
   if(aid){
-    try{
-      const a=await api('/api/analyses/'+aid);
-      const ct=await histCopyTextOf(s,sub);
-      // add "vs target" chip to the header if we have it
-      if(a.matrix&&a.matrix.versus_target&&a.matrix.versus_target!=='n/a'){
-        const vs=`<span class="vt ${a.matrix.versus_target}" title="${esc(t('tip.vsTarget'))}">${t('rep.vsTarget')}: ${esc(a.matrix.versus_target)}</span>`;
-        const head=$('#hist-report .detail-head');
-        if(head){const x=head.querySelector('.x');if(x)head.insertBefore(vs,x);}
-      }
+    if(a){
+      // ===== BLOCK 2: LEVEL EVALUATION (open by default) =====
+      html+=`<details class="card hd-level" open style="margin-top:16px">`;
+      html+=`<summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;padding:10px 0;font-weight:600">
+        <span style="color:var(--muted);transition:transform .15s">▸</span>
+        <span style="flex:1">${t('hist.b2')}</span>
+      </summary>`;
+      
+      // Executive summary + attestation via renderReport (extracted fragments)
       renderReport({id:aid,data:a.matrix,ai_data:a.ai_matrix||null,aiMode:a.ai_mode||null,aiAt:a.ai_at||null,
-        submission_id:a.submission_id||sub,copy_text:ct,
+        submission_id:a.submission_id||sub,copy_text:null,
         parsed:!!a.matrix,raw:a.raw_markdown,warnings:[],
         fluency:a.fluency||null,transcript:a.transcript||null,attestation:a.attestation||null,
         validated:!!a.validated,note20:a.note20||null,rubric_id:a.rubric_id||null},'#hist-report');
-      html+=$('#hist-report').innerHTML;
-    }catch(e){html+='<div class="card muted">'+t('hist.loadFail')+'</div>';}
+      
+      // Extract exec + att cards from the rendered report
+      const tmpDiv=document.createElement('div');
+      tmpDiv.innerHTML=$('#hist-report').innerHTML;
+      const execCard=tmpDiv.querySelector('#report-top');
+      const attCard=tmpDiv.querySelector('.att-card');
+      if(execCard)html+=execCard.outerHTML;
+      if(attCard)html+=attCard.outerHTML;
+      
+      html+=`</details>`; // close BLOCK 2
+      
+      // ===== BLOCK 3: AI ANALYSIS (closed by default) =====
+      html+=`<details class="card hd-ai" style="margin-top:16px">`;
+      html+=`<summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;padding:10px 0;font-weight:600">
+        <span style="color:var(--muted);transition:transform .15s">▸</span>
+        <span style="flex:1">${t('hist.b3')}</span>
+      </summary>`;
+      
+      // AI feedback + strengths/areas
+      const fb=((a.ai_matrix||{}).student_feedback)||{};
+      if(fb.key_success||fb.target_area||fb.comment){
+        html+=`<div class="card" style="margin:10px 0"><div class="feedback">
+          <h4>${t('rep.feedback')}</h4>
+          ${fb.key_success?`<p><b>${t('rep.keySuccess')}</b> ${esc(fb.key_success)}</p>`:''}
+          ${fb.target_area?`<p><b>${t('rep.targetArea')}</b> ${esc(fb.target_area)}</p>`:''}
+          ${fb.comment?`<p style="margin:${(fb.key_success||fb.target_area)?'12px 0 0':'0'}"><b>${t('rep.comment')}</b> ${esc(fb.comment)}</p>`:''}
+        </div></div>`;
+      }
+      
+      // Strong points + areas for improvement
+      const P=a.matrix||{};
+      const sp=(P.strong_points||[]).map(s=>`
+        <li><b>${esc(s.type||'')}</b> ${levelPill(s.level)} ${esc(s.note||'')}
+        <div class="quotes"><ul><li>"${esc(s.quote||'')}"</li></ul></div></li>`).join('');
+      const ai=(P.areas_for_improvement||[]).map(a=>`
+        <li><b>${esc(a.domain||'')}</b> — ${esc(a.pattern||'')}
+        <div class="quotes"><ul>${(a.evidence||[]).map(repQuote).join('')}</ul></div></li>`).join('');
+      if(sp||ai){
+        html+=`<div class="row" style="margin:10px 0">
+          ${sp?`<div class="card" style="flex:1"><h3 style="margin-top:0">${t('rep.strong')}</h3><ul class="quotes">${sp}</ul></div>`:''}
+          ${ai?`<div class="card" style="flex:1"><h3 style="margin-top:0">${t('rep.areas')}</h3><ul class="quotes">${ai}</ul></div>`:''}
+        </div>`;
+      }
+      
+      // New AI analysis button (re-runs the AI; replaces the opinion)
+      if(aid)
+        html+=`<div style="margin:10px 0"><button class="btn ai" id="hd-ai-run">${esc(t('ai.run'))}</button></div>`;
+      
+      html+=`</details>`; // close BLOCK 3
+      
+    }else{
+      html+='<div class="card muted">'+t('hist.loadFail')+'</div>';
+    }
   } else html+='<div class="card muted">'+t('hist.noAnalysis')+'</div>';
+  
   $('#hist-report').innerHTML=html;
   const closeBtn=$('#hist-close');
   if(closeBtn)closeBtn.onclick=_closeHistDetail;
+  /* block 3 "New AI analysis": re-run the grading AI (blind mode by default)
+     via the same job pipeline as the live banner. */
+  const aiRunBtn=$('#hist-report #hd-ai-run');
+  if(aiRunBtn&&aid)aiRunBtn.onclick=()=>startRunAi(aid,'hist');
+  
+  // Chevron rotation on toggle
+  $$('#hist-report details > summary').forEach(sm=>{
+    sm.addEventListener('click',()=>{
+      const det=sm.parentElement;
+      const ch=sm.querySelector('span:first-child');
+      if(ch)ch.style.transform=det.open?'rotate(90deg)':'rotate(0)';
+    });
+  });
+  
   window.__last=window.__last||{d:null,P:null};
   /* the re-serialisation above cloned the report DOM — the copy-text
      poller started inside renderReport() now references detached nodes and
