@@ -244,7 +244,7 @@ docker compose -f compose.prod.yml up -d
 
 - **No `docker pull` credentials needed** — the image is public. Pin a
   version instead of `latest` by editing `image:` in `compose.prod.yml`
-  (e.g. `ghcr.io/lemeur/babelgrade:v0.5.0` — the tag keeps its `v` prefix).
+  (e.g. `ghcr.io/lemeur/babelgrade:v0.6.0` — the tag keeps its `v` prefix).
 - **Persistence:** the SQLite database, student media and the Whisper model
   cache all live in the `babelgrade-data` named volume (`/app/data`), which
   survives restarts and image upgrades.

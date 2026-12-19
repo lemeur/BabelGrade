@@ -8,6 +8,44 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## RELEASE v0.6.0 (2026-12-19, tag `v0.6.0`)
+
+Release mineure = le contenu des PR #4–#7 + le fix en-tête marge, au-dessus de
+la v0.5.0 (2026-12-13).
+
+**Portabilité DB PostgreSQL (PR #5, lots 1–4, mergée `4dfb47c`)** — pivot
+SQLAlchemy Core (SQLite inchangé, PostgreSQL optionnel via
+`BABELGRADE_DB_URL`) ; connecteur + boot PG ; snapshots / verify / restore
+portables ; chaîne de migrations v1→v4 testée sur les DEUX backends ;
+packaging & docs (profile `postgres` de `compose.prod.yml`, ligne Backend du
+panneau admin, README/docs/migrations/testing). CI job `test-postgres` (PG16).
+
+**Guardrails anti prompt-injection (PR #7, P1–P4)** — frontière « données non
+fiables » sur tous les prompts embarquant du texte élève (marqueurs
+`BEGIN/END STUDENT WORK DATA`) ; matching sans auto-link sur preuve
+en-tête seule ; `app/sanitize.py` (strip zero-width + détection ~18 phrases
+d'injection, hits persistés + bandeau d'alerte prof) ; régression E2E
+`test_security_injection_e2e` (anti-ancrage vérifié : niveaux identiques à la
+copie propre).
+
+**En-tête de copie + fix marge (PR #4 + `fd42d85`)** — extraction des
+métadonnées manuscrites (élève/classe/exercice/enseignant/date) en bloc ambre
+étiqueté dans la transcription + teintage des lignes d'en-tête ; evidence n°1
+du matching lot ; **fix 2026-12-19** : lecture des écritures en MARGE GAUCHE
+(géométrie fenêtre glissante + prompt taggé + filet déterministe) → sub 1142
+« Mehdi KECIC / 2-8 » correctement extraite.
+
+**Menu radial — lisibilité + pivot (PR #6, `radial-fix`)** — pivot de rotation
+au centre réel du menu (`--r-origin` mesuré par navigateur, recentrage au
+resize ; ne jamais remettre `transform-origin:center`) ; fan-out du 1er secteur
+sans animation parasite ; labels longs recoupés en 3 lignes lisibles (plancher
+9px) — « Importer une classe (photos) » de nouveau lisible.
+
+**CI/CD** — image GHCR multi-arch `v0.6.0` publiée automatiquement au tag
+(préfixe `v` conservé : `ghcr.io/lemeur/babelgrade:v0.6.0`).
+
+⚠️ Pas de changement de schéma DB au-delà de v4 → checklist §2b non requise.
+
 ## 2026-12-19 — En-tête de copie : lignes manuscrites en MARGE (fix « Mehdi / KECIC / 2-8 »)
 
 Bug signalé par tibo sur la dernière évaluation IA (sub 1142, « P1DedupTest ·
