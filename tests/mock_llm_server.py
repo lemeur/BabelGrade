@@ -176,6 +176,12 @@ STREAM_PRE_DELAY = 0.0
 # in-flight guard + the early-commit 409 deterministic.
 ROSTER_DELAY = 0.0
 
+# Every chat-completion request body, appended in arrival order. Tests read
+# this to inspect exactly what prompt the app sent (e.g. the P4 regression
+# test checks the untrusted-data delimiters). Thread-safe enough: list.append
+# is atomic in CPython.
+REQUEST_LOG: list[dict] = []
+
 
 class _Handler(BaseHTTPRequestHandler):
     # silence the default per-request stderr logging
@@ -241,6 +247,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         text = user_text_of(body)
         stream = bool(body.get("stream"))
+        REQUEST_LOG.append(body)
 
         # decide what to return from the prompt content
         roster_req = "student-roster sheet" in text

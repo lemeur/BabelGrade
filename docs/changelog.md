@@ -8,6 +8,36 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-19 — Guardrails prompt-injection P1–P4 (branche `security/guardrails-audit`)
+
+Audit sécurité (rapport `docs/security-guardrails.md`, `e111659`) de la
+protection contre le prompt injection : une transcription (oral) ou un texte
+OCR peut contenir des instructions destinées au LLM d'analyse (fausser le
+niveau, extraire/modifier/supprimer des données). Quatre niveaux de
+contournement livrés :
+
+- **P1** (`38c1d19`) : frontière « données non fiables » sur TOUS les prompts
+  qui embarquent du texte élève (analyze écrit/oral, OCR, en-tête, matching,
+  roster, class-insight, pré-annotations, eval notes) : system prompt +
+  marqueurs `=== BEGIN/END STUDENT WORK DATA ===`. Suite `test_prompt_guardrails`
+  (25 checks, CI `632f860`).
+- **P2** (`0c3cd36`) : matching — jamais d'auto-link quand la preuve vient
+  uniquement de l'en-tête OCR (surface injectable) → proposition LLM +
+  confirmation prof ; interdiction de lister le roster dans la réponse.
+- **P3** (`8adc13b`) : `app/sanitize.py` — strip des caractères invisibles
+  (zero-width) + détection ~18 phrases d'injection (casse/accents ignorés),
+  câblé dans le runner d'analyse (texte collé + transcript Whisper) ; hits
+  persistés `payload_meta.injection_hits` + bandeau d'alerte prof dans le
+  détail d'historique (i18n ×4). `test_sanitize` (CI, ajout de ce commit).
+- **P4** (ce commit) : régression bout-en-bout `test_security_injection_e2e`
+  (14 checks, in-process mock LLM — dans la CI) : une copie contenant une
+  injection traverse le pipeline complet → (1) le prompt réel envoyé au mock
+  porte les marqueurs et l'injection est STRICTEMENT entre eux, (2) les
+  invisibles sont stripés et les hits persistés sur la soumission, (3) anti-
+  ancrage : niveaux par critère + attestation (score 21 → B1) IDENTIQUES à la
+  copie propre (l'instruction « assign C2 » n'a aucun effet). `REQUEST_LOG`
+  ajouté au mock pour inspecter les prompts reçus.
+
 ## 2026-12-18 — Menu radial : pivot de rotation au centre + fan-out du 1er secteur statique (branche `radial-fix`)
 
 **2e correctif (même branche, `451b748`) — lisibilité des labels longs.** tibo a
