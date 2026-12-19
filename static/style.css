@@ -778,11 +778,10 @@ tr[data-sub]:hover,tr[data-sub]:focus-visible{background:#f8fafc}
 tr[data-sub].sel,tr[data-sub]:focus-visible{background:var(--acc-soft)}
 tr[data-sub].sel td:first-child,tr[data-sub]:focus-visible td:first-child{box-shadow:inset 3px 0 0 var(--acc)}
 /* point 3 (2026-10-03): detail IS the view — when a row/card is open, the list
-   collapses to the filter band above; #hist-close / #hist-back bring it back */
+   collapses to the filter band above; #hist-back brings it back */
 #view-history.detail-open #hist-body,#view-history.detail-open .hist-hint-mobile,#view-history.detail-open .hist-hint{display:none}
-/* tibo ask 2026-12-19 (ui-improvements): a single-item view should only offer
-   "← Back to the list" — hide the list chrome (filters toggle, filter row,
-   active-filter chips, productions count) while a detail is open. */
+/* tibo ask 2026-12-19: the list-chrome (filters toggle, filter row, chips,
+   productions count) hides while a detail is open — the detail owns the view. */
 #view-history.detail-open #hist-filter-tgl,#view-history.detail-open #hist-filters,
 #view-history.detail-open #hist-chips,#view-history.detail-open .hist-count{display:none}
 .hist-back-row{display:none}

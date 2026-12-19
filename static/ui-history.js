@@ -717,6 +717,7 @@ async function renderHistoryDetail(ds){
      after its await. */
   const _attCard=$('#hist-report .att-card');
   if(_attCard)attPaintReport($('#hist-report'));
-  // P0: scroll the detail into view so the update is obvious
-  $('#hist-report').scrollIntoView({behavior:'smooth',block:'start'});
+  /* tibo ask 2026-12-19: NO auto-scroll on detail open — the title row stays
+     at the top; the teacher scrolls down to the blocks themselves. The old
+     scrollIntoView jumped past the title straight to the open block 2. */
 }
