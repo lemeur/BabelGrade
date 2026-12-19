@@ -37,6 +37,16 @@ Fix CSS uniquement via la classe `.detail-open` existante
 `#history/1133` ; `test_p0_deep_link` 19/19, `test_p1_dedup` 17/17, i18n
 4×4 équilibré.
 
+**Corrections tibo (`c089be2`)** — (1) bouton « ✕ Fermer » retiré du bloc 1
+(le « ← Retour à la liste » en haut suffit) ; clé i18n `hist.close`
+supprimée des 4 packs (flaguée morte par la vérification de vivacité).
+(2) Titre en haut : en vue détail, « Évaluations » (pluriel) devient
+« Évaluation · <élève · sujet · date> » via le `data-title` de la ligne ;
+restauré à la fermeture et re-traduit au changement de langue.
+Vérifié live : titre « Évaluation · Alice Mercier · McCartney · 19/12/2026 »,
+summary bloc 1 épuré, bascule EN/FR OK. `test_p1_dedup` : clic `#hist-close`
+→ `#hist-back`.
+
 ## RELEASE v0.6.0 (2026-12-19, tag `v0.6.0`)
 
 Release mineure = le contenu des PR #4–#7 + le fix en-tête marge, au-dessus de
