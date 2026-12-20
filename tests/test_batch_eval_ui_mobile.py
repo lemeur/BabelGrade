@@ -167,7 +167,13 @@ with sync_playwright() as pw:
     chippos = pg.evaluate("""() => {
         const f = document.querySelector('#job-follow');
         const fr = f.getBoundingClientRect();
-        const tbl = document.querySelector('#view-jobs .tbl-wrap');
+        // 2026-12-20: on mobile the queue TABLE is hidden and replaced by the
+        // #job-cards deck (same pattern as asg/hist/students). The old
+        // '.tbl-wrap' rect is all-zero when display:none, so compare against
+        // the VISIBLE queue container instead (cards on mobile, table desktop).
+        const tbl = document.querySelector('#job-cards').offsetParent !== null
+            ? document.querySelector('#job-cards')
+            : document.querySelector('#view-jobs .tbl-wrap');
         const tr = tbl ? tbl.getBoundingClientRect() : null;
         return {
             hash: location.hash,

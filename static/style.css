@@ -893,6 +893,8 @@ summary:hover .hd-chev{filter:brightness(1.15)}
 .detail-head .x{margin-left:auto}
 /* history cards: mobile stacked layout (hidden on desktop, shown <=760px) */
 #hist-cards{display:none}
+/* jobs cards: mobile stacked layout (hidden on desktop, shown <=760px) */
+#job-cards{display:none}
 /* assignments cards: same pattern — mobile stacked layout, table kept on desktop */
 #asg-cards{display:none}
 /* students cards: same pattern — mobile stacked layout, table kept on desktop */
@@ -1072,6 +1074,9 @@ table.conv-tab thead td.conv-bd{font-weight:700}
   /* 2026-11-30: students = stacked cards on mobile too (same pattern, tibo) */
   #st-cards{display:block}
   .tbl-wrap:has(#students){display:none}
+  /* 2026-12-20: tasks/jobs = stacked cards on mobile too (same pattern, tibo) */
+  #job-cards{display:block}
+  .tbl-wrap:has(#jobs){display:none}
   .hcard{margin-bottom:10px;padding:12px}
   .hcard-top b{font-size:15px}
   .hcard-top .btn{min-height:44px;min-width:44px;flex:0 0 auto;margin-left:auto}

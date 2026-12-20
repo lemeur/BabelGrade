@@ -130,6 +130,10 @@ with sync_playwright() as p:
           pg.evaluate("document.querySelector('#student-purge-overlay').classList.contains('hide')"))
 
     # --- classroom filter (AND with name) ---
+    # 2026-12-20: the filter row is collapsed by default (🔍 toggle, same as
+    # asg/hist) — open it first, then drive the fields
+    pg.click("#st-filter-tgl")
+    pg.wait_for_timeout(150)
     # a student with the probe classroom exists now; filter by classroom only
     pg.evaluate("""() => {
       const c = document.querySelector('#st-filter-classroom');

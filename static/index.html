@@ -535,7 +535,11 @@
         <div style="flex:0 0 auto"><button class="btn ghost" id="s-import-photos" data-stttl="importPhotosTtl" data-stlbl="importPhotos" title="Import a class from roster photos" style="padding:4px 10px">📷<span class="st-lbl">Importer classe</span></button></div>
       </div>
       <h3 data-i18n="st.enrolled">Enrolled</h3>
-      <div class="row" id="st-filters" style="margin-bottom:10px">
+      <div class="fchips hide" id="st-chips"></div>
+      <div class="row" style="align-items:center;margin-bottom:10px">
+        <button class="ftl off" id="st-filter-tgl" title="Filters">🔍 <span data-i18n="f.filters">Filters</span><span class="ftl-n hide" id="st-ftl-n"></span></button>
+      </div>
+      <div class="row hide" id="st-filters" style="margin-bottom:10px">
         <div style="flex:1"><label data-i18n="st.name">Name</label>
           <input type="text" id="st-filter-name" data-i18n-ph="ph.filterName" placeholder="Filter by name…" style="width:100%"></div>
         <div style="flex:1"><label data-i18n="st.classroom">Classroom</label>
@@ -868,6 +872,9 @@
           <th scope="col"></th>
         </tr></thead><tbody></tbody></table>
       </div>
+      <!-- mobile: stacked cards (1 job = 1 card), same pattern as #asg-cards /
+           #st-cards / #hist-cards (2026-12-20, tibo) -->
+      <div id="job-cards"></div>
     </div>
   </section>
 

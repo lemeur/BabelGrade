@@ -85,6 +85,10 @@ with sync_playwright() as p:
           m_acts["editname"] and m_acts["editclass"], str(m_acts))
 
     # the name filter re-renders both the table and the cards
+    # 2026-12-20: the filter row is collapsed by default (🔍 toggle, like
+    # asg/hist) — open it before driving the field
+    m.click("#st-filter-tgl")
+    m.wait_for_timeout(150)
     m.evaluate("document.querySelector('#st-filter-name').value='zzz-no-match-zzz'")
     m.evaluate("document.querySelector('#st-filter-name').dispatchEvent(new Event('input'))")
     m.wait_for_timeout(500)

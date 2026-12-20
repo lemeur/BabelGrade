@@ -956,6 +956,7 @@ function renderStudentsTable(){
       </div>
     </div>`).join('')
     ||`<div class="muted">${STUDENTS.length?t('st.emptyFiltered'):''}</div>`;
+  _ftlPaint('st');   /* repaint the 🔍 active-filter count after any re-render */
 }
 /* students name+classroom filter wiring (debounced re-render of the cached
    list; the two fields AND together, 2026-11-30 tibo) */
@@ -1874,6 +1875,8 @@ $('#asg-filter-clear').onclick=()=>{$('#asg-filter-name').value='';$('#asg-filte
 function _ftlPaint(view){
   const fields=view==='asg'
     ?[$('#asg-filter-name'),$('#asg-filter-type'),$('#asg-filter-level')]
+    :view==='st'
+    ?[$('#st-filter-name'),$('#st-filter-classroom')]
     :[$('#hist-title'),$('#hist-classroom'),$('#hist-student'),$('#hist-assignment'),$('#hist-unmatched')];
   /* 2026-12-06 lot E: #hist-unmatched is a checkbox — "active" when checked,
      not when .value is non-empty. */
@@ -1899,6 +1902,10 @@ function _fchipsPaint(view){
         {id:'#asg-filter-name',key:'asgn.name'},
         {id:'#asg-filter-type',key:'asgn.type'},
         {id:'#asg-filter-level',key:'asgn.level'}]}
+    :view==='st'
+    ?{box:$('#st-chips'),fields:[
+        {id:'#st-filter-name',key:'st.name'},
+        {id:'#st-filter-classroom',key:'st.classroom'}]}
     :{box:$('#hist-chips'),fields:[
         {id:'#hist-title',key:'h.title'},
         {id:'#hist-classroom',key:'hist.classroom'},
@@ -1936,13 +1943,17 @@ function _fchipClear(boxSel,view){
     /* 2026-12-06 lot E: the awaiting-matching chip is a checkbox — uncheck it,
        not el.value. */
     if(chip.dataset.fchipChk)el.checked=false;else el.value='';
-    if(view==='asg')renderAssignmentsTable();else loadHistory();
+    if(view==='asg')renderAssignmentsTable();
+    else if(view==='st')renderStudentsTable();
+    else loadHistory();
   });
 }
 _fchipClear('#asg-chips','asg');
+_fchipClear('#st-chips','st');
 _fchipClear('#hist-chips','hist');
-_ftlPaint('asg');_ftlPaint('hist');
+_ftlPaint('asg');_ftlPaint('st');_ftlPaint('hist');
 $('#asg-filter-tgl').onclick=()=>{$('#asg-filters').classList.toggle('hide');_ftlPaint('asg');};
+$('#st-filter-tgl').onclick=()=>{$('#st-filters').classList.toggle('hide');_ftlPaint('st');};
 $('#hist-filter-tgl').onclick=()=>{$('#hist-filters').classList.toggle('hide');_ftlPaint('hist');};
 /* point 11: Submissions count → Evaluations filtered to that assignment.
    Deep-link via _histPendingAssignment so loadHistory() keeps the selection
@@ -4657,7 +4668,9 @@ function renderJobs(){
   $$('#view-jobs [data-jfilter]').forEach(b=>b.classList.toggle('on',b.dataset.jfilter===JOBS.filter));
   const rows=JOBS.list.filter(j=>!JOBS.filter||j.status===JOBS.filter);
   const tb=$('#jobs tbody');
-  if(!rows.length){tb.innerHTML=`<tr><td colspan="9" class="muted" style="padding:10px">${esc(t('jobs.empty'))}</td></tr>`;refreshTblWraps();return;}
+  if(!rows.length){tb.innerHTML=`<tr><td colspan="9" class="muted" style="padding:10px">${esc(t('jobs.empty'))}</td></tr>`;
+    $('#job-cards').innerHTML=`<div class="card muted">${esc(t('jobs.empty'))}</div>`;
+    refreshTblWraps();return;}
   tb.innerHTML=rows.map(j=>{
     const sub=(j.submission_title||j.submission_kind||'')+(j.student_name?' · '+esc(j.student_name):'');
     const phase=j.phase?t('jobs.phase.'+j.phase)||j.phase:'';
@@ -4677,6 +4690,31 @@ function renderJobs(){
         :`<button class="btn sm ghost" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">▶</button>`
           +(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:'')}</td>
     </tr>`;}).join('');
+  /* mobile: stacked cards (1 job = 1 card), same data-* contract as the rows
+     so the delegated click handler works on both — mirrors #asg-cards (2026-12-20, tibo) */
+  $('#job-cards').innerHTML=rows.map(j=>{
+    const sub=(j.submission_title||j.submission_kind||'')+(j.student_name?' · '+esc(j.student_name):'');
+    const phase=j.phase?t('jobs.phase.'+j.phase)||j.phase:'';
+    const active=j.status==='queued'||j.status==='running';
+    const acts=active
+      ?`<button class="btn sm" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">${esc(t('jobs.open'))}</button>
+          <button class="btn ghost sm" data-jcancel="${j.id}" title="${esc(t('jobs.cancel'))}">✕</button>`
+      :`<button class="btn sm ghost" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">▶</button>`
+        +(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:'');
+    return `
+    <div class="hcard" style="${active?'background:var(--acc-soft)':''}">
+      <div class="hcard-top">
+        <b>#${j.id} · ${esc(t('jobs.k.'+j.kind)||j.kind)}</b>
+        ${jobStatusPill(j.status,j.queue_pos)}
+      </div>
+      <div class="hcard-meta">
+        ${esc(phase)||'—'} · ${esc(sub)||'—'}
+        <span class="muted"> · ${esc(jobWhen(j.created_at))} · ${esc(jobDur(j))}</span>
+      </div>
+      ${(j.error||j.retry_count>0)
+        ?`<div class="hcard-sub" style="color:var(--err)">${(j.retry_count>0?'⟳'+j.retry_count+' ':'')+esc((j.error||'').slice(0,140))}</div>`:''}
+      <div class="hcard-acts">${acts}</div>
+    </div>`;}).join('');
   refreshTblWraps();
 }
 const PHASE_ICONS={preparing:'⚙️',transcribing:'🎧',analyzing:'🤖',persisting:'💾',stats_ai:'📊'};
@@ -4858,7 +4896,10 @@ function closeJobFollow(){
   $('#job-follow').classList.add('hide');
 }
 $('#job-follow-close').addEventListener('click',closeJobFollow);
-$('#jobs').addEventListener('click',async e=>{
+/* delegated on the whole view (not just the table) so the mobile stacked
+   cards in #job-cards share the same data-* handlers — same move as the
+   assignments/students views did for #asg-cards / #st-cards (2026-12-20) */
+$('#view-jobs').addEventListener('click',async e=>{
   const f=e.target.closest('[data-jfollow]');
   if(f){followJob(+f.dataset.jfollow);
     $('#job-follow').scrollIntoView({behavior:'smooth',block:'start'});return;}
