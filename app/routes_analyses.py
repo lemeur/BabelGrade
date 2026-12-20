@@ -8,7 +8,7 @@ import json
 from fastapi import APIRouter, HTTPException
 
 from . import db
-from .rubrics import compute_attestation
+from .rubrics import compute_attestation, normalize_cefr, LEVEL_POINTS, CEFR_ORDER
 from .config import _SET_NULL
 
 router = APIRouter()
@@ -50,9 +50,10 @@ def update_analysis_teacher(analysis_id: int, body: dict):
     hand-set /20 note, and mark the attestation as validated.
 
     body: {
-      "levels": {criterion_name: "A1".."C2"|"", ...}  optional,
-      "note20": {"modalite","classe","track","note"} | null   optional,
-      "validate": true | "revert"   optional
+      "levels": {criterion_name: "A1".."C2"|""} optional,
+      "points": {criterion_name: int} optional (adjusted points per criterion),
+      "note20": {"modalite","classe","track","note"} | null optional,
+      "validate": true | "revert" optional
     }
     `validate` writes `validated_at` (and snapshots the original AI matrix
     into ai_matrix_json on the FIRST validation only, so "revert" can go
@@ -61,6 +62,11 @@ def update_analysis_teacher(analysis_id: int, body: dict):
     suggested_level) so every read path recomputes the attestation from
     the teacher's levels. The /120 score stays the single source of truth
     — the /20 note is reference-only (never graded from).
+
+    Points adjustment: if "points" is provided, the per-criterion point value
+    is validated to be strictly between the points of the assigned level and
+    the next higher level (e.g., B1=5 pts → can adjust to 6-9 pts, not 10+).
+    Adjusted points are stored in matrix_json as "adjusted_points".
     """
     a = db.get_analysis(analysis_id)
     if not a:
@@ -68,7 +74,8 @@ def update_analysis_teacher(analysis_id: int, body: dict):
     body = body or {}
     sets: dict = {}
     levels = body.get("levels")
-    if isinstance(levels, dict):
+    points = body.get("points")
+    if isinstance(levels, dict) or isinstance(points, dict):
         m = a.get("matrix_json")
         data = json.loads(m) if m else None
         if not isinstance(data, dict) or not isinstance(data.get("rubric_mapping"), list):
@@ -77,22 +84,89 @@ def update_analysis_teacher(analysis_id: int, body: dict):
         r = db.get_rubric(a.get("rubric_id") or "")
         if r:
             allowed = {c["name"] for c in r.get("criteria", [])}
-        for entry in data["rubric_mapping"]:
-            name = entry.get("criterion")
-            if name in levels and (not allowed or name in allowed):
-                lvl = str(levels.get(name) or "").strip().upper()
-                if lvl and lvl not in ("A1", "A2", "B1", "B2", "C1", "C2"):
-                    raise HTTPException(422, f"invalid level for criterion {name!r}")
-                entry["suggested_level"] = lvl
-        sets["matrix_json"] = json.dumps(data, ensure_ascii=False)
-        # For attestation rubrics, the stored overall level is the
-        # attestation level derived from the TEACHER's levels (this is
-        # what the history list/detail shows). Non-attestation rubrics
-        # keep the AI's overall_level.
-        if r and r.get("attestation"):
-            att = compute_attestation(r, data.get("rubric_mapping", []))
-            if att:
-                sets["overall_level"] = att["attestation"]
+        # Track level and points per criterion for validation
+        entry_levels = {}
+        entry_points = {}
+        
+        # First pass: update levels if provided. Tibo's rule (2026-12-20):
+        # when a criterion's level actually CHANGES, its score resets to the
+        # official points of the new level — drop any stored adjusted_points.
+        # (The front sends ALL levels on every save, so we must compare
+        # against the stored level, not pop unconditionally.)
+        if isinstance(levels, dict):
+            for entry in data["rubric_mapping"]:
+                name = entry.get("criterion")
+                if name in levels and (not allowed or name in allowed):
+                    lvl = str(levels.get(name) or "").strip().upper()
+                    if lvl and lvl not in ("A1", "A2", "B1", "B2", "C1", "C2"):
+                        raise HTTPException(422, f"invalid level for criterion {name!r}")
+                    old_lvl = normalize_cefr(entry.get("suggested_level") or "")
+                    new_lvl = normalize_cefr(lvl)
+                    entry["suggested_level"] = lvl
+                    entry_levels[name] = lvl
+                    if old_lvl != new_lvl:
+                        entry.pop("adjusted_points", None)
+        
+        # Second pass: validate and update points if provided.
+        # A null value = explicit reset to the official level points
+        # (drops any stored adjusted_points).
+        if isinstance(points, dict):
+            for entry in data["rubric_mapping"]:
+                name = entry.get("criterion")
+                if name in points and (not allowed or name in allowed):
+                    raw_pts = points.get(name)
+                    if raw_pts is None:
+                        entry.pop("adjusted_points", None)
+                        continue
+                    try:
+                        adj_pts = int(raw_pts)
+                    except (TypeError, ValueError):
+                        raise HTTPException(422, f"invalid points value for criterion {name!r}")
+                    
+                    # Get the level for this criterion (from current entry or from levels update)
+                    lvl = entry_levels.get(name) or (entry.get("suggested_level", "").strip().upper() if entry.get("suggested_level") else "")
+                    
+                    # If no level, can't validate points
+                    if not lvl or lvl not in CEFR_ORDER:
+                        raise HTTPException(422, f"cannot set points for criterion {name!r}: no valid level assigned")
+                    
+                    # Get points for current level and next level
+                    cur_pts = LEVEL_POINTS.get(lvl)
+                    if cur_pts is None:
+                        raise HTTPException(422, f"invalid level {lvl!r} for criterion {name!r}")
+                    
+                    # Find next level
+                    next_lvl = None
+                    next_pts = None
+                    try:
+                        idx = CEFR_ORDER.index(lvl)
+                        if idx + 1 < len(CEFR_ORDER):
+                            next_lvl = CEFR_ORDER[idx + 1]
+                            next_pts = LEVEL_POINTS.get(next_lvl)
+                    except ValueError:
+                        pass
+                    
+                    # Validate: points must be >= current level points and < next level points
+                    if adj_pts < cur_pts:
+                        raise HTTPException(422, f"points for criterion {name!r} must be at least {cur_pts} (level {lvl})")
+                    if next_pts is not None and adj_pts >= next_pts:
+                        raise HTTPException(422, f"points for criterion {name!r} must be less than {next_pts} (level {next_lvl})")
+                    
+                    # Store adjusted points
+                    entry["adjusted_points"] = adj_pts
+                    entry_points[name] = adj_pts
+        
+        # If levels or points were updated, persist the matrix
+        if levels or points:
+            sets["matrix_json"] = json.dumps(data, ensure_ascii=False)
+            # For attestation rubrics, the stored overall level is the
+            # attestation level derived from the TEACHER's levels (this is
+            # what the history list/detail shows). Non-attestation rubrics
+            # keep the AI's overall_level.
+            if r and r.get("attestation"):
+                att = compute_attestation(r, data.get("rubric_mapping", []))
+                if att:
+                    sets["overall_level"] = att["attestation"]
     # note20: key ABSENT = no change; null = clear; dict = save.
     if "note20" in body:
         note20 = body.get("note20")

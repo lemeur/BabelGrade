@@ -369,7 +369,7 @@ NOTE_THRESHOLDS = {
 def compute_attestation(rubric: dict, mapping: list) -> dict | None:
     """Deterministic attestation from per-criterion levels.
 
-    mapping: list of {criterion, suggested_level} from the model report.
+    mapping: list of {criterion, suggested_level, adjusted_points?} from the model report.
     Returns {score, score_max, attestation, modalite, breakdown[], unmapped[]}
     or None for non-attestation rubrics.
     """
@@ -381,11 +381,13 @@ def compute_attestation(rubric: dict, mapping: list) -> dict | None:
     for name in crit_names:
         raw = (by_name.get(name) or {}).get("suggested_level", "") or ""
         lvl = normalize_cefr(raw)
-        pts = LEVEL_POINTS.get(lvl)
+        # Use adjusted_points if present, otherwise use default level points
+        adj_pts = (by_name.get(name) or {}).get("adjusted_points")
+        pts = adj_pts if adj_pts is not None else LEVEL_POINTS.get(lvl or "")
         if pts is None:
             unmapped.append(name)
         breakdown.append({"criterion": name, "level": raw, "level_norm": lvl,
-                          "points": pts})
+                          "points": pts, "adjusted_points": adj_pts})
         score += pts or 0
     return {
         "score": score,
