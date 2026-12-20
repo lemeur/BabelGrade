@@ -1712,24 +1712,31 @@ body.home-active #menu-data-wrap{display:none}
    (rDetectOrigin) MESURE le comportement réel et pose --r-origin sur le SVG
    à chaque rendu (le menu est recentré à chaque resize — D change). */
 g.g-enter .sector{transform-box:view-box;transform-origin:var(--r-origin,0 0);
-  animation:secIn .5s cubic-bezier(.2,.75,.25,1) both;
-  /* Stagger par carte (--i*190ms) ; le sous-menu ne se replie QUE si L0 n'est
-     pas encore posé (cas boot) — au clic sur un verbe déjà posé, L1 démarre
-     à ~60ms. (2026-10-28 : +290ms/niveau supprimé → L1 trop lent à ouvrir.) */
-  animation-delay:calc(60ms + var(--i,0)*190ms)}
+  animation:secIn .35s cubic-bezier(.2,.75,.25,1) both;
+  /* Ouverture simultanée (tibo 2026-12-20) : les 3 cartes tournent EN MÊME
+     TEMPS — plus de stagger (avant : 190ms d'écart entre chaque carte).
+     Les cartes 2 et 3 démarrent à ~20% d'opacité (partiellement visibles,
+     « un cinquième de leur surface ») et non à 0. */
+  animation-delay:calc(40ms)}
 /* idx 0 des SOUS-NIVEAUX (level>=1) : carte du devant — pas de fondu,
    déjà visible (le fan est forcé à 0 par le JS pour ce secteur). L0 garde
    son animation complète (ses 3 verbes se déploient en éventail au boot). */
 g.g-enter[data-lv]:not([data-lv="0"]) .sector[data-idx="0"]{
-  animation:secInNoFade .5s cubic-bezier(.2,.75,.25,1) both;
-  animation-delay:calc(60ms + var(--i,0)*190ms)}
+  animation:secInNoFade .35s cubic-bezier(.2,.75,.25,1) both;
+  animation-delay:calc(40ms)}
+/* Cartes 2 et 3 (idx>=1) : démarrent à 20% d'opacité (partiellement visibles) */
+g.g-enter .sector[data-idx]:not([data-idx="0"]){
+  animation-name:secInPartial;
+}
 @keyframes secIn{0%{opacity:0;transform:rotate(var(--fan,0deg))}
-  45%{opacity:1}100%{opacity:1;transform:rotate(0deg)}}
+  30%{opacity:1}100%{opacity:1;transform:rotate(0deg)}}
+@keyframes secInPartial{0%{opacity:.2;transform:rotate(var(--fan,0deg))}
+  30%{opacity:1}100%{opacity:1;transform:rotate(0deg)}}
 @keyframes secInNoFade{0%{opacity:1;transform:rotate(var(--fan,0deg))}
   100%{opacity:1;transform:rotate(0deg)}}
 g.g-exit .sector{transform-box:view-box;transform-origin:var(--r-origin,0 0);
-  animation:secOut .3s ease-in both;
-  animation-delay:calc(var(--i,0)*45ms);pointer-events:none}
+  animation:secOut .25s ease-in both;
+  animation-delay:calc(var(--i,0)*25ms);pointer-events:none}
 @keyframes secOut{0%{opacity:1;transform:rotate(0deg)}
   100%{opacity:0;transform:rotate(var(--fan,0deg))}}
 g.g-exit{pointer-events:none}

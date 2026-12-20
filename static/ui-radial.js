@@ -384,9 +384,10 @@ function rRender(){
       old.classList.remove('g-enter');
       old.classList.add('g-exit');
       old.querySelectorAll('.sector').forEach(s=>s.tabIndex=-1);
-      /* retrait au terme de la sortie (dernière carte : délai max + durée) */
+      /* retrait au terme de la sortie (dernière carte : délai max + durée).
+         2026-12-20 : stagger 25ms + durée 250ms (CSS g-exit accéléré). */
       const nOld=old.querySelectorAll('.sector').length;
-      setTimeout(()=>old.remove(),45*(nOld-1)+300+30);
+      setTimeout(()=>old.remove(),25*(nOld-1)+250+30);
     }
     const g=rBuildLevel(L,active===L.level);
     g.setAttribute('id','rg-'+L.level);
