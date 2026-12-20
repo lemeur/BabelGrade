@@ -10,6 +10,10 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 
 ## Unpublished — branche `ui-improvements` (2026-12-19)
 
+**List filters normalised + Tasks mobile cards (`bec72ca`)** — deux améliorations d'UI pour cohérence inter-listes :
+1. **Élèves : filtres repliables** — la vue Students adopte le pattern Assignments/Évaluations (toggle 🔍 par défaut, badge compteur filtres actifs, chips supprimables, Reset). Étend `_ftlPaint`/`_fchipsPaint` pour `view==='st'`, wiring `$('#st-filter-tgl').onclick`. Nouvelles clés i18n : `st.name`/`st.classroom` (déjà présentes), `f.filters` (réutilisée). 21 checks E2E (`test_list_filters_jobs_cards.py`, dans CANONICAL).
+2. **Tâches : cartes mobiles** — la file de traitement (Jobs) affiche des cartes empilées `#job-cards .hcard` sur mobile 390px (masque `.tbl-wrap:has(#jobs)`), même pattern que #hist-cards/#asg-cards/#st-cards. Le rendu `renderJobs()` alimente la table desktop ET les cartes mobiles avec le même contrat `data-jfollow`/`data-jcancel`/`data-jopen` ; délégation de clic sur `#view-jobs` (pas `#jobs`) pour que les cartes partagent le handler. Desktop 1280px : table visible, cartes cachées. Mise à jour de `test_batch_eval_ui_mobile.py` (fix `aboveTable` sur `.tbl-wrap` qui est `display:none` sur mobile). 4 suites mises à jour pour ouvrir `#st-filter-tgl` avant de piloter les champs masqués.
+
 **Fix vue détail Évaluations (`164c932`)** — sur un deep-link `#history/<id>`
 (visualisation d'un seul item), seul « ← Retour à la liste » doit rester
 visible : le toggle « Filtres », la ligne de filtres, les chips de filtres
