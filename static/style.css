@@ -786,6 +786,13 @@ tr[data-sub].sel td:first-child,tr[data-sub]:focus-visible td:first-child{box-sh
 #view-history.detail-open #hist-chips,#view-history.detail-open .hist-count{display:none}
 .hist-back-row{display:none}
 #view-history.detail-open .hist-back-row{display:flex}
+/* tibo ask 2026-12-19: the 3-block detail chevrons were a tiny ▸ — easy to
+   miss as an open/close affordance. Bigger, accent-coloured, and the
+   open/close rotation is pure CSS (details[open]) instead of a JS listener. */
+.hd-chev{font-size:20px;line-height:1;color:var(--acc);font-weight:700;
+  transition:transform .15s;display:inline-block;width:20px;text-align:center}
+details[open]>summary .hd-chev{transform:rotate(90deg)}
+summary:hover .hd-chev{filter:brightness(1.15)}
 /* point 11 (2026-10-10): assignment filter chip — shown when the Evaluations
    list is filtered to one assignment (via the Submissions count on the
    Assignments tab or the assignment filter select). Clearing it reverts to all. */

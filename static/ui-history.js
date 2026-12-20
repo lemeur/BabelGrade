@@ -540,7 +540,7 @@ async function renderHistoryDetail(ds){
     // ===== BLOCK 1: STUDENT WORK (collapsible) =====
     html+=`<details class="card hd-work" style="border:2px solid var(--acc)">`;
     html+=`<summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;padding:10px 0;font-weight:600">
-      <span style="color:var(--muted);transition:transform .15s">▸</span>
+      <span class="hd-chev">▸</span>
       <span style="flex:1">${t('hist.b1')}</span>
     </summary>`;
     html+=`<div class="detail-head ess" style="margin-top:10px">
@@ -619,7 +619,7 @@ async function renderHistoryDetail(ds){
       // ===== BLOCK 2: LEVEL EVALUATION (open by default) =====
       html+=`<details class="card hd-level" open style="margin-top:16px">`;
       html+=`<summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;padding:10px 0;font-weight:600">
-        <span style="color:var(--muted);transition:transform .15s">▸</span>
+        <span class="hd-chev">▸</span>
         <span style="flex:1">${t('hist.b2')}</span>
       </summary>`;
       
@@ -643,7 +643,7 @@ async function renderHistoryDetail(ds){
       // ===== BLOCK 3: AI ANALYSIS (closed by default) =====
       html+=`<details class="card hd-ai" style="margin-top:16px">`;
       html+=`<summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;padding:10px 0;font-weight:600">
-        <span style="color:var(--muted);transition:transform .15s">▸</span>
+        <span class="hd-chev">▸</span>
         <span style="flex:1">${t('hist.b3')}</span>
       </summary>`;
       
@@ -691,16 +691,7 @@ async function renderHistoryDetail(ds){
      via the same job pipeline as the live banner. */
   const aiRunBtn=$('#hist-report #hd-ai-run');
   if(aiRunBtn&&aid)aiRunBtn.onclick=()=>startRunAi(aid,'hist');
-  
-  // Chevron rotation on toggle
-  $$('#hist-report details > summary').forEach(sm=>{
-    sm.addEventListener('click',()=>{
-      const det=sm.parentElement;
-      const ch=sm.querySelector('span:first-child');
-      if(ch)ch.style.transform=det.open?'rotate(90deg)':'rotate(0)';
-    });
-  });
-  
+
   window.__last=window.__last||{d:null,P:null};
   /* the re-serialisation above cloned the report DOM — the copy-text
      poller started inside renderReport() now references detached nodes and
