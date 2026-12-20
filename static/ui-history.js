@@ -638,6 +638,9 @@ async function renderHistoryDetail(ds){
       if(execCard)html+=execCard.outerHTML;
       if(attCard)html+=attCard.outerHTML;
       
+      // Annotate button (was in renderActionsCard, lost in 3-block reorganisation)
+      if(aid)html+=`<div class="actions" style="margin-top:12px"><button class="btn" data-annot-open="1">✏️ ${t('annot.btn')}</button></div>`;
+      
       html+=`</details>`; // close BLOCK 2
       
       // ===== BLOCK 3: AI ANALYSIS (closed by default) =====
