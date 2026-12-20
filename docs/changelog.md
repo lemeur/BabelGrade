@@ -8,6 +8,16 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-20 — Ouverture radiale plus rapide (`1ed96f1`, PR #9)
+
+**Menu radial : éventail simultané** — tibo a demandé d'accélérer l'ouverture du menu radial (3 sous-items). Avant : les cartes s'ouvraient l'une après l'autre (stagger 190ms), durée .5s. Maintenant :
+- Les 3 cartes tournent **en même temps** (stagger supprimé)
+- Les items 2 et 3 démarrent à **20% d'opacité** (un cinquième de leur surface visible dès le 1er frame) au lieu de 0%
+- Durée d'animation .5s → .35s (ouverture), .3s → .25s (fermeture)
+- Timeout de retrait DOM accéléré (25ms × n + 250ms)
+
+Tests : `test_p8_home` 63/63 ✓, `test_radial_linear_cursor` 27/27 ✓. Probe numérique : dès 41ms les cartes 2 et 3 sont à ~48% d'opacité et en rotation (~-87° / -52°) — éventail complet en ~350ms au lieu de ~940ms.
+
 ## Unpublished — branche `ui-improvements` (2026-12-19)
 
 **List filters normalised + Tasks mobile cards (`bec72ca`)** — deux améliorations d'UI pour cohérence inter-listes :
