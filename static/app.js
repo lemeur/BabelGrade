@@ -648,7 +648,8 @@ function attRecompute(breakdown,modalite){
 }
 /* Validate adjusted points against the level bounds (Tibo's rule 2026-12-20):
    points must be >= current level points AND < next level points.
-   Returns array of error messages (empty = all valid). */
+   Returns array of {criterion, message} objects (empty = all valid).
+   The criterion key lets the caller map errors back to the right input row. */
 function attValidatePoints(rows){
   const errors=[];
   (rows||[]).forEach(b=>{
@@ -661,16 +662,16 @@ function attValidatePoints(rows){
     const nextPts=nextLv?PTS[nextLv]:null;
     const critName=gName(b.criterion);
     if(b.adjusted_points<curPts){
-      errors.push(t('rep.ptsMin')
+      errors.push({criterion:b.criterion,message:t('rep.ptsMin')
         .replace('{crit}',critName)
         .replace('{min}',curPts)
-        .replace('{lv}',lv));
+        .replace('{lv}',lv)});
     }
     if(nextPts!=null&&b.adjusted_points>=nextPts){
-      errors.push(t('rep.ptsMax')
+      errors.push({criterion:b.criterion,message:t('rep.ptsMax')
         .replace('{crit}',critName)
         .replace('{max}',nextPts)
-        .replace('{lv}',nextLv));
+        .replace('{lv}',nextLv)});
     }
   });
   return errors;
@@ -698,7 +699,9 @@ async function attPaintReport(root){
   //  .att-detail-row evidence rows are filtered out)
   const rows=[...card.querySelectorAll('.att-table tbody tr.att-main-row')].map(tr=>{
     const sel=tr.querySelector('.att-lvl'),ptsIn=tr.querySelector('.att-pts-in'),
-          pill=tr.querySelector('.att-lvl-pill');
+          pill=tr.querySelector('.att-lvl-pill'),
+          ptsPill=tr.querySelector('.att-pts-pill'),
+          ptsDisplay=tr.querySelector('.att-pts-display');
     const lv=sel?sel.value:'';
     // Auto-sync: if the input is empty or flagged auto, follow the level points.
     // (The level-change reset itself happens in the 'change' listener below,
@@ -710,24 +713,40 @@ async function attPaintReport(root){
     // P2 mobile: the tappable pill mirrors the select (hidden on mobile),
     // so any edit — select, sheet, eval mode — keeps both in sync.
     if(pill)pill.innerHTML=(lv?levelPill(lv):'<span class="muted">—</span>')+'<span class="lv-tap">✎</span>';
+    // Tibo's request (2026-12-20): sync the points pastille with the input value
+    if(ptsDisplay&&ptsIn){
+      ptsDisplay.textContent=ptsIn.value!==''?ptsIn.value:'—';
+    }
     const adjPts=(ptsIn&&ptsIn.value!=='')?parseInt(ptsIn.value):null;
-    return {level_norm:lv,criterion:critKey(tr),adjusted_points:adjPts};
+    return {level_norm:lv,criterion:critKey(tr),adjusted_points:adjPts,tr:tr};
   });
   /* Validate adjusted points BEFORE recomputing score (Tibo's rule 2026-12-20):
      show inline errors if points are outside the allowed range for each level.
      Tibo's preference (2026-12-20): only show warnings for OUT-OF-RANGE points,
      not for unrated criteria (unmapped). Unrated criteria are normal during
-     the evaluation process — they shouldn't trigger an error warning. */
+     the evaluation process — they shouldn't trigger an error warning.
+     Tibo's request (2026-12-20): add .out-of-range class to invalid inputs. */
   const pointErrors=attValidatePoints(rows);
   const ptsWarnEl=card.querySelector('.att-pts-warn');
   if(ptsWarnEl){
     if(pointErrors.length){
       ptsWarnEl.style.display='';
-      ptsWarnEl.innerHTML=pointErrors.map(esc).join('<br>');
+      ptsWarnEl.innerHTML=pointErrors.map(e=>esc(e.message)).join('<br>');
     } else {
       ptsWarnEl.style.display='none';
     }
   }
+  // Apply .out-of-range class to inputs with errors
+  rows.forEach(b=>{
+    const ptsIn=b.tr?b.tr.querySelector('.att-pts-in'):null;
+    if(!ptsIn)return;
+    const hasError=pointErrors.some(err=>err.criterion===b.criterion);
+    if(hasError){
+      ptsIn.classList.add('out-of-range');
+    } else {
+      ptsIn.classList.remove('out-of-range');
+    }
+  });
   const r=attRecompute(rows,modalite);
   const scoreEl=card.querySelector('.att-score');
   const lvlEl=card.querySelector('.att-level');
@@ -3767,7 +3786,9 @@ function renderAttCard(d,P){
         /* Tibo's rule (2026-12-20): the point input shows the stored
            adjusted_points when the teacher had overridden the score,
            otherwise the official level points. dataset.autoPts marks the
-           value as level-driven so a later level change resets it. */
+           value as level-driven so a later level change resets it.
+           Tibo's request (2026-12-20): field hidden by default (pastille),
+           shown on click/tap. */
         const hasAdj=(b.adjusted_points!=null);
         const ptsVal=hasAdj?b.adjusted_points:(PTS[sel]!=null?PTS[sel]:'');
         return `
@@ -3780,7 +3801,14 @@ function renderAttCard(d,P){
           </select>
           <button type="button" class="att-lvl-pill" data-lv-pick="1" aria-label="${esc(t('rep.levelEdit'))}">${sel?levelPill(sel):'<span class="muted">—</span>'}<span class="lv-tap">✎</span></button></td>
           ${hasAi?'<td class="ai-cell"></td>':''}
-          <td><input type="number" class="att-pts-in" min="1" max="${att.score_max}" value="${ptsVal}" data-auto-pts="${hasAdj?'0':'1'}" style="width:60px;padding:4px;font-size:13px;font-weight:600;text-align:center" title="${esc(t('tip.points'))}"> / ${att.score_max}</td></tr>
+          <td class="att-pts-cell">
+            <button type="button" class="att-pts-pill" data-pts-pick="1" aria-label="${esc(t('tip.points'))}">
+              <span class="att-pts-display">${ptsVal!==''?ptsVal:'—'}</span>
+              <span class="pts-tap">✎</span>
+            </button>
+            <input type="number" class="att-pts-in" min="1" max="${att.score_max}" value="${ptsVal}" data-auto-pts="${hasAdj?'0':'1'}" title="${esc(t('tip.points'))}">
+            <span class="muted" style="font-size:12px"> / ${att.score_max}</span>
+          </td></tr>
         ${det.html}`;}).join('')}
       </tbody>
     </table></div>
@@ -4068,6 +4096,24 @@ document.addEventListener('input', function(e){
     const card=e.target.closest('.att-card'); if(card)attPaintReport(card);
   }
 },false);
+/* Tibo's request (2026-12-20): when the points input loses focus (blur),
+   hide it again and show the pastille. Also handle Enter key to blur. */
+document.addEventListener('focusout', function(e){
+  if(e.target.classList&&e.target.classList.contains('att-pts-in')){
+    const cell=e.target.closest('.att-pts-cell');
+    const pill=cell?cell.querySelector('.att-pts-pill'):null;
+    if(pill&&e.target.value!==''){
+      // Only hide if there's a value; if empty, keep input visible for editing
+      pill.style.display='inline-flex';
+      e.target.style.display='none';
+    }
+  }
+},false);
+document.addEventListener('keydown', function(e){
+  if(e.target.classList&&e.target.classList.contains('att-pts-in')&&e.key==='Enter'){
+    e.target.blur();
+  }
+},false);
 /* P2 mobile inline level editing — bottom sheet. Tapping a .att-lvl-pill in
    the attestation table (report or history detail) opens #lvl-sheet with the
    A1..C2 buttons for that criterion; picking one writes the value into the
@@ -4105,6 +4151,21 @@ document.addEventListener('click', function(e){
   if(pick){
     e.preventDefault();
     lsOpen(pick.closest('tr'));
+    return;
+  }
+  /* Tibo's request (2026-12-20): points field hidden by default (pastille),
+     shown on click/tap. Click the pastille → reveal the real input + focus it. */
+  const ptsPick=e.target.closest&&e.target.closest('.att-pts-pill');
+  if(ptsPick){
+    e.preventDefault();
+    const cell=ptsPick.closest('.att-pts-cell');
+    const inp=cell?cell.querySelector('.att-pts-in'):null;
+    if(inp){
+      ptsPick.style.display='none';
+      inp.style.display='inline-block';
+      inp.focus();
+      inp.select();
+    }
     return;
   }
   const b=e.target.closest&&e.target.closest('#ls-grid .lvl-sheet-btn');
