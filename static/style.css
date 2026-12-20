@@ -778,10 +778,21 @@ tr[data-sub]:hover,tr[data-sub]:focus-visible{background:#f8fafc}
 tr[data-sub].sel,tr[data-sub]:focus-visible{background:var(--acc-soft)}
 tr[data-sub].sel td:first-child,tr[data-sub]:focus-visible td:first-child{box-shadow:inset 3px 0 0 var(--acc)}
 /* point 3 (2026-10-03): detail IS the view — when a row/card is open, the list
-   collapses to the filter band above; #hist-close / #hist-back bring it back */
+   collapses to the filter band above; #hist-back brings it back */
 #view-history.detail-open #hist-body,#view-history.detail-open .hist-hint-mobile,#view-history.detail-open .hist-hint{display:none}
+/* tibo ask 2026-12-19: the list-chrome (filters toggle, filter row, chips,
+   productions count) hides while a detail is open — the detail owns the view. */
+#view-history.detail-open #hist-filter-tgl,#view-history.detail-open #hist-filters,
+#view-history.detail-open #hist-chips,#view-history.detail-open .hist-count{display:none}
 .hist-back-row{display:none}
 #view-history.detail-open .hist-back-row{display:flex}
+/* tibo ask 2026-12-19: the 3-block detail chevrons were a tiny ▸ — easy to
+   miss as an open/close affordance. Bigger, accent-coloured, and the
+   open/close rotation is pure CSS (details[open]) instead of a JS listener. */
+.hd-chev{font-size:20px;line-height:1;color:var(--acc);font-weight:700;
+  transition:transform .15s;display:inline-block;width:20px;text-align:center}
+details[open]>summary .hd-chev{transform:rotate(90deg)}
+summary:hover .hd-chev{filter:brightness(1.15)}
 /* point 11 (2026-10-10): assignment filter chip — shown when the Evaluations
    list is filtered to one assignment (via the Submissions count on the
    Assignments tab or the assignment filter select). Clearing it reverts to all. */
@@ -882,6 +893,8 @@ tr[data-sub].sel td:first-child,tr[data-sub]:focus-visible td:first-child{box-sh
 .detail-head .x{margin-left:auto}
 /* history cards: mobile stacked layout (hidden on desktop, shown <=760px) */
 #hist-cards{display:none}
+/* jobs cards: mobile stacked layout (hidden on desktop, shown <=760px) */
+#job-cards{display:none}
 /* assignments cards: same pattern — mobile stacked layout, table kept on desktop */
 #asg-cards{display:none}
 /* students cards: same pattern — mobile stacked layout, table kept on desktop */
@@ -1061,6 +1074,9 @@ table.conv-tab thead td.conv-bd{font-weight:700}
   /* 2026-11-30: students = stacked cards on mobile too (same pattern, tibo) */
   #st-cards{display:block}
   .tbl-wrap:has(#students){display:none}
+  /* 2026-12-20: tasks/jobs = stacked cards on mobile too (same pattern, tibo) */
+  #job-cards{display:block}
+  .tbl-wrap:has(#jobs){display:none}
   .hcard{margin-bottom:10px;padding:12px}
   .hcard-top b{font-size:15px}
   .hcard-top .btn{min-height:44px;min-width:44px;flex:0 0 auto;margin-left:auto}

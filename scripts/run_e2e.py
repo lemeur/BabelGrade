@@ -80,6 +80,8 @@ CANONICAL = [
     # P4 / P5 — filters
     "test_p4_filters.py",
     "test_p5_filters.py",
+    # 2026-12-20 (tibo) — students filter toggle + tasks (jobs) mobile cards
+    "test_list_filters_jobs_cards.py",
     # P6 — per-student stats
     "test_p6_ststats.py",
     # P7 — eval exit-with-dirty

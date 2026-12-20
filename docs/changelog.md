@@ -8,6 +8,49 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## Unpublished — branche `ui-improvements` (2026-12-19)
+
+**List filters normalised + Tasks mobile cards (`bec72ca`)** — deux améliorations d'UI pour cohérence inter-listes :
+1. **Élèves : filtres repliables** — la vue Students adopte le pattern Assignments/Évaluations (toggle 🔍 par défaut, badge compteur filtres actifs, chips supprimables, Reset). Étend `_ftlPaint`/`_fchipsPaint` pour `view==='st'`, wiring `$('#st-filter-tgl').onclick`. Nouvelles clés i18n : `st.name`/`st.classroom` (déjà présentes), `f.filters` (réutilisée). 21 checks E2E (`test_list_filters_jobs_cards.py`, dans CANONICAL).
+2. **Tâches : cartes mobiles** — la file de traitement (Jobs) affiche des cartes empilées `#job-cards .hcard` sur mobile 390px (masque `.tbl-wrap:has(#jobs)`), même pattern que #hist-cards/#asg-cards/#st-cards. Le rendu `renderJobs()` alimente la table desktop ET les cartes mobiles avec le même contrat `data-jfollow`/`data-jcancel`/`data-jopen` ; délégation de clic sur `#view-jobs` (pas `#jobs`) pour que les cartes partagent le handler. Desktop 1280px : table visible, cartes cachées. Mise à jour de `test_batch_eval_ui_mobile.py` (fix `aboveTable` sur `.tbl-wrap` qui est `display:none` sur mobile). 4 suites mises à jour pour ouvrir `#st-filter-tgl` avant de piloter les champs masqués.
+
+**Fix vue détail Évaluations (`164c932`)** — sur un deep-link `#history/<id>`
+(visualisation d'un seul item), seul « ← Retour à la liste » doit rester
+visible : le toggle « Filtres », la ligne de filtres, les chips de filtres
+actifs et le compteur « 200 productions » appartenaient à la vue liste.
+Fix CSS uniquement via la classe `.detail-open` existante
+(`#view-history.detail-open #hist-filter-tgl, #hist-filters, #hist-chips,
+.hist-count {display:none}`). Vérifié live sur `#history/1133` + suites
+`test_p4_filters` / `test_p5_filters` (29/29 chacune).
+
+**Réorganisation vue détail en 3 blocs repliables (`4574b20`)** — la vue
+`#history/<id>` est restructurée en 3 blocs `<details>` :
+1. **Travail de l'élève** (fermé par défaut) — en-tête toujours visible
+   (titre, élève, date, cible, résultat, chip vs-target) ; à l'ouverture :
+   texte élève / transcription, carte « Copy transcription » (déplacée ici
+   depuis `renderReport`), contexte du sujet dans un sous-bloc replié.
+   L'alerte d'injection reste **hors** du bloc (sécurité).
+2. **Évaluation du niveau** (ouvert par défaut) — synthèse exécutive +
+   grille d'attestation, extraites de `renderReport`.
+3. **Analyse IA** (fermé par défaut) — brouillon de feedback + points forts /
+   axes à travailler + bouton « Lancer l'analyse IA » (câblé sur
+   `startRunAi`). La bannière « Avis IA » redondante est supprimée de
+   l'historique.
+
+3 nouvelles clés i18n × 4 langues (`hist.b1/b2/b3`). Vérifié live sur
+`#history/1133` ; `test_p0_deep_link` 19/19, `test_p1_dedup` 17/17, i18n
+4×4 équilibré.
+
+**Corrections tibo (`c089be2`)** — (1) bouton « ✕ Fermer » retiré du bloc 1
+(le « ← Retour à la liste » en haut suffit) ; clé i18n `hist.close`
+supprimée des 4 packs (flaguée morte par la vérification de vivacité).
+(2) Titre en haut : en vue détail, « Évaluations » (pluriel) devient
+« Évaluation · <élève · sujet · date> » via le `data-title` de la ligne ;
+restauré à la fermeture et re-traduit au changement de langue.
+Vérifié live : titre « Évaluation · Alice Mercier · McCartney · 19/12/2026 »,
+summary bloc 1 épuré, bascule EN/FR OK. `test_p1_dedup` : clic `#hist-close`
+→ `#hist-back`.
+
 ## RELEASE v0.6.0 (2026-12-19, tag `v0.6.0`)
 
 Release mineure = le contenu des PR #4–#7 + le fix en-tête marge, au-dessus de

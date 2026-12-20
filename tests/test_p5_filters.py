@@ -188,9 +188,13 @@ with sync_playwright() as p:
     check("rubrics reset restores all",
           pg.eval_on_selector_all(".rub-row", "els=>els.length") == rub_all)
 
-    # --- STUDENTS (untouched by P4) ---
+    # --- STUDENTS (2026-12-20: filter row is COLLAPSED by default like asg/hist) ---
     pg.click('#nav button[data-view="students"]')
     pg.wait_for_timeout(400)
+    check("students: filter row closed at boot",
+          pg.evaluate("document.querySelector('#st-filters').classList.contains('hide')"))
+    pg.click("#st-filter-tgl")
+    pg.wait_for_timeout(150)
     st_all = pg.evaluate(DATA_STU)
     check(f"students data rows baseline >0 ({st_all})", st_all > 0)
     # pick a name from the live cache and expect exactly that many rows

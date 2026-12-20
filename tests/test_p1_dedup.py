@@ -136,7 +136,7 @@ with sync_playwright() as pw:
         check("FR: still no IA column (no AI ran)", True)
     # close + reopen the detail so the header re-reads the FRESH list row
     # (overall_level was persisted by the save above)
-    pg.click('#hist-close')
+    pg.click('#hist-back')
     pg.wait_for_timeout(800)
     pg.wait_for_selector(f"#hist [data-aid='{aid}'], #hist-cards [data-aid='{aid}']", timeout=30000)
     pg.evaluate(f"""() => {{
