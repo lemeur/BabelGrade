@@ -3758,11 +3758,9 @@ function renderAttCard(d,P){
       </div>
     </details>
     <p class="muted" style="margin-top:8px">${t('rep.recalc')}${att.score_max} ${t('rep.recalcTail')}</p>
-    ${(d.id && !d.validated)
-      ? `<button class="btn" id="att-save" style="margin-top:10px">${t('rep.saveAtt')}</button>`
-      : (d.validated
-        ? `<p style="margin-top:10px"><span class="pill" style="background:var(--ok);color:#fff">${t('rep.validated')}${d.note20&&d.note20.note!=null?' · '+esc(t('rep.savedNote'))+' <b>'+d.note20.note+'</b>':''}</span></p>`
-        : '')}
+    ${d.id
+      ? `<button class="btn" id="att-save" style="margin-top:10px">${d.validated?t('rep.saveAgain'):t('rep.saveAtt')}</button>`
+      : ''}
     ${(d.id && d.rubric_id)?`<button class="btn" id="att-eval" style="margin-top:10px;margin-left:10px">${d.validated?t('eval.btnAgain'):t('eval.btn')}</button>`:''}
   </div>`;
 
