@@ -8,6 +8,12 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-20 — Fix : bouton « Annoter » restauré dans la vue détail historique (`032402f`)
+
+La réorganisation de la vue détail en 3 blocs pliables (commit `4574b20`, 2026-12-19) extractait seulement le résumé exécutif + la carte d'attestation depuis `renderReport`, perdant au passage la carte d'actions qui contenait le bouton « ✏️ Annoter la copie ». Le bouton a été remis dans le bloc 2 « Évaluation du niveau » (ouvert par défaut), juste après la carte d'attestation.
+
+Test : `test_copy_text_card` 15/15 ✓ (inclut l'ouverture de l'overlay Annoter).
+
 ## 2026-12-20 — Ouverture radiale plus rapide (`1ed96f1`, PR #9)
 
 **Menu radial : éventail simultané** — tibo a demandé d'accélérer l'ouverture du menu radial (3 sous-items). Avant : les cartes s'ouvraient l'une après l'autre (stagger 190ms), durée .5s. Maintenant :
