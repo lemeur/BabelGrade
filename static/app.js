@@ -714,7 +714,10 @@ async function attPaintReport(root){
     return {level_norm:lv,criterion:critKey(tr),adjusted_points:adjPts};
   });
   /* Validate adjusted points BEFORE recomputing score (Tibo's rule 2026-12-20):
-     show inline errors if points are outside the allowed range for each level. */
+     show inline errors if points are outside the allowed range for each level.
+     Tibo's preference (2026-12-20): only show warnings for OUT-OF-RANGE points,
+     not for unrated criteria (unmapped). Unrated criteria are normal during
+     the evaluation process — they shouldn't trigger an error warning. */
   const pointErrors=attValidatePoints(rows);
   const ptsWarnEl=card.querySelector('.att-pts-warn');
   if(ptsWarnEl){
@@ -738,9 +741,11 @@ async function attPaintReport(root){
     const v=miniInp?miniInp.value.trim():'';
     miniNote.textContent=(v===''||isNaN(parseFloat(v)))?'—':v;
   }
+  /* Tibo's preference (2026-12-20): hide the unmapped warning entirely.
+     Unrated criteria are expected during evaluation — only out-of-range
+     points should trigger a visible warning (handled by .att-pts-warn above). */
   if(warnEl){
-    if(r.unmapped.length){warnEl.style.display='';warnEl.textContent=t('rep.unmapped')+r.unmapped.join(', ');}
-    else warnEl.style.display='none';
+    warnEl.style.display='none';
   }
   /* point 10: keep the printable sheet in sync with the live level edits */
   attPaintPrint(card, miniNote);
@@ -3780,7 +3785,7 @@ function renderAttCard(d,P){
       </tbody>
     </table></div>
     <div class="warn att-pts-warn" style="display:none"></div>
-    ${init.unmapped.length?`<div class="warn att-unmapped">${t('rep.unmapped')} ${init.unmapped.map(esc).join(', ')}</div>`:`<div class="warn att-unmapped" style="display:none"></div>`}
+    <div class="warn att-unmapped" style="display:none"></div>
     <p class="muted" style="margin:0 0 8px;font-size:12.5px">${t('rep.thresholds')} ${esc(att.modalite)}) : ${thNote}</p>
     <details class="note20-fold"${n20open}>
       <summary><span>${t('rep.note20Title')}</span></summary>
