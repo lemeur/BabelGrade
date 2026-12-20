@@ -659,11 +659,18 @@ function attValidatePoints(rows){
     const idx=CEFR_ORDER.indexOf(lv);
     const nextLv=idx>=0&&idx+1<CEFR_ORDER.length?CEFR_ORDER[idx+1]:null;
     const nextPts=nextLv?PTS[nextLv]:null;
+    const critName=gName(b.criterion);
     if(b.adjusted_points<curPts){
-      errors.push(`${b.criterion}: points must be ≥ ${curPts} (level ${lv})`);
+      errors.push(t('rep.ptsMin')
+        .replace('{crit}',critName)
+        .replace('{min}',curPts)
+        .replace('{lv}',lv));
     }
     if(nextPts!=null&&b.adjusted_points>=nextPts){
-      errors.push(`${b.criterion}: points must be < ${nextPts} (level ${nextLv})`);
+      errors.push(t('rep.ptsMax')
+        .replace('{crit}',critName)
+        .replace('{max}',nextPts)
+        .replace('{lv}',nextLv));
     }
   });
   return errors;
