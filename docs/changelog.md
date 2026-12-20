@@ -12,7 +12,9 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 
 La réorganisation de la vue détail en 3 blocs pliables (commit `4574b20`, 2026-12-19) extractait seulement le résumé exécutif + la carte d'attestation depuis `renderReport`, perdant au passage la carte d'actions qui contenait le bouton « ✏️ Annoter la copie ». Le bouton a été remis dans le bloc 2 « Évaluation du niveau » (ouvert par défaut), juste après la carte d'attestation.
 
-Test : `test_copy_text_card` 15/15 ✓ (inclut l'ouverture de l'overlay Annoter).
+Fixture ajoutée : soumission écrite `source_type='text'` (1264 caractères, sans photos) avec analyse B2 (id 1152 / analyse 1142) pour le test `test_annot_text_copy`.
+
+Tests : `test_copy_text_card` 15/15 ✓, `test_annot_text_copy` 13/13 ✓ (inclut l'ouverture de l'overlay Annoter).
 
 ## 2026-12-20 — Ouverture radiale plus rapide (`1ed96f1`, PR #9)
 
