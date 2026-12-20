@@ -639,7 +639,8 @@ function attRecompute(breakdown,modalite){
   let score=0,unmapped=[];
   (breakdown||[]).forEach(b=>{
     const lv=(b.level_norm||b.level||'').trim();
-    if(PTS[lv]!=null) score+=PTS[lv]; else unmapped.push(b.criterion||'?');
+    const ptsOverride=b.adjusted_points!=null?b.adjusted_points:PTS[lv];
+    if(ptsOverride!=null) score+=ptsOverride; else unmapped.push(b.criterion||'?');
   });
   let att='—';
   if(unmapped.length===0) for(const L of order.reverse()) if(score>=th[L]){att=L;break;}
@@ -663,18 +664,23 @@ async function attPaintReport(root){
   // captured before the await may be a detached clone.
   const card=root.querySelector('.att-card');
   if(!card)return;
-  // 1) score + level + unmapped from the live level selects
+  // 1) score + level + unmapped from the live level selects AND point inputs
   // (point 5: only .att-main-row rows hold a .att-lvl; the inline
   //  .att-detail-row evidence rows are filtered out)
   const rows=[...card.querySelectorAll('.att-table tbody tr.att-main-row')].map(tr=>{
-    const sel=tr.querySelector('.att-lvl'),pts=tr.querySelector('.att-pts'),
+    const sel=tr.querySelector('.att-lvl'),ptsIn=tr.querySelector('.att-pts-in'),
           pill=tr.querySelector('.att-lvl-pill');
     const lv=sel?sel.value:'';
-    if(pts)pts.textContent=(PTS[lv]!=null)?PTS[lv]:'—';
+    // Sync: when level changes, set input to default points
+    const defaultPts=PTS[lv]!=null?PTS[lv]:'';
+    if(ptsIn&&ptsIn.value===''||ptsIn&&ptsIn.dataset.autoPts==='1'){
+      ptsIn.value=defaultPts;ptsIn.dataset.autoPts='1';
+    }
     // P2 mobile: the tappable pill mirrors the select (hidden on mobile),
     // so any edit — select, sheet, eval mode — keeps both in sync.
     if(pill)pill.innerHTML=(lv?levelPill(lv):'<span class="muted">—</span>')+'<span class="lv-tap">✎</span>';
-    return {level_norm:lv,criterion:critKey(tr)};
+    const adjPts=(ptsIn&&ptsIn.value!=='')?parseInt(ptsIn.value):null;
+    return {level_norm:lv,criterion:critKey(tr),adjusted_points:adjPts};
   });
   const r=attRecompute(rows,modalite);
   const scoreEl=card.querySelector('.att-score');
@@ -3720,7 +3726,7 @@ function renderAttCard(d,P){
           </select>
           <button type="button" class="att-lvl-pill" data-lv-pick="1" aria-label="${esc(t('rep.levelEdit'))}">${sel?levelPill(sel):'<span class="muted">—</span>'}<span class="lv-tap">✎</span></button></td>
           ${hasAi?'<td class="ai-cell"></td>':''}
-          <td><b class="att-pts">${PTS[sel]!=null?PTS[sel]:'—'}</b></td></tr>
+          <td><input type="number" class="att-pts-in" min="1" max="${att.score_max}" value="${PTS[sel]!=null?PTS[sel]:''}" style="width:60px;padding:4px;font-size:13px;font-weight:600;text-align:center" title="${esc(t('tip.points'))}"> / ${att.score_max}</td></tr>
         ${det.html}`;}).join('')}
       </tbody>
     </table></div>
@@ -3908,15 +3914,19 @@ document.addEventListener('click', async function attSaveDelegated(e){
   if(!id){ toast(t('rep.saveErr')); return; }
   const card=btn.closest('.att-card');
   const levels={};
+  const points={};
   card.querySelectorAll('tr.att-main-row').forEach(tr=>{
     const sel=tr.querySelector('.att-lvl');
+    const ptsIn=tr.querySelector('.att-pts-in');
     if(sel) levels[critKey(tr)]=sel.value;
+    if(ptsIn&&ptsIn.value!=='') points[critKey(tr)]=parseInt(ptsIn.value);
   });
   const scope=(btn.closest('#hist-report')||btn.closest('#report')||document);
   const n20el=scope.querySelector('.note20-card');
   const inp=n20el?n20el.querySelector('.n20-in'):null;
   const noteVal=inp?inp.value.trim():'';
   const body={levels};
+  if(Object.keys(points).length>0) body.points=points;
   if(noteVal!==''){
     body.note20={modalite:(L.d.attestation||{}).modalite||'expression',
       classe:n20el.querySelector('.n20-classe').value,
@@ -3971,6 +3981,11 @@ document.addEventListener('click', function(e){
   row&&row.classList.toggle('open');
 },false);
 document.addEventListener('input', function(e){
+  if(e.target.classList&&e.target.classList.contains('att-pts-in')){
+    e.target.dataset.autoPts='';   // user edited, don't override
+    const card=e.target.closest('.att-card'); if(card)attPaintReport(card);
+    return;
+  }
   if(e.target.classList&&e.target.classList.contains('n20-in')){
     const card=e.target.closest('.att-card'); if(card)attPaintReport(card);
   }
