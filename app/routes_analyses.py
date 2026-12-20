@@ -88,7 +88,11 @@ def update_analysis_teacher(analysis_id: int, body: dict):
         entry_levels = {}
         entry_points = {}
         
-        # First pass: update levels if provided
+        # First pass: update levels if provided. Tibo's rule (2026-12-20):
+        # when a criterion's level actually CHANGES, its score resets to the
+        # official points of the new level — drop any stored adjusted_points.
+        # (The front sends ALL levels on every save, so we must compare
+        # against the stored level, not pop unconditionally.)
         if isinstance(levels, dict):
             for entry in data["rubric_mapping"]:
                 name = entry.get("criterion")
@@ -96,16 +100,26 @@ def update_analysis_teacher(analysis_id: int, body: dict):
                     lvl = str(levels.get(name) or "").strip().upper()
                     if lvl and lvl not in ("A1", "A2", "B1", "B2", "C1", "C2"):
                         raise HTTPException(422, f"invalid level for criterion {name!r}")
+                    old_lvl = normalize_cefr(entry.get("suggested_level") or "")
+                    new_lvl = normalize_cefr(lvl)
                     entry["suggested_level"] = lvl
                     entry_levels[name] = lvl
+                    if old_lvl != new_lvl:
+                        entry.pop("adjusted_points", None)
         
-        # Second pass: validate and update points if provided
+        # Second pass: validate and update points if provided.
+        # A null value = explicit reset to the official level points
+        # (drops any stored adjusted_points).
         if isinstance(points, dict):
             for entry in data["rubric_mapping"]:
                 name = entry.get("criterion")
                 if name in points and (not allowed or name in allowed):
+                    raw_pts = points.get(name)
+                    if raw_pts is None:
+                        entry.pop("adjusted_points", None)
+                        continue
                     try:
-                        adj_pts = int(points.get(name) or 0)
+                        adj_pts = int(raw_pts)
                     except (TypeError, ValueError):
                         raise HTTPException(422, f"invalid points value for criterion {name!r}")
                     

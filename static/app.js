@@ -671,9 +671,11 @@ async function attPaintReport(root){
     const sel=tr.querySelector('.att-lvl'),ptsIn=tr.querySelector('.att-pts-in'),
           pill=tr.querySelector('.att-lvl-pill');
     const lv=sel?sel.value:'';
-    // Sync: when level changes, set input to default points
+    // Auto-sync: if the input is empty or flagged auto, follow the level points.
+    // (The level-change reset itself happens in the 'change' listener below,
+    // which knows definitively that the LEVEL moved.)
     const defaultPts=PTS[lv]!=null?PTS[lv]:'';
-    if(ptsIn&&ptsIn.value===''||ptsIn&&ptsIn.dataset.autoPts==='1'){
+    if(ptsIn&&(ptsIn.value===''||ptsIn.dataset.autoPts==='1')){
       ptsIn.value=defaultPts;ptsIn.dataset.autoPts='1';
     }
     // P2 mobile: the tappable pill mirrors the select (hidden on mobile),
@@ -3716,6 +3718,12 @@ function renderAttCard(d,P){
       <tbody>${(att.breakdown||[]).map(b=>{
         const sel = (b.level_norm||b.level||'');
         const det=attRowDetail(b);
+        /* Tibo's rule (2026-12-20): the point input shows the stored
+           adjusted_points when the teacher had overridden the score,
+           otherwise the official level points. dataset.autoPts marks the
+           value as level-driven so a later level change resets it. */
+        const hasAdj=(b.adjusted_points!=null);
+        const ptsVal=hasAdj?b.adjusted_points:(PTS[sel]!=null?PTS[sel]:'');
         return `
         <tr class="att-main-row" data-crit="${esc(b.criterion)}">
           <td class="${det.expandable?'att-crit-cell':''}">${esc(gName(b.criterion))}</td>
@@ -3726,7 +3734,7 @@ function renderAttCard(d,P){
           </select>
           <button type="button" class="att-lvl-pill" data-lv-pick="1" aria-label="${esc(t('rep.levelEdit'))}">${sel?levelPill(sel):'<span class="muted">—</span>'}<span class="lv-tap">✎</span></button></td>
           ${hasAi?'<td class="ai-cell"></td>':''}
-          <td><input type="number" class="att-pts-in" min="1" max="${att.score_max}" value="${PTS[sel]!=null?PTS[sel]:''}" style="width:60px;padding:4px;font-size:13px;font-weight:600;text-align:center" title="${esc(t('tip.points'))}"> / ${att.score_max}</td></tr>
+          <td><input type="number" class="att-pts-in" min="1" max="${att.score_max}" value="${ptsVal}" data-auto-pts="${hasAdj?'0':'1'}" style="width:60px;padding:4px;font-size:13px;font-weight:600;text-align:center" title="${esc(t('tip.points'))}"> / ${att.score_max}</td></tr>
         ${det.html}`;}).join('')}
       </tbody>
     </table></div>
@@ -3919,7 +3927,19 @@ document.addEventListener('click', async function attSaveDelegated(e){
     const sel=tr.querySelector('.att-lvl');
     const ptsIn=tr.querySelector('.att-pts-in');
     if(sel) levels[critKey(tr)]=sel.value;
-    if(ptsIn&&ptsIn.value!=='') points[critKey(tr)]=parseInt(ptsIn.value);
+    /* Tibo's rule (2026-12-20): send null for criteria whose point input is
+       empty (level-driven) so the server clears any previously stored
+       adjusted_points. Only send an int when the teacher actually typed a
+       value. */
+    if(ptsIn){
+      const v=ptsIn.value.trim();
+      if(v!==''){
+        const n=parseInt(v);
+        if(!isNaN(n)) points[critKey(tr)]=n;
+      } else {
+        points[critKey(tr)]=null;   // explicit reset to official level points
+      }
+    }
   });
   const scope=(btn.closest('#hist-report')||btn.closest('#report')||document);
   const n20el=scope.querySelector('.note20-card');
@@ -3963,10 +3983,23 @@ document.addEventListener('click', async function attSaveDelegated(e){
 /* Delegated wiring for the attestation card inputs — registered ONCE so the
    history flow's innerHTML re-serialisation can't detach them. On any level
    edit or /20-class/track/note change, repaint the whole attestation card
-   (score + level + /20 reference table + comparison) from the live DOM. */
+   (score + level + /20 reference table + comparison) from the live DOM.
+   Tibo's rule (2026-12-20): when the teacher changes a criterion LEVEL, the
+   per-criterion score resets to the OFFICIAL points of the new level — a
+   manual point adjustment never survives a level change. */
 document.addEventListener('change', function(e){
   const lvl=e.target.closest&&e.target.closest('.att-lvl');
-  if(lvl){ const card=lvl.closest('.att-card'); if(card)attPaintReport(card); return; }
+  if(lvl){
+    const tr=lvl.closest('tr');
+    const ptsIn=tr?tr.querySelector('.att-pts-in'):null;
+    if(ptsIn){
+      const newLv=lvl.value;
+      const official=PTS[newLv]!=null?PTS[newLv]:'';
+      ptsIn.value=official;
+      ptsIn.dataset.autoPts='1';   // back to level-driven
+    }
+    const card=lvl.closest('.att-card'); if(card)attPaintReport(card); return;
+  }
   if(e.target.closest&&e.target.closest('.note20-card')){
     const card=e.target.closest('.att-card'); if(card)attPaintReport(card);
   }
@@ -3982,7 +4015,7 @@ document.addEventListener('click', function(e){
 },false);
 document.addEventListener('input', function(e){
   if(e.target.classList&&e.target.classList.contains('att-pts-in')){
-    e.target.dataset.autoPts='';   // user edited, don't override
+    e.target.dataset.autoPts='0';   // user edited, don't auto-sync
     const card=e.target.closest('.att-card'); if(card)attPaintReport(card);
     return;
   }

@@ -152,7 +152,7 @@ with sync_playwright() as pw:
             pillText: row0.querySelector('.att-lvl-pill').textContent.trim(),
             score: card.querySelector('.att-score').textContent,
             level: card.querySelector('.att-level').textContent.trim(),
-            rowPts: row0.querySelector('.att-pts').textContent,
+            rowPts: row0.querySelector('.att-pts-in').value,
             sheetClosed: !document.querySelector('#lvl-sheet').classList.contains('show')
           };
         }""")
