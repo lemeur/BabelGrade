@@ -646,6 +646,28 @@ function attRecompute(breakdown,modalite){
   if(unmapped.length===0) for(const L of order.reverse()) if(score>=th[L]){att=L;break;}
   return {score,att,unmapped};
 }
+/* Validate adjusted points against the level bounds (Tibo's rule 2026-12-20):
+   points must be >= current level points AND < next level points.
+   Returns array of error messages (empty = all valid). */
+function attValidatePoints(rows){
+  const errors=[];
+  (rows||[]).forEach(b=>{
+    if(b.adjusted_points==null) return;   // no adjustment, skip
+    const lv=(b.level_norm||b.level||'').trim();
+    if(!lv||PTS[lv]==null) return;        // no valid level, skip
+    const curPts=PTS[lv];
+    const idx=CEFR_ORDER.indexOf(lv);
+    const nextLv=idx>=0&&idx+1<CEFR_ORDER.length?CEFR_ORDER[idx+1]:null;
+    const nextPts=nextLv?PTS[nextLv]:null;
+    if(b.adjusted_points<curPts){
+      errors.push(`${b.criterion}: points must be ≥ ${curPts} (level ${lv})`);
+    }
+    if(nextPts!=null&&b.adjusted_points>=nextPts){
+      errors.push(`${b.criterion}: points must be < ${nextPts} (level ${nextLv})`);
+    }
+  });
+  return errors;
+}
 /* Re-paint an attestation report card from the LIVE DOM (robust to the history
    flow's innerHTML re-serialisation, which detaches any per-element listeners).
    Recomputes score + attested level from the current .att-lvl selects, then
@@ -684,6 +706,18 @@ async function attPaintReport(root){
     const adjPts=(ptsIn&&ptsIn.value!=='')?parseInt(ptsIn.value):null;
     return {level_norm:lv,criterion:critKey(tr),adjusted_points:adjPts};
   });
+  /* Validate adjusted points BEFORE recomputing score (Tibo's rule 2026-12-20):
+     show inline errors if points are outside the allowed range for each level. */
+  const pointErrors=attValidatePoints(rows);
+  const ptsWarnEl=card.querySelector('.att-pts-warn');
+  if(ptsWarnEl){
+    if(pointErrors.length){
+      ptsWarnEl.style.display='';
+      ptsWarnEl.innerHTML=pointErrors.map(esc).join('<br>');
+    } else {
+      ptsWarnEl.style.display='none';
+    }
+  }
   const r=attRecompute(rows,modalite);
   const scoreEl=card.querySelector('.att-score');
   const lvlEl=card.querySelector('.att-level');
@@ -3738,6 +3772,7 @@ function renderAttCard(d,P){
         ${det.html}`;}).join('')}
       </tbody>
     </table></div>
+    <div class="warn att-pts-warn" style="display:none"></div>
     ${init.unmapped.length?`<div class="warn att-unmapped">${t('rep.unmapped')} ${init.unmapped.map(esc).join(', ')}</div>`:`<div class="warn att-unmapped" style="display:none"></div>`}
     <p class="muted" style="margin:0 0 8px;font-size:12.5px">${t('rep.thresholds')} ${esc(att.modalite)}) : ${thNote}</p>
     <details class="note20-fold"${n20open}>
