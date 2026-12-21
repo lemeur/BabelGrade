@@ -38,7 +38,8 @@ def create_submission(*, kind: str, source_type: str, payload_path: str,
 
 def get_submission(sub_id: int) -> dict | None:
     where, wargs = _scoped("submissions", "sub")
-    q = ("SELECT sub.*, st.name AS student_name, t.name AS assignment_name "
+    q = ("SELECT sub.*, st.name AS student_name, t.name AS assignment_name, "
+         "t.note_track AS asg_note_track, t.note_classe AS asg_note_classe "
          "FROM submissions sub "
          "LEFT JOIN students st ON st.id=sub.student_id "
          "LEFT JOIN assignments t ON t.id=sub.assignment_id WHERE sub.id=?")

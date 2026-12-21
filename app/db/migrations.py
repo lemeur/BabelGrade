@@ -129,11 +129,33 @@ def _apply_v4(conn: "sqlite3.Connection | _eng.PGConn") -> None:
     )
 
 
+def _apply_v5(conn: "sqlite3.Connection | _eng.PGConn") -> None:
+    """Note-suggest grid on assignments (2026-12-21, feat-note-suggest).
+
+    Two additive columns on `assignments`:
+    - `note_track`: LVA | LVB (the official LVA/LVB attestation track of the
+      subject) — seeds the class/track selectors of the report's "Note sur 20"
+      panel so the /20 note suggestion (B.O. conversion table) is inherited
+      from the subject instead of re-picked per submission.
+    - `note_classe`: premiere | terminale (same role on the class axis).
+
+    Both optional: a subject without them leaves the panel on its current
+    per-submission selection. Additive (ADD COLUMN) — safe without a hard
+    snapshot; a fresh DB already has them from the CREATE TABLE DDL, so this
+    apply is a no-op there and only stamps the registry row."""
+    cols = _d.table_columns(conn, "assignments", _eng.IS_SQLITE)
+    if "note_track" not in cols:
+        conn.execute("ALTER TABLE assignments ADD COLUMN note_track TEXT")
+    if "note_classe" not in cols:
+        conn.execute("ALTER TABLE assignments ADD COLUMN note_classe TEXT")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline-2026-12-05", _apply_v1),
     Migration(2, "batch-eval-submissions-classroom-and-match", _apply_v2),
     Migration(3, "users-role-admin", _apply_v3),
     Migration(4, "data-imports-registry", _apply_v4),
+    Migration(5, "assignments-note-suggest-grid", _apply_v5),
     # M003+ : chaque future migration = une entrée ici (apply idempotent
     # et convergent, même transaction que la ligne de registre).
     # Marquer `destructive=True` tout rebuild/rewrite de données.

@@ -338,9 +338,73 @@ NOTE_BANDS = {
 }
 
 
+# "Seconde" (first-year) classes: the teacher scores with the PREMIERE band
+# tables but aims for a lower target (A2 / B1) — often A2 early in the year,
+# B1 by mid-year (tibo, 2026-12-21). Band tables stay single-source (premiere);
+# only the "visé" label differs.
+SECONDE_VISE = "A2 / B1"
+
+
+def _band_key_classe(classe: str) -> str:
+    """Classe key for the band tables: 'seconde' shares the 'premiere' tables;
+    'premiere'/'terminale' pass through; unknown classes return as-is (no
+    bands → caller returns empty, which the UI treats as 'no grid')."""
+    return "premiere" if classe in ("seconde", "premiere") else classe
+
+
 def note_bands(modalite: str, classe: str, track: str):
-    """Return the official /20 note->attestation bands for the reference UI."""
-    return NOTE_BANDS.get((modalite, classe, track), [])
+    """Return the official /20 note->attestation bands for the reference UI.
+
+    'seconde' resolves to the 'premiere' band tables (teacher practice)."""
+    return NOTE_BANDS.get((modalite, _band_key_classe(classe), track), [])
+
+
+def note_vise(modalite: str, classe: str, track: str) -> str:
+    """The 'visé' (class target) label for a (modalite, classe, track) combo.
+
+    'seconde' uses the premiere bands but a distinct A2 / B1 target; other
+    classes read from the official NOTE_VISE table."""
+    if classe == "seconde":
+        return SECONDE_VISE
+    return NOTE_VISE.get((modalite, classe, track), "")
+
+
+def suggest_note20(score, modalite: str, classe: str, track: str) -> dict | None:
+    """Indicative /20 note for a given score, from the B.O. conversion bands.
+
+    Positioning (teacher rule, 2026-12-21): the B.O. "Note sur 20" row is NOT
+    a conversion rule — it is an indication to help approach the target level
+    (niveau visé). Geometrically (verified cell by cell against the printed
+    tables, 2026-12-21), that printed row equals the score capped at 20, so
+    the single indicative note is ``min(score, 20)``. The band containing the
+    score adds the table's uncertainty interval: ``[min(from, 20), min(to, 20)]``
+    (open-ended band caps at 20). Because the LVA/LVB × Première/Terminale
+    bands differ, the same total gets a different range depending on the grid
+    (and its visé). The teacher keeps full discretion to adjust.
+
+    Returns None when nothing is rated yet (score <= 0) or when no band
+    matches (unknown modalite/classe/track combo).
+    """
+    if not isinstance(score, (int, float)) or score is None or score <= 0:
+        return None
+    bands = note_bands(modalite, classe, track)
+    if not bands:
+        return None
+    s = int(round(float(score)))
+    for band in bands:
+        lo = band.get("from", 0) or 0
+        hi = band.get("to")
+        if s >= lo and (hi is None or s <= hi):
+            note_min = min(lo, 20)
+            note_max = 20 if hi is None else min(hi, 20)
+            return {
+                "score": s,
+                "note": min(s, 20),  # official printed note (B.O. "Note sur 20" row)
+                "band": {"from": lo, "to": hi, "level": band.get("label"),
+                         "verified": bool(band.get("verified"))},
+                "range": {"min": note_min, "max": note_max},
+            }
+    return None
 
 
 # Official "visé" (class target) per (modalite, classe, track), from the

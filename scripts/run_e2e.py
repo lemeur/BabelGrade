@@ -104,6 +104,10 @@ CANONICAL = [
     "test_report_split_equivalence.py",
     "test_i18n_split_equivalence.py",
     "test_eval_split_equivalence.py",
+    # 2026-12-21 — official /20 note indication panel (B.O. conversion table)
+    "test_note_suggest_ui.py",
+    # 2026-12-21 — subject editor note-grid pills (LVA/LVB × Seconde/Prem/Term)
+    "test_note_grid_editor_ui.py",
     # written-copy photo / OCR / pdf / text flows
     "test_copy_photos_reorder.py",
     "test_copy_pdf_work.py",

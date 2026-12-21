@@ -8,6 +8,75 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-21 — Grille de note /20 portée au sujet (LVA/LVB × Seconde/Première/Terminale, branch `feat-note-suggest`)
+
+La suggestion de note /20 (chunk précédent) dépendait de la grille LVA/LVB ×
+classe, mais il fallait la re-choisir à chaque soumission. Livré : la grille
+est déclarée **au niveau du sujet** (comme le niveau cible) et **héritée** dans
+le panneau « Note sur 20 » du rapport. Tibo a aussi ajouté les **classes de
+Seconde** : l'enseignant utilise la grille de Première mais avec une visée de
+niveau A2 / B1 (souvent A2 en début d'année puis rapidement B1).
+
+- **Schéma** — migration v5 `assignments-note-suggest-grid` (additive) : 2 colonnes
+  `note_track` (LVA|LVB) + `note_classe` (seconde|premiere|terminale) sur
+  `assignments`, déclarées dans `schema_spec.py` (panneau admin + CI). DDL +
+  `db/assignments.py` (create/update + `text_allowed`).
+- **Validation** — `_validate_note_grid()` dans `routes_assignments.py` (POST +
+  PUT) : 422 si track ∉ {LVA,LVB} ou classe ∉ {seconde,premiere,terminale}.
+  Valeur vide = NULL (sujet sans grille → le panneau garde sa sélection
+  par-soumission, comportement legacy).
+- **Seconde = grille Première + visée A2/B1** — `app/rubrics.py` :
+  `_band_key_classe('seconde') → 'premiere'` (les bandes restent single-source)
+  + `note_vise()` renvoyant `A2 / B1` pour Seconde (vs B1/B2 ou B2/B1 des
+  autres classes). `note_bands()` + `GET /api/note-bands` + `/api/note-suggest`
+  passent par `note_vise()`. Score 13 Seconde LVA expression → note 13,
+  plage 12–14 (bande Première), visé A2 / B1.
+- **Héritage** — `get_submission()` joint `asg_note_track`/`asg_note_classe` ;
+  `_report_payload()` (jobs.py) porte `note20_inherited` (grille du sujet).
+  Le panneau « Note sur 20 » pré-sélectionne via `note20Sel()` : choix
+  persisté de la soumission > hérité du sujet > défaut.
+- **UI** — 2 lignes de pills (LVA/LVB + Seconde/Première/Terminale) dans
+  l'éditeur de sujet (`ASG_TYPEVAL` + `buildTypePills`), i18n 4 langues
+  (7 clés : `asgn.grid`, `rub.clsSeconde/Premiere/Terminale`,
+  `assignments.noteTrack/noteClasse/noteGridNote`), pilule « Grille » dans la
+  liste des sujets + colonne `<th data-i18n=asgn.grid>` (colspan 7→8).
+  `loadNoteBands()` charge 3 classes (12 combos).
+
+Tests : `tests/test_note_suggest.py` (in-process, +5 checks Seconde/visé +
+8 checks CRUD/422/héritage → 34 checks) + `tests/test_note_grid_editor_ui.py`
+(live, 11 checks, ajoutée à CANONICAL) + `tests/test_note_suggest_ui.py`
+(mis à jour : 12 combos NB). i18n 4×4 équilibré (679 clés). Migration v5
+appliquée live (DB réelle, snapshot pré-migration).
+
+
+## 2026-12-21 — Note indicative /20 à partir du score (B.O. conversion table, branch `feat-note-suggest`)
+
+Tibo voulait que l'app propose une note /20 (ou une plage) à partir des points
+score + la grille officielle, en laissant l'enseignant adapter. Livré :
+
+- **Backend** — `app/rubrics.py::suggest_note20(score, modalite, classe, track)`
+  + `GET /api/note-suggest`. La note indicative = `min(score, 20)` (la ligne
+  « Note sur 20 » imprimée dans les tableaux B.O. correspond géométriquement à
+  ce plafond, vérifié cellule par cellule contre le PDF officiel le 2026-12-21),
+  plus l'intervalle de la bande contenant le score `[min(from,20), min(to,20)]`
+  (bande ouverte plafonnée à 20) + le niveau du tableau. Comme les bandes
+  LVA/LVB × Première/Terminale diffèrent, le même total donne une plage
+  différente selon la grille et son niveau visé (ex. expression première
+  score 13 → 12–14 LVA mais 12–15 LVB).
+- **UI** — panneau `.n20-sug` dans le repli « Note sur 20 » de chaque rapport
+  d'attestation : `Indication issue du tableau de conversion · N/20 · bande
+  x–y/20 · niveau*` + bouton **Appliquer**. Le bouton est le seul chemin
+  d'écriture — **le champ note n'est jamais pré-rempli** (règle tibo). Rendu
+  piloté par le score /120 (indépendant du champ), i18n 4 langues (6 clés),
+  CSS desktop + mobile.
+- **Cadrage (correction tibo 2026-12-21)** — la ligne « Note sur 20 » est une
+  **indication** pour s'approcher du niveau visé, pas une règle de conversion
+  stricte. Libellé UI + docstring alignés dessus.
+
+Tests : `tests/test_note_suggest.py` (in-process, 23/23 ✓) +
+`tests/test_note_suggest_ui.py` (live, 16/16 ✓, ajouté à `CANONICAL`
+`scripts/run_e2e.py` — self-check 60/60 suites en lock-step). Lint vert.
+
 ## 2026-12-20 — Fix : bouton « Annoter » restauré dans la vue détail historique (`032402f`)
 
 La réorganisation de la vue détail en 3 blocs pliables (commit `4574b20`, 2026-12-19) extractait seulement le résumé exécutif + la carte d'attestation depuis `renderReport`, perdant au passage la carte d'actions qui contenait le bouton « ✏️ Annoter la copie ». Le bouton a été remis dans le bloc 2 « Évaluation du niveau » (ouvert par défaut), juste après la carte d'attestation.

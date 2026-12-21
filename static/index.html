@@ -490,7 +490,7 @@
           <select id="asg-filter-level" style="min-width:130px"><option value="">— all —</option></select></div>
         <div style="flex:0 0 auto;align-self:flex-end"><button class="btn ghost" id="asg-filter-clear" data-i18n="hist.reset">Reset</button></div>
       </div>
-      <div class="tbl-wrap"><table id="assignments"><caption data-i18n="nav.assignments">Assignments</caption><thead><tr><th data-i18n="asgn.name" scope="col">Name</th><th data-i18n="asgn.level" scope="col">Level</th><th data-i18n="asgn.type" scope="col">Type</th><th data-i18n="asgn.resources" scope="col">Resources</th><th data-i18n="asgn.subs" scope="col">Submissions</th><th data-i18n="asgn.since" scope="col">Since</th><th scope="col"></th></tr></thead><tbody></tbody></table></div>
+      <div class="tbl-wrap"><table id="assignments"><caption data-i18n="nav.assignments">Assignments</caption><thead><tr><th data-i18n="asgn.name" scope="col">Name</th><th data-i18n="asgn.level" scope="col">Level</th><th data-i18n="asgn.type" scope="col">Type</th><th data-i18n="asgn.grid" scope="col">Grid</th><th data-i18n="asgn.resources" scope="col">Resources</th><th data-i18n="asgn.subs" scope="col">Submissions</th><th data-i18n="asgn.since" scope="col">Since</th><th scope="col"></th></tr></thead><tbody></tbody></table></div>
       <!-- mobile: stacked cards (1 assignment = 1 card), like the history view -->
       <div id="asg-cards"></div>
     </div>
@@ -1019,6 +1019,17 @@
         <div class="toggle-pills" id="asg-kind-pills" style="margin-top:4px"></div>
       </div>
       <div class="muted" style="flex:1;align-self:flex-end;font-size:12px" data-i18n="assignments.skillNote"></div>
+    </div>
+    <div class="row" style="margin-top:10px;align-items:flex-end;gap:14px">
+      <div style="flex:0 0 auto;min-width:0">
+        <label data-i18n="assignments.noteTrack">LVA / LVB</label>
+        <div class="toggle-pills" id="asg-note-track-pills" style="margin-top:4px"></div>
+      </div>
+      <div style="flex:0 0 auto;min-width:0">
+        <label data-i18n="assignments.noteClasse">Classe (grille)</label>
+        <div class="toggle-pills" id="asg-note-classe-pills" style="margin-top:4px"></div>
+      </div>
+      <div class="muted" style="flex:1;align-self:flex-end;font-size:12px" data-i18n="assignments.noteGridNote"></div>
     </div>
     <div class="row" style="margin-top:10px">
       <div style="flex:1"><div class="mfield" id="asgmf-instr"></div></div>

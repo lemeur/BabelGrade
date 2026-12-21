@@ -64,6 +64,8 @@ TABLES["assignments"] = {
     "created_at": ("TEXT", True, None),
     "skill": ("TEXT", False, None),
     "kind": ("TEXT", False, None),
+    "note_track": ("TEXT", False, None),
+    "note_classe": ("TEXT", False, None),
     "eval_notes_photo_names": ("TEXT", False, None),
     "owner_id": ("INTEGER", False, None),
 }

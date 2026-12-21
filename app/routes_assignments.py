@@ -25,6 +25,20 @@ def _validate_assignment_type(skill: str, kind: str) -> tuple[str | None, str | 
         raise HTTPException(422, "kind must be 'written' or 'oral'")
     return skill or None, kind or None
 
+
+def _validate_note_grid(note_track: str, note_classe: str) -> tuple[str | None, str | None]:
+    """Normalize the /20 note-suggestion grid (feat-note-suggest, 2026-12-21):
+    note_track LVA|LVB + note_classe premiere|terminale. Empty values stay
+    None — a subject without a grid leaves the report panel on its
+    per-submission selection (legacy behaviour)."""
+    track = (note_track or "").strip().upper()
+    classe = (note_classe or "").strip().lower()
+    if track and track not in ("LVA", "LVB"):
+        raise HTTPException(422, "note_track must be 'LVA' or 'LVB'")
+    if classe and classe not in ("seconde", "premiere", "terminale"):
+        raise HTTPException(422, "note_classe must be 'seconde', 'premiere' or 'terminale'")
+    return track or None, classe or None
+
 @router.get("/api/assignments")
 def list_assignments_endpoint():
     return db.list_assignments()
@@ -132,6 +146,8 @@ async def create_assignment(name: str = Form(...),
                       target_level: str = Form(""),
                       skill: str = Form(""),
                       kind: str = Form(""),
+                      note_track: str = Form(""),
+                      note_classe: str = Form(""),
                       instruction: str = Form(""),
                       doc_text: str = Form(""),
                       doc_audio: UploadFile | None = None,
@@ -144,11 +160,15 @@ async def create_assignment(name: str = Form(...),
                       eval_notes_photos: List[UploadFile] = Form([])):
     """Create an assignment: instruction + source document (text/audio/PDF/photos)
     + target level + optional evaluation instructions.
+
+    note_track (LVA|LVB) + note_classe (premiere|terminale) = the official
+    attestation grid used to seed the /20 note suggestion in the report.
     """
     target = (target_level or "").strip().upper()
     if target and target not in ("A1", "A2", "B1", "B2", "C1", "C2"):
         raise HTTPException(422, "target_level must be A1-A2-B1-B2-C1-C2")
     skill_v, kind_v = _validate_assignment_type(skill, kind)
+    note_track_v, note_classe_v = _validate_note_grid(note_track, note_classe)
     instruction = (instruction or "").strip()
     instr_pdf_name = ""
     if instruction_pdf and instruction_pdf.filename:
@@ -190,6 +210,8 @@ async def create_assignment(name: str = Form(...),
         target_level=target or None,
         skill=skill_v,
         kind=kind_v,
+        note_track=note_track_v,
+        note_classe=note_classe_v,
         instruction=instruction,
         instruction_pdf_name=instr_pdf_name or None,
         instruction_photo_names=instr_photo_names or None,
@@ -210,6 +232,8 @@ async def update_assignment_endpoint(assignment_id: int,
                                target_level: str = Form(""),
                                skill: str = Form(""),
                                kind: str = Form(""),
+                               note_track: str = Form(""),
+                               note_classe: str = Form(""),
                                instruction: str = Form(""),
                                doc_text: str = Form(""),
                                eval_notes: str = Form(""),
@@ -242,11 +266,14 @@ async def update_assignment_endpoint(assignment_id: int,
     if target and target not in ("A1", "A2", "B1", "B2", "C1", "C2"):
         raise HTTPException(422, "target_level must be A1-A2-B1-B2-C1-C2")
     skill_v, kind_v = _validate_assignment_type(skill, kind)
+    note_track_v, note_classe_v = _validate_note_grid(note_track, note_classe)
     fields: dict = {
         "name": (name or "").strip() or assignment["name"],
         "target_level": target or None,
         "skill": skill_v,
         "kind": kind_v,
+        "note_track": note_track_v,
+        "note_classe": note_classe_v,
         "instruction": (instruction or "").strip(),
         "document_text": (doc_text or "").strip(),
         "eval_notes": (eval_notes or "").strip(),

@@ -5,8 +5,8 @@ Extracted from main.py (2026-10-16 split).
 from fastapi import APIRouter, HTTPException
 
 from . import db
-from .rubrics import note_bands
-from .rubrics import NOTE_THRESHOLDS, NOTE_VISE
+from .rubrics import note_bands, suggest_note20
+from .rubrics import NOTE_THRESHOLDS, note_vise
 import uuid
 
 router = APIRouter()
@@ -62,10 +62,37 @@ def get_note_bands(modalite: str = "", classe: str = "", track: str = ""):
     bands = note_bands(modalite, classe, track)
     return {"modalite": modalite, "classe": classe, "track": track,
             "bands": bands,
-            "vise": NOTE_VISE.get((modalite, classe, track), ""),
+            "vise": note_vise(modalite, classe, track),
             "thresholds": NOTE_THRESHOLDS.get(modalite, ""),
             "verified": all(b.get("verified", False) for b in bands) if bands else False,
             "note": "Référence issue des tableaux de conversion officiels "
                     "(note sur 20 / points score). L'attestation de l'app est "
                     "calculée sur le score /120, pas sur ces bandes."}
+
+
+@router.get("/api/note-suggest")
+def get_note_suggest(score: float = -1, modalite: str = "", classe: str = "",
+                     track: str = ""):
+    """Official /20 note suggestion for a given attestation score.
+
+    Basis: the B.O. "Note sur 20" row printed under the conversion tables is
+    the score capped at 20 (verified cell by cell against the official PDF,
+    2026-12-21). The suggestion carries both that single official note AND
+    the official band interval containing the score (the printed table's
+    uncertainty), so the teacher sees a range tied to the official grid.
+
+    The app NEVER auto-fills the note field — this is a suggestion the
+    teacher may apply or ignore.
+    """
+    if not (modalite and classe and track):
+        raise HTTPException(422, "modalite, classe and track are required")
+    if score is None or score < 0:
+        raise HTTPException(422, "score must be a non-negative number")
+    sug = suggest_note20(score, modalite, classe, track)
+    if sug is None:
+        return {"modalite": modalite, "classe": classe, "track": track,
+                "score": int(round(score)), "suggestion": None}
+    return {"modalite": modalite, "classe": classe, "track": track,
+            "vise": note_vise(modalite, classe, track),
+            **sug}
 
