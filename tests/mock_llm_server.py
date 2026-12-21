@@ -144,6 +144,16 @@ def build_stats_response() -> dict:
     }
 
 
+def build_doc_extract_response() -> dict:
+    """Deterministic source-document extraction reply (doc-extract-cache,
+    2026-12-21): the doc_extract job sends the subject's instruction +
+    source-document images (photos / scanned-PDF pages) and gets back the
+    document's text in one JSON object — the value cached on the assignment
+    so every evaluation reads text instead of re-reading the images."""
+    return {"text": "MOCK SOURCE DOCUMENT TEXT — the material the students "
+                    "had to read and react to (extraction cache test value)."}
+
+
 def build_roster_response() -> dict:
     """Deterministic roster-extraction reply for the roster_import job
     (2026-11-08): class identity + 3 students + 1 warning."""
@@ -253,6 +263,7 @@ class _Handler(BaseHTTPRequestHandler):
         roster_req = "student-roster sheet" in text
         match_req = "CLASS ROSTER:" in text
         stats_req = "CLASS'S LEVEL" in text or "WHOLE CLASS" in text
+        doc_extract_req = "ASSIGNMENT SOURCE-DOCUMENT EXTRACTION" in text
         # fall back: if no criteria were parsed, still answer with a JSON
         # object that will NOT satisfy the analyze schema (raw-raw path).
         crits = criteria_from_prompt(text)
@@ -264,6 +275,8 @@ class _Handler(BaseHTTPRequestHandler):
             full = json.dumps(build_match_response(), ensure_ascii=False)
         elif stats_req:
             full = json.dumps(build_stats_response(), ensure_ascii=False)
+        elif doc_extract_req:
+            full = json.dumps(build_doc_extract_response(), ensure_ascii=False)
         elif crits:
             full = json.dumps(build_analyze_response(text, DEFAULT_LEVELS),
                               ensure_ascii=False)

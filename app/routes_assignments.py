@@ -6,7 +6,7 @@ import json
 
 from fastapi import APIRouter, Form, HTTPException, UploadFile
 
-from . import assess, auth, db, stats
+from . import assess, auth, db, jobs, stats
 from .media import _extract_pdf, _read_image_uploads, _transcribe_doc_audio
 from typing import List
 
@@ -224,6 +224,11 @@ async def create_assignment(name: str = Form(...),
         eval_notes_pdf_name=en_pdf_name or None,
         eval_notes_photo_names=en_photo_names or None,
     )
+    # doc-extract-cache (2026-12-21): when the source document is photos /
+    # a scanned PDF, cache its text ONCE so the evaluations read text
+    # instead of re-reading the images per student. No-op for text/audio
+    # documents. Never raises (the assignment save must not fail on it).
+    jobs.chain_doc_extract(assignment_id)
     return db.get_assignment(assignment_id)
 
 @router.put("/api/assignments/{assignment_id}")
@@ -334,6 +339,10 @@ async def update_assignment_endpoint(assignment_id: int,
     elif rm_eval_photos:
         fields["eval_notes_photo_names"] = None
     db.update_assignment(assignment_id, **fields)
+    # doc-extract-cache (2026-12-21): re-extract the source document when the
+    # image material changed (chain_doc_extract no-ops when the cached
+    # fingerprint still matches, or when there is no image material).
+    jobs.chain_doc_extract(assignment_id)
     return db.get_assignment(assignment_id)
 
 @router.delete("/api/assignments/{assignment_id}")
@@ -341,4 +350,85 @@ def delete_assignment_endpoint(assignment_id: int):
     if not db.get_assignment(assignment_id):
         raise HTTPException(404, "Assignment not found")
     return db.delete_assignment(assignment_id)
+
+# ------------------------------------------------------------------
+# doc-extract-cache (2026-12-21): the one-pass source-document text
+# cache. A subject whose source document is photos / a scanned PDF used
+# to ship the raw images to the LLM on EVERY evaluation; now a single
+# `doc_extract` job transcribes the material ONCE and every evaluation
+# reads the cached text. The teacher keeps an escape hatch per subject:
+# doc_view_mode='photos' restores the pre-feature behaviour (the raw
+# photos go back into the prompt).
+@router.post("/api/assignments/{assignment_id}/doc-extract")
+def doc_extract_reextract(assignment_id: int):
+    """Re-run the source-document extraction (force cache refresh).
+
+    Wipes the current cache and enqueues a fresh `doc_extract` job. Used
+    by the subject detail modal's "Re-extraire" button (e.g. when the
+    teacher wants a second reading, or after a model change)."""
+    a = db.get_assignment(assignment_id)
+    if not a:
+        raise HTTPException(404, "Assignment not found")
+    names: list = []
+    for col in ("instruction_photo_names", "document_photo_names",
+                "document_pdf_page_names"):
+        v = a.get(col)
+        if isinstance(v, list):
+            names.extend(v)
+    if not names:
+        raise HTTPException(422, "no document images to extract on this subject")
+    db.update_assignment(assignment_id, doc_extract_json=None)
+    job_id = jobs.chain_doc_extract(assignment_id)
+    if not job_id:
+        # the only reachable branch (the cache was just wiped): an
+        # extraction for the same material is already queued/running —
+        # it will refresh the cache on completion.
+        raise HTTPException(409, "an extraction is already in progress")
+    return {"job_id": job_id, "follow_url": f"/api/jobs/{job_id}/events"}
+
+@router.put("/api/assignments/{assignment_id}/doc-view-mode")
+def doc_view_mode(assignment_id: int, mode: str = Form(...)):
+    """Switch how the source document is fed to the evaluations:
+    'text' (default — the cached extraction) | 'photos' (the raw images,
+    pre-feature behaviour). 422 on any other value."""
+    mode_v = (mode or "").strip().lower()
+    if mode_v not in ("text", "photos"):
+        raise HTTPException(422, "mode must be 'text' or 'photos'")
+    if not db.get_assignment(assignment_id):
+        raise HTTPException(404, "Assignment not found")
+    db.update_assignment(assignment_id, doc_view_mode=mode_v)
+    return db.get_assignment(assignment_id)
+
+@router.get("/api/assignments/{assignment_id}/doc-extract")
+def doc_extract_status(assignment_id: int):
+    """Read-only state of the source-document cache for the detail modal:
+    the cached extraction (text / warnings / extracted_at), whether a
+    `doc_extract` job is queued/running for this subject's material, and
+    the current text|photos view mode."""
+    a = db.get_assignment(assignment_id)
+    if not a:
+        raise HTTPException(404, "Assignment not found")
+    cache = None
+    if a.get("doc_extract_json"):
+        try:
+            cache = json.loads(a["doc_extract_json"])
+        except Exception:
+            cache = None
+    fp = jobs.doc_material_fingerprint(a)
+    from .db import dialect as _d
+    fp_expr = _d.json_text("payload_json", "material_fp", jobs._is_sqlite())
+    with db.db_tx() as c:
+        row = c.execute(
+            "SELECT id, status FROM jobs WHERE kind='doc_extract' "
+            "AND status IN ('queued','running') "
+            f"AND {fp_expr}=? ORDER BY id DESC LIMIT 1", (fp,)).fetchone()
+    return {
+        "cache": cache,
+        "running_job": ({"id": row[0], "status": row[1]} if row else None),
+        "mode": (a.get("doc_view_mode") or "text"),
+        "has_images": bool(
+            (a.get("document_photo_names") or [])
+            or (a.get("instruction_photo_names") or [])
+            or (a.get("document_pdf_page_names") or [])),
+    }
 

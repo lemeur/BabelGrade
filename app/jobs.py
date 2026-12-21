@@ -1339,6 +1339,165 @@ async def _run_match(job_id: int, js: JobStream, payload: dict) -> None:
               report={"submission_id": sub_id, "match": audit})
 
 
+# ------------------------------------------------- doc-extract-cache (2026-12-21)
+# The source document of a subject used to be re-read by the LLM on EVERY
+# evaluation: the raw photos / scanned-PDF pages were re-attached to the
+# prompt for each student. This section breaks the loop:
+#   * `chain_doc_extract` enqueues ONE `doc_extract` job when the subject's
+#     document images change (create / update) — idempotent;
+#   * `_run_doc_extract` runs the single vision pass and caches the text on
+#     the assignment row (assignments.doc_extract_json);
+#   * `media._assignment_context_from_assignment` then feeds the cached TEXT
+#     to every evaluation instead of the images (doc_view_mode='text' — the
+#     default; 'photos' = the teacher's escape hatch, pre-feature behaviour).
+def doc_material_fingerprint(assignment: dict) -> int:
+    """Fingerprint of the assignment's extractable image material
+    (instruction photos + document photos + scanned-PDF pages). Changes
+    whenever the material is replaced/removed -> the text cache is stale."""
+    import hashlib
+    names: list = []
+    for col in ("instruction_photo_names", "document_photo_names",
+                "document_pdf_page_names"):
+        v = assignment.get(col)
+        if isinstance(v, list):
+            names.extend(v)
+    return int(hashlib.sha1(
+        "\n".join(sorted(names)).encode()).hexdigest()[:15], 16)
+
+
+def _is_sqlite() -> bool:
+    from .db import engine as _e
+    return _e.IS_SQLITE if hasattr(_e, "IS_SQLITE") else True
+
+
+def chain_doc_extract(assignment_id: int,
+                      ui_language: str | None = None) -> int | None:
+    """Idempotent enqueue of the `doc_extract` job for an assignment whose
+    source-document images changed since the last cached extraction.
+
+    Called from the create/update routes. A text-only subject, or a subject
+    whose document is audio / a PDF with a text layer, has no image material:
+    no job. When images exist, the job fires when the material fingerprint
+    differs from the one stored in the cache (or the cache is missing).
+    In-flight `doc_extract` jobs for the same material are not re-queued
+    (payload.material_fp match). Returns the new job id or None. Never
+    raises — a chain failure must never fail the assignment save."""
+    try:
+        a = db.get_assignment(assignment_id)
+        if not a:
+            return None
+        names: list = []
+        for col in ("instruction_photo_names", "document_photo_names",
+                    "document_pdf_page_names"):
+            v = a.get(col)
+            if isinstance(v, list):
+                names.extend(v)
+        if not names:
+            return None
+        fp = doc_material_fingerprint(a)
+        cache = None
+        try:
+            cache = (json.loads(a["doc_extract_json"])
+                     if a.get("doc_extract_json") else None)
+        except Exception:
+            cache = None
+        if (cache and cache.get("material_fp") == fp
+                and (cache.get("text") or "").strip()):
+            return None
+        from .db import dialect as _d
+        fp_expr = _d.json_text("payload_json", "material_fp", _is_sqlite())
+        with db.db_tx() as c:
+            n = c.execute(
+                "SELECT COUNT(*) FROM jobs WHERE kind='doc_extract' "
+                "AND status IN ('queued','running') "
+                f"AND {fp_expr}=?", (fp,)).fetchone()[0]
+        if n:
+            return None
+        return db.create_job("doc_extract",
+                             {"assignment_id": assignment_id,
+                              "material_fp": fp,
+                              "ui_language": ui_language or None})
+    except Exception:
+        return None
+
+
+async def _run_doc_extract(job_id: int, js: JobStream, payload: dict) -> None:
+    """One-pass source-document extraction (doc-extract-cache, 2026-12-21).
+
+    Reads the assignment's instruction photos + document photos +
+    scanned-PDF pages into text with a SINGLE vision call, and caches the
+    result on the assignment row (doc_extract_json) so every later
+    evaluation reads the cached text instead of re-sending the images to
+    the LLM. No submission/analysis row is involved — the job row carries
+    the assignment id, like stats_ai. An empty reply fails the job loudly:
+    the cache must never hold a partial/empty document silently."""
+    payload = payload or {}
+    assignment_id = payload.get("assignment_id")
+    a = db.get_assignment(assignment_id) if assignment_id else None
+    if not a:
+        raise ValueError("assignment not found")
+    names: list = []
+    slots: dict = {}
+    for col in ("instruction_photo_names", "document_photo_names",
+                "document_pdf_page_names"):
+        v = a.get(col)
+        if isinstance(v, list) and v:
+            names.extend(v)
+            slots[col] = v
+    if not names:
+        # image material removed between enqueue and run (concurrent edit):
+        # nothing to extract — finalize done, leave the cache untouched.
+        _finalize(job_id, js, "done",
+                  report={"assignment_id": assignment_id,
+                          "skipped": "no images"})
+        return
+    _set_phase(job_id, PHASE_PREPARING, js)
+    image_data_urls = await asyncio.to_thread(_data_urls_from_names, names)
+    _set_phase(job_id, PHASE_ANALYZING, js)
+    if _cancelled(job_id):
+        return _mark_cancelled(job_id, js)
+    messages = assess.build_doc_extract_messages(
+        instruction_text=a.get("instruction") or "",
+        image_data_urls=image_data_urls,
+        ui_language=payload.get("ui_language") or None)
+    resp = await asyncio.to_thread(
+        llm_client.chat, messages, temperature=0.0,
+        max_tokens=8000, thinking_budget=2000, timeout=1200,
+        context=f"job {job_id} doc_extract")
+    full = resp.get("content") or ""
+    parsed = llm_client.extract_json(full)
+    text = (str(parsed.get("text") or "").strip()
+            if isinstance(parsed, dict) else "")
+    if not text:
+        raise ValueError("extraction returned no document text")
+    warnings: list = []
+    if isinstance(parsed, dict):
+        warnings = [str(w).strip() for w in (parsed.get("warnings") or [])
+                    if str(w).strip()]
+    if resp.get("truncated"):
+        warnings.append("The model hit the token limit — the cached text may "
+                        "be incomplete; re-extract or use the photos mode.")
+    cache = {
+        "text": text,
+        "instruction": (str(parsed.get("instruction") or "").strip()
+                        if isinstance(parsed, dict) else ""),
+        "sources": sorted(slots.keys()),
+        "photo_names": slots,
+        "material_fp": doc_material_fingerprint(a),
+        "warnings": warnings,
+        "extracted_at": db.now_iso(),
+        "model": llm_client.MODEL,
+    }
+    _set_phase(job_id, PHASE_PERSISTING, js)
+    db.update_assignment(assignment_id,
+                         doc_extract_json=json.dumps(
+                             cache, ensure_ascii=False))
+    _finalize(job_id, js, "done",
+              report={"assignment_id": assignment_id,
+                      "chars": len(text), "warnings": warnings,
+                      "raw": full})
+
+
 _RUNNERS = {
     "analyze": _stage_and_run_analyze,
     "evaluate": _stage_and_run_evaluate,
@@ -1346,6 +1505,7 @@ _RUNNERS = {
     "reanalyze": _stage_and_run_reanalyze,
     "ocr": _run_ocr,
     "match": _run_match,
+    "doc_extract": _run_doc_extract,
     "stats_ai": _stage_and_run_statsai,
     "roster_import": _run_roster_import,
 }

@@ -494,6 +494,8 @@ def _init_schema() -> None:
                 kind TEXT,           -- written | oral (canal : écrit ou oral)
                 note_track TEXT,     -- LVA | LVB (grille de suggestion de note /20)
                 note_classe TEXT,    -- premiere | terminale (grille de suggestion de note /20)
+                doc_extract_json TEXT,  -- source-document text cache (one LLM pass, not per evaluation)
+                doc_view_mode TEXT,     -- 'text' (default) | 'photos' (force raw photos at evaluation)
                 instruction TEXT,
                 instruction_pdf_name TEXT,
                 instruction_photo_names TEXT,

@@ -64,7 +64,8 @@ jobs:
                    test_batch_eval_endpoints test_llm_retry \
                    test_session_sweep_throttle test_copy_header \
                    test_prompt_guardrails test_sanitize \
-                   test_security_injection_e2e; do
+                   test_security_injection_e2e \
+                   test_doc_extract_cache; do
             echo "=== $t ==="
             python tests/$t.py
           done
