@@ -24,6 +24,8 @@ def create_assignment(*, name: str, description: str = "",
                 target_level: str | None = None,
                 skill: str | None = None,
                 kind: str | None = None,
+                note_track: str | None = None,
+                note_classe: str | None = None,
                 instruction: str = "",
                 instruction_pdf_name: str | None = None,
                 instruction_photo_names: list | None = None,
@@ -39,13 +41,15 @@ def create_assignment(*, name: str, description: str = "",
                 owner: int | None = None) -> int:
     with db_tx() as c:
         cur = c.execute(
-            "INSERT INTO assignments (name, description, target_level, skill, kind, instruction, "
+            "INSERT INTO assignments (name, description, target_level, skill, kind, "
+            "note_track, note_classe, instruction, "
             "instruction_pdf_name, instruction_photo_names, document_text, "
             "document_pdf_name, document_pdf_page_names, document_photo_names, "
             "document_audio_name, eval_notes, eval_notes_pdf_name, "
             "eval_notes_pdf_page_names, eval_notes_photo_names, created_at, owner_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (name, description or None, target_level, skill, kind, instruction or None,
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (name, description or None, target_level, skill, kind,
+             note_track, note_classe, instruction or None,
              instruction_pdf_name,
              json.dumps(instruction_photo_names) if instruction_photo_names else None,
              document_text or None, document_pdf_name,
@@ -103,6 +107,7 @@ def update_assignment(assignment_id: int, **fields) -> int:
     orphaned files removed.
     """
     text_allowed = {"name", "description", "target_level", "skill", "kind",
+                    "note_track", "note_classe",
                     "instruction",
                     "document_text", "eval_notes"}
     file_allowed = {"instruction_pdf_name", "document_pdf_name",

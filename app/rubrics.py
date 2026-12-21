@@ -338,9 +338,35 @@ NOTE_BANDS = {
 }
 
 
+# "Seconde" (first-year) classes: the teacher scores with the PREMIERE band
+# tables but aims for a lower target (A2 / B1) — often A2 early in the year,
+# B1 by mid-year (tibo, 2026-12-21). Band tables stay single-source (premiere);
+# only the "visé" label differs.
+SECONDE_VISE = "A2 / B1"
+
+
+def _band_key_classe(classe: str) -> str:
+    """Classe key for the band tables: 'seconde' shares the 'premiere' tables;
+    'premiere'/'terminale' pass through; unknown classes return as-is (no
+    bands → caller returns empty, which the UI treats as 'no grid')."""
+    return "premiere" if classe in ("seconde", "premiere") else classe
+
+
 def note_bands(modalite: str, classe: str, track: str):
-    """Return the official /20 note->attestation bands for the reference UI."""
-    return NOTE_BANDS.get((modalite, classe, track), [])
+    """Return the official /20 note->attestation bands for the reference UI.
+
+    'seconde' resolves to the 'premiere' band tables (teacher practice)."""
+    return NOTE_BANDS.get((modalite, _band_key_classe(classe), track), [])
+
+
+def note_vise(modalite: str, classe: str, track: str) -> str:
+    """The 'visé' (class target) label for a (modalite, classe, track) combo.
+
+    'seconde' uses the premiere bands but a distinct A2 / B1 target; other
+    classes read from the official NOTE_VISE table."""
+    if classe == "seconde":
+        return SECONDE_VISE
+    return NOTE_VISE.get((modalite, classe, track), "")
 
 
 def suggest_note20(score, modalite: str, classe: str, track: str) -> dict | None:

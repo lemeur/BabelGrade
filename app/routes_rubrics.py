@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from . import db
 from .rubrics import note_bands, suggest_note20
-from .rubrics import NOTE_THRESHOLDS, NOTE_VISE
+from .rubrics import NOTE_THRESHOLDS, note_vise
 import uuid
 
 router = APIRouter()
@@ -62,7 +62,7 @@ def get_note_bands(modalite: str = "", classe: str = "", track: str = ""):
     bands = note_bands(modalite, classe, track)
     return {"modalite": modalite, "classe": classe, "track": track,
             "bands": bands,
-            "vise": NOTE_VISE.get((modalite, classe, track), ""),
+            "vise": note_vise(modalite, classe, track),
             "thresholds": NOTE_THRESHOLDS.get(modalite, ""),
             "verified": all(b.get("verified", False) for b in bands) if bands else False,
             "note": "Référence issue des tableaux de conversion officiels "
@@ -93,6 +93,6 @@ def get_note_suggest(score: float = -1, modalite: str = "", classe: str = "",
         return {"modalite": modalite, "classe": classe, "track": track,
                 "score": int(round(score)), "suggestion": None}
     return {"modalite": modalite, "classe": classe, "track": track,
-            "vise": NOTE_VISE.get((modalite, classe, track), ""),
+            "vise": note_vise(modalite, classe, track),
             **sug}
 

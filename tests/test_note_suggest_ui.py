@@ -88,10 +88,12 @@ def main():
         pg.wait_for_selector("#user-chip-wrap:not(.hide)", timeout=20000)
         check("boot: logged in", True)
 
-        # populate window.__NB via the app's own loader (auth'd api() helper)
+        # populate window.__NB via the app's own loader (auth'd api() helper).
+        # 3 classes (seconde/premiere/terminale — seconde shares premiere's
+        # bands, distinct A2/B1 visé) × 2 tracks × 2 modalities = 12 combos.
         pg.evaluate("async () => { await loadNoteBands('expression'); await loadNoteBands('comprehension'); }")
         keys = pg.evaluate("Object.keys(window.__NB||{})")
-        check("NB loaded: 8 combos", len(keys) == 8, str(keys))
+        check("NB loaded: 12 combos", len(keys) == 12, str(keys))
 
         def paint(score, mod, cl, tr):
             pg.evaluate(JS_PAINT, [score, mod, cl, tr])

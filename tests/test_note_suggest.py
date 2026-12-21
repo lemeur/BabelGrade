@@ -93,6 +93,19 @@ check("term LVB 20 -> band 20+ B1 capped 20", r and r["range"] == {"min": 20, "m
 # unknown combo -> None (no crash)
 check("unknown track -> None", suggest_note20(10, "expression", "premiere", "LVC") is None)
 
+# "Seconde" (teacher practice, 2026-12-21): the premiere band tables, but a
+# distinct A2 / B1 target. suggest_note20 (bands only) is identical to
+# premiere; note_vise carries the distinct label; unknown classes -> None.
+from app.rubrics import note_vise
+r_s = suggest_note20(13, "expression", "seconde", "LVA")
+r_p = suggest_note20(13, "expression", "premiere", "LVA")
+check("seconde bands == premiere bands", r_s is not None and r_s["range"] == r_p["range"], r_s)
+check("seconde vise A2 / B1", note_vise("expression", "seconde", "LVA") == "A2 / B1"
+      and note_vise("comprehension", "seconde", "LVB") == "A2 / B1")
+check("premiere vise unchanged", note_vise("expression", "premiere", "LVA") == "B1 / B2")
+check("terminale vise unchanged", note_vise("expression", "terminale", "LVB") == "B1")
+check("unknown classe -> None", suggest_note20(13, "expression", "lycee", "LVA") is None)
+
 # ---------------- endpoint: /api/note-suggest ----------------
 client = TestClient(app, raise_server_exceptions=True)
 client.post("/api/auth/register", json={"username": "tibo", "password": "notesug-pw-1"})
@@ -110,6 +123,48 @@ r = client.get("/api/note-suggest?modalite=expression&classe=premiere&track=LVA"
 check("endpoint missing score -> 422", r.status_code == 422, r.status_code)
 r = client.get("/api/note-suggest?score=-5&modalite=expression&classe=premiere&track=LVA")
 check("endpoint negative score -> 422", r.status_code == 422, r.status_code)
+
+# ---------------- endpoint: /api/assignments note grid (feat-note-suggest) ----------------
+# The subject's official grid (LVA/LVB × Seconde/Première/Terminale) — CRUD
+# + validation + inheritance into the report payload (note20_inherited).
+r = client.post("/api/assignments", data={
+    "name": "Notesug grid test", "note_track": "LVA", "note_classe": "seconde"})
+check("POST assignment note grid -> 200", r.status_code == 200, r.text[:200])
+aid = r.json().get("id")
+check("POST assignment note grid echoed",
+      r.json().get("note_track") == "LVA" and r.json().get("note_classe") == "seconde",
+      r.text[:200])
+r = client.post("/api/assignments", data={
+    "name": "Notesug bad grid", "note_track": "LVC", "note_classe": "premiere"})
+check("POST assignment bad track -> 422", r.status_code == 422, r.status_code)
+r = client.post("/api/assignments", data={
+    "name": "Notesug bad grid", "note_track": "LVA", "note_classe": "lycee"})
+check("POST assignment bad classe -> 422", r.status_code == 422, r.status_code)
+r = client.put(f"/api/assignments/{aid}", data={
+    "name": "Notesug grid test", "note_track": "LVB", "note_classe": "premiere"})
+check("PUT assignment note grid -> updated", r.status_code == 200
+      and r.json().get("note_track") == "LVB" and r.json().get("note_classe") == "premiere",
+      r.text[:200])
+# inheritance into the report payload: the subject's grid reaches
+# note20_inherited via _report_payload (DB-level, deterministic — the live
+# flow is the same payload the SSE result event carries).
+from app import auth as _auth
+from app.db import create_submission, create_analysis
+from app.jobs import _report_payload
+_auth.owner_var.set(1)   # same owner as the API user above
+sub_id = create_submission(kind="written", source_type="text",
+                           payload_path="text", assignment_id=aid)
+an_id = create_analysis(sub_id, "att-exp-ecrite")
+payload = _report_payload(an_id)
+check("report payload note20_inherited = subject grid",
+      payload.get("note20_inherited") == {"classe": "premiere", "track": "LVB"},
+      str(payload.get("note20_inherited")))
+sub2 = create_submission(kind="written", source_type="text", payload_path="text")
+an2 = create_analysis(sub2, "att-exp-ecrite")
+payload2 = _report_payload(an2)
+check("report payload no-subject -> note20_inherited null",
+      payload2.get("note20_inherited") is None,
+      str(payload2.get("note20_inherited")))
 
 # unauthenticated -> 401 (auth gate applies)
 anon = TestClient(app)

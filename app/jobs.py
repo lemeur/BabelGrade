@@ -403,6 +403,15 @@ def _report_payload(analysis_id: int, *, parsed: bool = True,
         transcript_correction = None
     if attestation is None and rubric and rubric.get("attestation") and matrix:
         attestation = compute_attestation(rubric, matrix.get("rubric_mapping", []))
+    # feat-note-suggest (2026-12-21): the subject's official grid (LVA/LVB ×
+    # Première/Terminale) — seeds the report's "Note sur 20" selectors so the
+    # /20 note suggestion is inherited from the subject. Null when the subject
+    # has no grid (or no subject): the panel keeps its per-submission selection.
+    sub = db.get_submission(a.get("submission_id")) if a.get("submission_id") else None
+    note20_inherited = None
+    if sub and (sub.get("asg_note_track") or sub.get("asg_note_classe")):
+        note20_inherited = {"classe": sub.get("asg_note_classe") or "",
+                            "track": sub.get("asg_note_track") or ""}
     return {
         "id": analysis_id,
         "submission_id": a.get("submission_id"),
@@ -422,6 +431,7 @@ def _report_payload(analysis_id: int, *, parsed: bool = True,
         "attestation": attestation,
         "validated": bool(a.get("validated_at")),
         "note20": note20,
+        "note20_inherited": note20_inherited,
         "rubric_id": a.get("rubric_id"),
         "rubric_name": rubric.get("name") if rubric else None,
     }

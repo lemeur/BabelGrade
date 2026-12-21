@@ -492,6 +492,8 @@ def _init_schema() -> None:
                 target_level TEXT,
                 skill TEXT,          -- comprehension | expression (type d'exercice)
                 kind TEXT,           -- written | oral (canal : écrit ou oral)
+                note_track TEXT,     -- LVA | LVB (grille de suggestion de note /20)
+                note_classe TEXT,    -- premiere | terminale (grille de suggestion de note /20)
                 instruction TEXT,
                 instruction_pdf_name TEXT,
                 instruction_photo_names TEXT,

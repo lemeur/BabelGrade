@@ -615,7 +615,10 @@ const ATT_THRESH={comprehension:{A1:3,A2:9,B1:15,B2:30,C1:60,C2:90},
    into window.__NB for the comparison panel; see loadConvTable/note20Card. */
 async function loadNoteBands(modalite){
   window.__NB=window.__NB||{};
-  for(const classe of ['premiere','terminale'])for(const track of ['LVA','LVB']){
+  /* 'seconde' shares the 'premiere' band tables (server-side resolution);
+     loading it explicitly keeps window.__NB keyed per the SELECTED classe so
+     the suggestion panel works without a server round-trip. */
+  for(const classe of ['seconde','premiere','terminale'])for(const track of ['LVA','LVB']){
     const key=modalite+'|'+classe+'|'+track;
     if(window.__NB[key])continue;
     try{window.__NB[key]=await api(`/api/note-bands?modalite=${modalite}&classe=${classe}&track=${track}`);}catch(e){}
@@ -819,6 +822,16 @@ async function attPaintReport(root){
   const star=band.b&&band.b.verified===false?'*':'';
   out.innerHTML=`${t('rep.noteLevel')} ${levelPill(band.level+star)} ${badge}
     <span class="muted"> ${t('rep.vsNote')} ${levelPill(r.att)}</span>`;
+}
+/* feat-note-suggest (2026-12-21): which of the two "Note sur 20" selectors
+   is preselected — the persisted per-submission choice (d.note20) wins when
+   set; otherwise the subject's official grid (d.note20_inherited from the
+   report payload); otherwise '' (default first option). */
+function note20Sel(d, key, val){
+  const own=d.note20&&d.note20[key];
+  const inh=d.note20_inherited&&d.note20_inherited[key];
+  const eff=(own||inh||'');
+  return eff===val?'selected':'';
 }
 /* Official /20 note suggestion panel (.n20-sug). Recomputed from the live
    official bands already loaded in window.__NB (loadNoteBands). */
@@ -1741,7 +1754,7 @@ function syncLvlCarousels(){
 /* 2026-10-11: single-select toggle-pill row (exercise type / channel) for the
    "Nouveau sujet" editor. State lives in ASG_TYPEVAL (plain module vars — the
    editor no longer has DOM selects for these fields). */
-const ASG_TYPEVAL={skill:'',kind:''};
+const ASG_TYPEVAL={skill:'',kind:'',note_track:'',note_classe:''};
 const ASG_TYPE_PILLS={};
 function buildTypePills(hostSel,field,values){
   const host=$(hostSel);
@@ -1764,6 +1777,10 @@ function labelForType(v){
   if(v==='expression')return 'skill.expression';
   if(v==='written')return 'mode.written';
   if(v==='oral')return 'mode.oral';
+  if(v==='LVA'||v==='LVB')return v;           /* official track codes: as-is */
+  if(v==='seconde')return 'rub.clsSeconde';
+  if(v==='premiere')return 'rub.clsPremiere';
+  if(v==='terminale')return 'rub.clsTerminale';
   return 'an.noTarget';
 }
 function paintTypePills(){
@@ -1779,6 +1796,11 @@ buildLvlCarousel('#lvl-override-carousel','#target-override',syncLevelUI);
 buildLvlCarousel('#asg-target-carousel','#asg-target',null);
 buildTypePills('#asg-skill-pills','skill',['','comprehension','expression']);
 buildTypePills('#asg-kind-pills','kind',['','written','oral']);
+/* feat-note-suggest (2026-12-21): the subject's official /20 note-suggestion
+   grid (LVA/LVB × Première/Terminale) — seeds the report's "Note sur 20"
+   selectors, inherited like target_level. */
+buildTypePills('#asg-note-track-pills','note_track',['','LVA','LVB']);
+buildTypePills('#asg-note-classe-pills','note_classe',['','seconde','premiere','terminale']);
 function effectiveTarget(){
   if(!selectedAssignment())return $('#target-level').value;
   return $('#lvl-override').checked?$('#target-override').value:($('#assignment').value&&selectedAssignment()?assignmentLevel():'');
@@ -1839,6 +1861,14 @@ function asgnKindOf(x){
   if(/\bwritten\b/.test(s))return 'written';
   if(/\boral\b/.test(s))return 'oral';
   return null;
+}
+/* feat-note-suggest (2026-12-21): the subject's /20 note-suggestion grid pill
+   (LVA/LVB × Première/Terminale) — shown in the assignments list next to the
+   exercise type, or a muted dash when the subject has no grid yet. */
+function asgnGridPill(x){
+  const trk=x&&x.note_track, cls=x&&x.note_classe;
+  if(!trk&&!cls)return '<span class="muted">—</span>';
+  return `<span class="pill skill" title="${esc(t('assignments.noteGridNote'))}">${trk?esc(trk):'·'}${cls?(' · '+esc(t(cls==='seconde'?'rub.clsSeconde':cls==='premiere'?'rub.clsPremiere':'rub.clsTerminale'))):''}</span>`;
 }
 /* the best-matching rubric for a subject's type: official attestation grid for
    comprehension/expression × written/oral, else the first rubric of the right
@@ -1931,10 +1961,12 @@ function renderAssignmentsTable(){
     const typeCell=(sk||kd)
       ?`<span class="pill skill k-${kd||'unknown'}">${sk?esc(t('skill.'+sk))+' · ':''}${kd?esc(t('mode.'+kd)):'—'}</span>`
       :'<span class="muted">—</span>';
+    const grid=asgnGridPill(x);
     return `<tr>
       <td><b>${esc(x.name)}</b>${x.description?` <span class="muted">— ${esc(x.description)}</span>`:''}</td>
       <td>${x.target_level?levelPill(x.target_level):'<span class="muted">—</span>'}</td>
       <td style="white-space:nowrap">${typeCell}</td>
+      <td style="white-space:nowrap">${grid}</td>
       <td style="max-width:260px">${res}</td>
       <td>${x.submission_count>0
         ?`<button class="btn ghost sm subslink" data-assignsubs="${x.id}" title="${esc(t('asgn.subsTitle'))}">${x.submission_count}</button>`
@@ -1945,7 +1977,7 @@ function renderAssignmentsTable(){
           <button class="btn ghost sm" data-assignuse="${x.id}" title="${esc(t('asgn.use'))}" aria-label="${esc(t('asgn.use'))}">▶</button>
           <button class="btn ghost sm" data-assignedit="${x.id}" title="${esc(t('asgn.edit'))}" aria-label="${esc(t('asgn.edit'))}">✎</button>
           <button class="btn danger sm" data-assigndel="${x.id}" data-name="${esc(x.name)}" title="${esc(t('asgn.del'))}" aria-label="${esc(t('asgn.del'))}">✕</button></td></tr>`;
-  }).join('')||`<tr><td colspan="7" class="muted">${ASSIGNMENTS.length?t('asgn.emptyFiltered'):t('assignments.empty')}</td></tr>`;
+  }).join('')||`<tr><td colspan="8" class="muted">${ASSIGNMENTS.length?t('asgn.emptyFiltered'):t('assignments.empty')}</td></tr>`;
   /* mobile: stacked cards (1 assignment = 1 card), same data-* contract as the
      rows so the delegated click handler works on both — mirrors #hist-cards */
   $('#asg-cards').innerHTML=rows.map(x=>{
@@ -2428,6 +2460,8 @@ function openAssignmentEditor(id){
     $('#asg-target').value=x.target_level||'';
     ASG_TYPEVAL.skill=x.skill||'';
     ASG_TYPEVAL.kind=x.kind||'';
+    ASG_TYPEVAL.note_track=x.note_track||'';
+    ASG_TYPEVAL.note_classe=x.note_classe||'';
     instr=x.instruction||'';doc=x.document_text||'';evaln=x.eval_notes||'';
     resetAssignmentFileUI();assignmentFileboxesFromAssignment(x);
     $('#asg-edit-note').classList.remove('hide');
@@ -2437,6 +2471,7 @@ function openAssignmentEditor(id){
     asgnEditId=null;
     $('#asg-name').value='';$('#asg-target').value='';
     ASG_TYPEVAL.skill='';ASG_TYPEVAL.kind='';
+    ASG_TYPEVAL.note_track='';ASG_TYPEVAL.note_classe='';
     resetAssignmentFileUI();
     $('#asg-edit-note').classList.add('hide');
     $('#asg-add').textContent=t('assignments.addBtn');
@@ -2522,6 +2557,8 @@ $('#asg-add').onclick=async()=>{
     target_level:$('#asg-target').value||'',
     skill:ASG_TYPEVAL.skill||'',
     kind:ASG_TYPEVAL.kind||'',
+    note_track:ASG_TYPEVAL.note_track||'',
+    note_classe:ASG_TYPEVAL.note_classe||'',
     instruction:val('asg-instruction'),
     doc_text:val('asg-doc'),
     eval_notes:val('asg-eval')};
@@ -2540,6 +2577,7 @@ $('#asg-add').onclick=async()=>{
       asgnEditId=null;$('#asg-add').textContent=t('assignments.addBtn');
       $('#asg-name').value='';$('#asg-target').value='';
       ASG_TYPEVAL.skill='';ASG_TYPEVAL.kind='';
+      ASG_TYPEVAL.note_track='';ASG_TYPEVAL.note_classe='';
       ['asg-instruction','asg-doc','asg-eval'].forEach(id=>{const el=$('#'+id);if(el)el.value='';});
       resetAssignmentFileUI();$('#asg-edit-note').classList.add('hide');
       toast('✓');
@@ -2555,6 +2593,7 @@ $('#asg-add').onclick=async()=>{
       const x=await api('/api/assignments',{method:'POST',body:fd});
       $('#asg-name').value='';$('#asg-target').value='';
       ASG_TYPEVAL.skill='';ASG_TYPEVAL.kind='';
+      ASG_TYPEVAL.note_track='';ASG_TYPEVAL.note_classe='';
       ['asg-instruction','asg-doc','asg-eval'].forEach(id=>{const el=$('#'+id);if(el)el.value='';});
       resetAssignmentFileUI();
       /* await the list refresh BEFORE pointing #assignment at the new row:
@@ -3863,9 +3902,9 @@ function renderAttCard(d,P){
       <div class="card note20-card" style="background:transparent">
       <div class="row" style="gap:14px;flex-wrap:wrap;align-items:center">
         <label style="font-size:13px">${t('rub.convClass')}
-          <select class="n20-classe"><option value="premiere" ${d.note20&&d.note20.classe==='premiere'?'selected':''}>Première</option><option value="terminale" ${d.note20&&d.note20.classe==='terminale'?'selected':''}>Terminale</option></select></label>
+          <select class="n20-classe"><option value="seconde" ${note20Sel(d,'classe','seconde')}>Seconde</option><option value="premiere" ${note20Sel(d,'classe','premiere')}>Première</option><option value="terminale" ${note20Sel(d,'classe','terminale')}>Terminale</option></select></label>
         <label style="font-size:13px">${t('rub.convTrack')}
-          <select class="n20-track"><option value="LVA" ${d.note20&&d.note20.track==='LVA'?'selected':''}>LVA</option><option value="LVB" ${d.note20&&d.note20.track==='LVB'?'selected':''}>LVB</option></select></label>
+          <select class="n20-track"><option value="LVA" ${note20Sel(d,'track','LVA')}>LVA</option><option value="LVB" ${note20Sel(d,'track','LVB')}>LVB</option></select></label>
         <label style="font-size:14px;font-weight:600">${t('rep.note20')}
           <input class="n20-in" type="number" min="0" max="45" step="0.5" placeholder="0–20" value="${(d.note20&&d.note20.note!=null?d.note20.note:'')}" style="width:96px;font-size:16px;font-weight:700;padding:6px 8px"></label>
         <div class="n20-res" style="font-size:14px"></div>
