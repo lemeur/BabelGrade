@@ -8,6 +8,37 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-21 — Modale de détail sujet : les pièces jointes PDF/consignes rendues correctement (branch `fix/subject-detail-attachments`)
+
+Bug signalé par Tibo : dans la visualisation d'un sujet déjà créé (modale de
+détail), les pièces jointes (énoncé, consignes) ne s'affichaient pas, alors
+qu'une évaluation issue de l'historique les montrait bien.
+
+- **Racine 1 : les PDF étaient poussés dans le media list `<img>`** — `renderAssignmentDetail`
+  mettait `instruction_pdf_name` / `document_pdf_name` / `eval_notes_pdf_name`
+  dans `media[]` qui ne sait dessiner que des `<img>` (et des 🎧 audio).
+  Chromium ne peut pas peindre un PDF dans une `<img>` → vignettes vides /
+  image cassée. C'est exactement l'effet « pièces jointes disparues » car
+  l'historique d'évaluation, lui, rend les PDF en liens 📄 + pages JPEG
+  (comportement correct, non touché).
+- **Racine 2 : `eval_notes_photo_names` et `eval_notes_pdf_page_names` n'étaient
+  jamais ajoutés au media list** — les photos de consignes d'évaluation et les
+  pages JPEG du PDF de consignes étaient silencieusement absentes de la modale.
+- **Fix** (`static/app.js`, bloc media de `renderAssignmentDetail`) :
+  - helper `mediaItem(p)` : audio → 🎧 lien (inchangé) ; **PDF → lien texte
+    📄** `a.res` (plus de `<img src="*.pdf">`) ; images → vignette `<img>`
+    (inchangé).
+  - `eval_notes_pdf_page_names` + `eval_notes_photo_names` désormais poussés
+    dans `media[]`.
+- **Test** `tests/test_p21_subject_detail_attachments.py` (11 checks) : subject
+  seedé via in-browser FormData (PDF énoncé + 2 photos + PDF consignes + 2
+  photos), assertions DOM sur la modale : aucun PDF en `<img>`, les 2 PDF en
+  liens 📄, les 4 photos en vignettes chargées (`naturalWidth>0`), 6 items au
+  total. **11/11 PASS** (+ smoke `test_smoke_assignments.py` 30/30, `test_p3_ergo.py`
+  24/26 — les 2 échecs p3 (`td.noMedia` bare row) sont **préexistants** et
+  reproduisent aussi sans le fix : le sélecteur `td:nth-child(4)` pointe sur
+  une colonne inexistante depuis l'élargissement de la table à 8 colonnes).
+
 ## 2026-12-21 — Grille de note /20 portée au sujet (LVA/LVB × Seconde/Première/Terminale, branch `feat-note-suggest`)
 
 La suggestion de note /20 (chunk précédent) dépendait de la grille LVA/LVB ×

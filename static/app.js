@@ -2170,18 +2170,24 @@ function renderAssignmentDetail(x){
   if(x.document_text)body+=`<div class="m-row"><b>${t('td.doc')}</b><pre>${esc(x.document_text)}</pre></div>`;
   if(x.eval_notes)body+=`<div class="m-row"><b>${t('td.eval')}</b><pre>${esc(x.eval_notes)}</pre></div>`;
   const media=[];
+  const isAudio=p=>p.endsWith('.mp3')||p.endsWith('.ogg')||p.endsWith('.wav')||p.endsWith('.m4a')||p.endsWith('.aac')||p.endsWith('.flac');
+  const isPdf=p=>p.endsWith('.pdf');
+  const mediaItem=p=>{
+    if(isAudio(p))return `<a class="res" href="/api/files/${p}" target="_blank" rel="noopener">🎧 ${esc(p)}</a>`;
+    if(isPdf(p))return `<a class="res" href="/api/files/${p}" target="_blank" rel="noopener">📄 ${esc(t('td.pdf'))} · ${esc(p)}</a>`;
+    return `<a href="/api/files/${p}" target="_blank" rel="noopener"><img src="/api/files/${p}" style="width:110px;height:84px;object-fit:cover;border:1px solid var(--line);border-radius:6px;display:block"></a>`;
+  };
   if(x.instruction_pdf_name)media.push(x.instruction_pdf_name);
   if(x.document_pdf_name)media.push(x.document_pdf_name);
   (x.document_pdf_page_names||[]).forEach(p=>media.push(p));
   (x.instruction_photo_names||[]).forEach(p=>media.push(p));
   (x.document_photo_names||[]).forEach(p=>media.push(p));
   if(x.eval_notes_pdf_name)media.push(x.eval_notes_pdf_name);
+  (x.eval_notes_pdf_page_names||[]).forEach(p=>media.push(p));
+  (x.eval_notes_photo_names||[]).forEach(p=>media.push(p));
   if(x.document_audio_name)media.push(x.document_audio_name);
   if(media.length)body+=`<div class="m-row"><b>Files</b><div style="display:flex;flex-wrap:wrap;gap:8px">${
-    media.map(p=>p.endsWith('.mp3')||p.endsWith('.ogg')||p.endsWith('.wav')||p.endsWith('.m4a')||p.endsWith('.aac')||p.endsWith('.flac')
-      ?`<a class="res" href="/api/files/${p}" target="_blank" rel="noopener">🎧 ${esc(p)}</a>`
-      :`<a href="/api/files/${p}" target="_blank" rel="noopener"><img src="/api/files/${p}" style="width:110px;height:84px;object-fit:cover;border:1px solid var(--line);border-radius:6px;display:block"></a>`
-    ).join('')}</div></div>`;
+    media.map(mediaItem).join('')}</div></div>`;
   $('#asgd-body').innerHTML=body||'<div class="muted">—</div>';
   $('#asgd-use').onclick=()=>{
     $('#assignment').value=String(x.id);syncAssignmentForm();
