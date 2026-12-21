@@ -1,0 +1,306 @@
+"""doc-extract-cache (2026-12-21) — in-process test, LLM mocked.
+
+A subject whose source document is photos (or a scanned PDF) used to ship
+the RAW images to the LLM on EVERY evaluation. This feature breaks the
+loop: ONE `doc_extract` job transcribes the material and caches the text
+on the assignment row; every evaluation then reads the cached text.
+
+Exercised here (fresh DB, mock LLM, job workers in-process):
+  * migration v6 — assignments.doc_extract_json / doc_view_mode present,
+    schema version 6, verify() healthy;
+  * jobs.doc_material_fingerprint — stable, changes with the material;
+  * media._assignment_context_from_assignment — cache feeds the prompt
+    text (photos dropped), view-mode 'photos' keeps the photos, no cache
+    = unchanged;
+  * jobs.chain_doc_extract — no-op without images / with fresh cache,
+    enqueues otherwise;
+  * HTTP — POST /api/assignments/{id}/doc-extract (job handle, 404, 422),
+    PUT doc-view-mode (toggle + 422), GET doc-extract (status read);
+  * end-to-end: an analyze job reads the CACHED TEXT and sends only the
+    student's copy photo (not the document photos).
+
+Run:  python3 tests/test_doc_extract_cache.py   (in-process, CI suite)
+"""
+import asyncio
+import json
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import mock_llm_server as mms
+mock = mms.MockLLMServer().start()
+import os
+os.environ["BABELGRADE_LLM_BASE"] = mock.base_url
+os.environ["BABELGRADE_LLM_MODEL"] = "mock-llm"
+
+TMP = Path(tempfile.mkdtemp(prefix="bg_docx_"))
+import app.db as db
+db.DB_PATH = TMP / "test.db"
+
+import app.config as cfg
+cfg.UPLOAD_DIR = TMP / "uploads"
+cfg.UPLOAD_DIR.mkdir(parents=True)
+
+import app.main as app_main
+from fastapi.testclient import TestClient
+
+app = app_main.app
+
+RESULTS = []
+
+
+def check(name, cond, extra=""):
+    RESULTS.append((name, bool(cond)))
+    print(("PASS " if cond else "FAIL ") + name
+          + (f"  [{extra}]" if extra and not cond else ""))
+
+
+def poll_job(client, job_id, timeout=60.0):
+    t0 = time.time()
+    last = None
+    while time.time() - t0 < timeout:
+        r = client.get(f"/api/jobs/{job_id}")
+        last = r.json()
+        if last.get("status") in ("done", "error", "cancelled"):
+            return last
+        time.sleep(0.2)
+    return last
+
+
+def fake_photo(name):
+    # minimal valid 1x1 JPEG (the mock LLM never decodes it; the job worker
+    # only re-encodes it to a data-URL)
+    p = cfg.UPLOAD_DIR / name
+    p.write_bytes(
+        b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+        + b"\xff\xdb\x00\x43\x00" + b"\x08" * 64
+        + b"\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x01\x00\xff\xc1\x00"
+        + b"\x10\x08\x00\x01\x00\x01\x05\x11\x00\xff\xda\x00\x08\x01\x01\x00"
+        + b"\x00\x3f\x00\x7b\x40\xff\xd9"
+    )
+    return name
+
+
+with TestClient(app, raise_server_exceptions=True) as c1:
+    r = c1.post("/api/auth/register",
+                json={"username": "tibo", "password": "tibo-test-pw-1"})
+    check("register user", r.status_code == 200, r.text)
+
+    # ---------------------------------------------------------- 1. migration
+    from app.db import migrations as mig
+    check("1. schema version is 6", mig.SCHEMA_VERSION == 6,
+          str(mig.SCHEMA_VERSION))
+    st = mig.registry_state(db._conn())
+    check("1. all migrations applied", st.get("complete") is True, str(st))
+    with db.db_tx() as c:
+        cols = {r[1] for r in c.execute("PRAGMA table_info(assignments)")}
+    check("1. doc_extract_json column present", "doc_extract_json" in cols)
+    check("1. doc_view_mode column present", "doc_view_mode" in cols)
+    rep = db.verify(db._conn())
+    check("1. verify() healthy", rep["ok"], str(rep.get("blocking")))
+
+    from app import media, jobs as app_jobs
+
+    # --------------------------------------------------- 2. fingerprint
+    base = {"instruction_photo_names": ["i1.jpg"],
+            "document_photo_names": ["d1.jpg", "d2.jpg"],
+            "document_pdf_page_names": []}
+    fp0 = app_jobs.doc_material_fingerprint(base)
+    check("2. fingerprint deterministic",
+          fp0 == app_jobs.doc_material_fingerprint(base))
+    other = dict(base, document_photo_names=["d3.jpg"])
+    check("2. fingerprint changes with material",
+          app_jobs.doc_material_fingerprint(other) != fp0)
+
+    # --------------------------------------- 3. context from assignment
+    a_plain = {"name": "x", "instruction": "", "document_text": "",
+               "document_photo_names": [fake_photo("doc-1.jpg")],
+               "doc_view_mode": None}
+    ctx = media._assignment_context_from_assignment(a_plain)
+    check("3. no cache -> photos re-attached",
+          len(ctx["document_photo_urls"]) == 1 and ctx["doc_extract"] is None)
+
+    cache_blob = {"text": "CACHED DOC TEXT", "material_fp": 1,
+                  "warnings": [], "extracted_at": "now", "model": "mock"}
+    a_cached = dict(a_plain, doc_extract_json=json.dumps(cache_blob))
+    ctx = media._assignment_context_from_assignment(a_cached)
+    check("3. cache -> text in prompt", "CACHED DOC TEXT" in ctx["document_text"])
+    check("3. cache -> photos NOT attached",
+          not ctx["document_photo_urls"] and not ctx["document_images"])
+    check("3. cache object carried", ctx["doc_extract"] == cache_blob)
+
+    a_photos = dict(a_cached, doc_view_mode="photos")
+    ctx = media._assignment_context_from_assignment(a_photos)
+    check("3. view-mode photos -> photos attached again",
+          len(ctx["document_photo_urls"]) == 1 and ctx["doc_extract"] is None)
+
+    a_mixed = dict(a_cached, document_text="BASE TEXT")
+    ctx = media._assignment_context_from_assignment(a_mixed)
+    check("3. base text + cache both present",
+          "BASE TEXT" in ctx["document_text"]
+          and "CACHED DOC TEXT" in ctx["document_text"])
+
+    # --------------------------------------------- 4. chain_doc_extract
+    # text-only subject -> never enqueues
+    r = c1.post("/api/assignments", data={"name": "texte seul",
+                                          "doc_text": "un document en texte"})
+    asg_text = r.json()
+    check("4. text-only subject created", r.status_code == 200, r.text)
+    check("4. no extract job for text-only subject",
+          app_jobs.chain_doc_extract(asg_text["id"]) is None)
+    r = c1.get(f"/api/assignments/{asg_text['id']}/doc-extract")
+    check("4. status: has_images false for text-only",
+          r.json()["has_images"] is False, r.text)
+
+    # photos subject -> enqueued on create
+    r = c1.post("/api/assignments",
+                data={"name": "doc en photos"},
+                files=[("doc_photos", ("d1.jpg", fake_photo("doc-1.jpg"),
+                                       "image/jpeg")),
+                       ("doc_photos", ("d2.jpg", fake_photo("doc-2.jpg"),
+                                       "image/jpeg"))])
+    asg_img = r.json()
+    asg_id = asg_img["id"]
+    check("4. photos subject created", r.status_code == 200, r.text)
+    js = c1.get("/api/jobs", params={"limit": 200}).json()["jobs"]
+    de = [j for j in js if j.get("kind") == "doc_extract"
+          and (j.get("payload") or {}).get("assignment_id") == asg_id]
+    check("4. extraction enqueued on create", len(de) == 1, str(de))
+    jfin = poll_job(c1, de[0]["id"]) if de else {}
+    check("4. extraction job done", jfin.get("status") == "done",
+          jfin.get("error") or str(jfin.get("status")))
+    r = c1.get(f"/api/assignments/{asg_id}/doc-extract")
+    cache1 = r.json()["cache"]
+    check("4. cache written on the assignment",
+          cache1 and "MOCK SOURCE DOCUMENT TEXT" in cache1["text"],
+          str(cache1)[:200])
+    check("4. cache material fp matches",
+          cache1.get("material_fp")
+          == app_jobs.doc_material_fingerprint(asg_img))
+    check("4. no running job after done", r.json()["running_job"] is None)
+    check("4. idempotent: same material -> no new job",
+          app_jobs.chain_doc_extract(asg_id) is None)
+    # re-extract endpoint: wipes the cache, enqueues a fresh pass
+    r = c1.post(f"/api/assignments/{asg_id}/doc-extract")
+    check("4. re-extract returns a job handle", r.status_code == 200
+          and r.json().get("job_id"), r.text)
+    js = c1.get("/api/jobs", params={"limit": 200}).json()["jobs"]
+    de2 = [j for j in js if j.get("kind") == "doc_extract"
+           and (j.get("payload") or {}).get("assignment_id") == asg_id]
+    jfin2 = poll_job(c1, max(j["id"] for j in de2))
+    check("4. re-extraction done", jfin2.get("status") == "done",
+          jfin2.get("error") or str(jfin2.get("status")))
+
+    # --------------------------------------------- 5. view mode endpoint
+    r = c1.put(f"/api/assignments/{asg_id}/doc-view-mode",
+               data={"mode": "photos"})
+    check("5. switch to photos", r.status_code == 200
+          and r.json()["doc_view_mode"] == "photos", r.text)
+    ctx = media._assignment_context_from_assignment(r.json())
+    check("5. photos mode re-attaches photos",
+          len(ctx["document_photo_urls"]) == 2)
+    r = c1.put(f"/api/assignments/{asg_id}/doc-view-mode",
+               data={"mode": "text"})
+    check("5. switch back to text", r.status_code == 200
+          and r.json()["doc_view_mode"] == "text")
+    r = c1.put(f"/api/assignments/{asg_id}/doc-view-mode",
+               data={"mode": "bogus"})
+    check("5. bogus mode -> 422", r.status_code == 422)
+    r = c1.put("/api/assignments/99999/doc-view-mode", data={"mode": "text"})
+    check("5. unknown assignment -> 404", r.status_code == 404)
+
+    # --------------------------------------------- 6. re-extract guards
+    r = c1.post("/api/assignments/99999/doc-extract")
+    check("6. re-extract unknown -> 404", r.status_code == 404)
+    r = c1.post(f"/api/assignments/{asg_text['id']}/doc-extract")
+    check("6. re-extract text-only -> 422", r.status_code == 422, r.text)
+
+    # ------------------- 7. end-to-end: an evaluation reads the cache
+    copy = fake_photo("copy-7.jpg")
+    r = c1.post("/api/analyze",
+                data={"kind": "written", "rubric_id": "att-exp-ecrite",
+                      "assignment_id": asg_id, "target_level": "B1"},
+                files=[("images", ("page1.jpg", copy, "image/jpeg"))])
+    check("7. analyze enqueued", r.status_code == 200, r.text)
+    handle = r.json()
+    jfin = poll_job(c1, handle["job_id"], timeout=90)
+    check("7. analyze job done", jfin.get("status") == "done",
+          jfin.get("error") or str(jfin.get("status")))
+    # the mock LLM's recorded prompt must carry the CACHED document text
+    # and hold only ONE image (the student's copy) — not the two doc photos
+    analyze_reqs = [b for b in mms.REQUEST_LOG
+                    if "RUBRIC: Attestation" in mms.user_text_of(b)]
+    req = analyze_reqs[-1] if analyze_reqs else {}
+    utext = mms.user_text_of(req)
+    n_imgs = sum(1 for m in req.get("messages", [])
+                 if isinstance(m.get("content"), list)
+                 for p in m["content"] if p.get("type") == "image_url")
+    check("7. cached doc text in the evaluation prompt",
+          "MOCK SOURCE DOCUMENT TEXT" in utext, utext[:200])
+    check("7. only the student's copy photo sent (1 image)",
+          n_imgs == 1, str(n_imgs))
+    sub = db.get_submission(handle["submission_id"])
+    ctx_json = sub.get("context") or {}
+    check("7. submission context snapshot stays name-based",
+          "document_photo_names" in ctx_json
+          and not ctx_json.get("document_photo_urls"))
+
+    # ------------------- 8. runner edge cases
+    # no image material between enqueue and run -> done + skipped
+    r = c1.post("/api/assignments", data={"name": "sans image"})
+    asg_noimg = r.json()
+    with db.db_tx() as c:
+        jid = c.execute(
+            "INSERT INTO jobs (kind,status,payload_json,created_at,owner_id) "
+            "VALUES ('doc_extract','queued','{}','2026-01-01',1)").lastrowid
+        c.commit()
+    js_obj = app_jobs._new_stream(jid)
+    asyncio.run(app_jobs._run_doc_extract(
+        jid, js_obj, {"assignment_id": asg_noimg["id"]}))
+    j = db.job_get(jid)
+    check("8. no-image run finalizes done (skipped)",
+          j["status"] == "done", str(j.get("error")))
+
+    # empty LLM text -> the runner raises (the cache must never hold empties)
+    with db.db_tx() as c:
+        jid2 = c.execute(
+            "INSERT INTO jobs (kind,status,payload_json,created_at,owner_id) "
+            "VALUES ('doc_extract','queued','{}','2026-01-01',1)").lastrowid
+        c.commit()
+    import app.llm_client as lc
+    real_chat = lc.chat
+    lc.chat = lambda *a, **k: {"content": "", "usage": {}, "raw": {},
+                               "truncated": False}
+    raised = False
+    try:
+        asyncio.run(app_jobs._run_doc_extract(
+            jid2, app_jobs._new_stream(jid2),
+            {"assignment_id": asg_id}))
+    except ValueError:
+        raised = True
+    finally:
+        lc.chat = real_chat
+    check("8. empty extraction reply raises", raised)
+    a2 = db.get_assignment(asg_id)
+    check("8. previous cache kept on failure",
+          a2.get("doc_extract_json") is not None)
+
+    # ------------------- 9. class-insight prompt reads the cache
+    from app import assess
+    a = db.get_assignment(asg_id)
+    msgs = assess.build_class_insight_messages(
+        assignment=a, stats={"evaluations": 1, "by_class": [],
+                             "evaluations_detail": []})
+    user_txt = msgs[-1]["content"]
+    check("9. stats prompt carries the cached document text",
+          "MOCK SOURCE DOCUMENT TEXT" in user_txt, user_txt[:200])
+
+    # ------------------------------------------------------------- summary
+    n_fail = sum(1 for _, ok in RESULTS if not ok)
+    print(f"\n{len(RESULTS) - n_fail}/{len(RESULTS)} checks passed")
+    sys.exit(1 if n_fail else 0)

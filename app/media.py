@@ -316,7 +316,17 @@ def _assignment_context_from_assignment(assignment: dict) -> dict | None:
     """Rebuild the assignment-context dict (as consumed by assess.build_messages)
     from a stored assignment row, re-attaching image data-URLs from the files
     saved in uploads.
-    """
+
+    doc-extract-cache (2026-12-21): when the subject carries a source-document
+    text cache (``doc_extract_json``) AND its view mode is not "photos", the
+    cached TEXT replaces the document photos / scanned-PDF pages in the
+    prompt — the same content, without re-reading the images on every
+    evaluation. The teacher's "photos" escape hatch (doc_view_mode='photos')
+    restores the pre-feature behaviour verbatim. The cache only covers what
+    the doc_extract job actually read: the instruction + document source
+    photos and the scanned-PDF pages; evaluation-instruction photos are never
+    cached (they are repères for the teacher, small, and the cache is about
+    the source document)."""
     def data_url_from_names(names: list) -> list:
         out = []
         for name in (names or []):
@@ -328,8 +338,21 @@ def _assignment_context_from_assignment(assignment: dict) -> dict | None:
 
     instruction = (assignment.get("instruction") or "").strip()
     doc_text = (assignment.get("document_text") or "").strip()
-    doc_pdf_pages = data_url_from_names(assignment.get("document_pdf_page_names") or [])
-    doc_photos = data_url_from_names(assignment.get("document_photo_names") or [])
+    view_photos = (assignment.get("doc_view_mode") or "text") == "photos"
+    doc_extract = None
+    if not view_photos:
+        try:
+            doc_extract = (json.loads(assignment["doc_extract_json"])
+                           if assignment.get("doc_extract_json") else None)
+        except Exception:
+            doc_extract = None
+    cached_doc = ((doc_extract or {}).get("text") or "").strip()
+    if cached_doc and not view_photos:
+        doc_text = (doc_text + "\n\n" + cached_doc).strip()
+    doc_pdf_pages = [] if (cached_doc and not view_photos) \
+        else data_url_from_names(assignment.get("document_pdf_page_names") or [])
+    doc_photos = [] if (cached_doc and not view_photos) \
+        else data_url_from_names(assignment.get("document_photo_names") or [])
     instr_photos = data_url_from_names(assignment.get("instruction_photo_names") or [])
     if not (instruction or doc_text or doc_pdf_pages or doc_photos or instr_photos):
         return None
@@ -348,6 +371,7 @@ def _assignment_context_from_assignment(assignment: dict) -> dict | None:
         "document_pdf_page_names": assignment.get("document_pdf_page_names") or [],
         "instruction_photo_names": assignment.get("instruction_photo_names") or [],
         "document_photo_names": assignment.get("document_photo_names") or [],
+        "doc_extract": doc_extract,
     }
 
 

@@ -2169,6 +2169,27 @@ function renderAssignmentDetail(x){
   if(x.instruction)body+=`<div class="m-row"><b>${t('td.instr')}</b><pre>${esc(x.instruction)}</pre></div>`;
   if(x.document_text)body+=`<div class="m-row"><b>${t('td.doc')}</b><pre>${esc(x.document_text)}</pre></div>`;
   if(x.eval_notes)body+=`<div class="m-row"><b>${t('td.eval')}</b><pre>${esc(x.eval_notes)}</pre></div>`;
+  /* doc-extract-cache (2026-12-21): source-document reading status + the
+     text|photos view switch. Only rendered when the subject actually
+     carries extractable image material (doc photos / instruction photos /
+     scanned-PDF pages). */
+  const _hasDocImgs=(x.document_photo_names&&x.document_photo_names.length)
+    ||(x.instruction_photo_names&&x.instruction_photo_names.length)
+    ||(x.document_pdf_page_names&&x.document_pdf_page_names.length);
+  if(_hasDocImgs){
+    body+=`<div class="m-row" id="asgd-docx" style="border-top:1px solid var(--line);padding-top:10px">
+      <b>📖 ${esc(t('td.docx'))}</b>
+      <div class="muted" style="font-size:.85em;margin:4px 0">${esc(t('td.docxHint'))}</div>
+      <div id="asgd-docx-state" class="muted">…</div>
+      <div style="margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span style="font-size:.85em;color:var(--muted,#888)">${esc(t('td.docxMode'))}</span>
+        <label style="font-size:.9em;cursor:pointer"><input type="radio" name="asgd-docx-mode" value="text" id="asgd-docx-mode-text"> ${esc(t('td.docxModeText'))}</label>
+        <label style="font-size:.9em;cursor:pointer"><input type="radio" name="asgd-docx-mode" value="photos" id="asgd-docx-mode-photos"> ${esc(t('td.docxModePhotos'))}</label>
+        <button class="btn sm ghost" id="asgd-docx-re">↻ ${esc(t('td.docxRe'))}</button>
+      </div>
+      <div id="asgd-docx-text" class="hide" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--panel);white-space:pre-wrap;font-size:.85em"></div>
+    </div>`;
+  }
   const media=[];
   const isAudio=p=>p.endsWith('.mp3')||p.endsWith('.ogg')||p.endsWith('.wav')||p.endsWith('.m4a')||p.endsWith('.aac')||p.endsWith('.flac');
   const isPdf=p=>p.endsWith('.pdf');
@@ -2211,7 +2232,81 @@ function renderAssignmentDetail(x){
   };
   sbtn.onclick=()=>{$('#asgd-stats').classList.contains('hide')?showStats():hideStats();};
   $('#asgd-edit').onclick=()=>openAssignmentEditor(x.id);
+  /* doc-extract-cache: wire the source-document reading block (status
+     poll + text|photos toggle + re-extract). No-op when the subject has
+     no image material (the block was not rendered). */
+  const docxWrap=$('#asgd-docx');
+  if(docxWrap)asgnDocxWire(x);
 }
+/* ---------------- doc-extract-cache block (2026-12-21) ----------------
+   Source-document reading: ONE LLM pass caches the document text; every
+   evaluation reads the cache. This block shows the cache state, the
+   text|photos view switch (the teacher's escape hatch) and the
+   re-extract button. Polls the read-only status endpoint while an
+   extraction is queued/running; re-renders the state when it lands. */
+let _docxPoll=null,_docxPollFor='';
+function asgnDocxWire(x){
+  const asgnId=String(x.id);
+  const stateEl=$('#asgd-docx-state'),txtEl=$('#asgd-docx-text');
+  const rText=$('#asgd-docx-mode-text'),rPhoto=$('#asgd-docx-mode-photos');
+  const paint=async()=>{
+    let st;
+    try{st=await api('/api/assignments/'+asgnId+'/doc-extract');}
+    catch(e){stateEl.textContent='…';return;}
+    const cache=st.cache||null;
+    const running=st.running_job||null;
+    let line='';
+    if(running)line=t('td.docxRunning');
+    else if(cache&&(cache.text||'').trim())line=t('td.docxReady');
+    else line=t('td.docxNone');
+    stateEl.textContent=line;
+    stateEl.style.color=running?'var(--warn,#d97706)':'inherit';
+    if(cache&&(cache.warnings||[]).length)
+      stateEl.textContent+=' '+esc(t('td.docxWarn'))+esc(cache.warnings.join(' · '));
+    if(cache&&(cache.text||'').trim()){
+      txtEl.textContent=cache.text;
+      txtEl.classList.remove('hide');
+    }else txtEl.classList.add('hide');
+    const mode=st.mode||'text';
+    if(rText)rText.checked=(mode!=='photos');
+    if(rPhoto)rPhoto.checked=(mode==='photos');
+    if(running){
+      /* poll every 4 s until the extraction job leaves the queue */
+      if(_docxPoll)clearInterval(_docxPoll);
+      _docxPollFor=asgnId;
+      _docxPoll=setInterval(async()=>{
+        if(_docxPollFor!==asgnId){asgnDocxStopPoll();return;}
+        try{
+          const s2=await api('/api/assignments/'+asgnId+'/doc-extract');
+          if(!s2.running_job)asgnDocxStopPoll();
+        }catch(e){}
+        paint();
+      },4000);
+    }
+  };
+  const setMode=async(mv)=>{
+    try{
+      await api('/api/assignments/'+asgnId+'/doc-view-mode',
+        {method:'PUT',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+         body:'mode='+encodeURIComponent(mv)});
+      toast('✓ '+(mv==='photos'?t('td.docxModePhotos'):t('td.docxModeText')));
+      paint();
+    }catch(e){toast('✕ '+e.message,5000);}
+  };
+  if(rText)rText.onchange=()=>setMode('text');
+  if(rPhoto)rPhoto.onchange=()=>setMode('photos');
+  $('#asgd-docx-re').onclick=async()=>{
+    const b=$('#asgd-docx-re');b.disabled=true;
+    try{
+      await api('/api/assignments/'+asgnId+'/doc-extract',{method:'POST'});
+      toast('↻ '+t('td.docxRe'));
+      paint();
+    }catch(e){toast('✕ '+e.message,5000);}
+    finally{b.disabled=false;}
+  };
+  paint();
+}
+function asgnDocxStopPoll(){if(_docxPoll){clearInterval(_docxPoll);_docxPoll=null;_docxPollFor='';}}
 /* ---------------- assignment stats (2026-10-11) ----------------
    GET /api/assignments/{id}/stats → per-class tables: one row per criterion
    + a highlighted global row. Each row carries the level distribution as a
@@ -2451,7 +2546,7 @@ function statAiFollow(id,jobId){
       STATAI.run=null;statAiRender(id,'idle');
     }});
 }
-function closeAssignmentDetail(){$('#assignment-detail-overlay').classList.add('hide');TDB=null;}
+function closeAssignmentDetail(){asgnDocxStopPoll();$('#assignment-detail-overlay').classList.add('hide');TDB=null;}
 /* assignment editor modal (create / edit) — shared by "New task", the ✎ row button
    and the "Edit" button inside the details modal */
 function openAssignmentEditor(id){

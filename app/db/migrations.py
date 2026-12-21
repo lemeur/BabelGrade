@@ -150,12 +150,42 @@ def _apply_v5(conn: "sqlite3.Connection | _eng.PGConn") -> None:
         conn.execute("ALTER TABLE assignments ADD COLUMN note_classe TEXT")
 
 
+def _apply_v6(conn: "sqlite3.Connection | _eng.PGConn") -> None:
+    """Assignment source-document text cache (2026-12-21, doc-extract-cache).
+
+    A subject whose source document is photos (or a scanned PDF / instruction
+    photos) used to ship the RAW PHOTOS to the LLM on EVERY evaluation — one
+    full vision re-read of the same material per student. Two additive
+    columns on `assignments` break that loop:
+
+    - `doc_extract_json`: ONE LLM pass (the `doc_extract` job) transcribes the
+      source document into text once; every evaluation then reads this cache
+      instead of the photos. Shape:
+      {"text": str, "sources": ["instruction_photos", "document_photos",
+      "document_pdf_pages"], "photo_names": {slot: [names…]},
+       "extracted_at": iso, "model": str}
+      (NULL when the subject has no document photos/scanned PDF to extract.)
+    - `doc_view_mode`: "text" (default — use the cached text at evaluation) |
+      "photos" (force the raw photos, pre-feature behaviour — the quality
+      escape hatch). NULL/"text" = text cache.
+
+    Both additive (ADD COLUMN) — safe without a hard snapshot; a fresh DB
+    already has them from the CREATE TABLE DDL, so this apply is a no-op
+    there and only stamps the registry row."""
+    cols = _d.table_columns(conn, "assignments", _eng.IS_SQLITE)
+    if "doc_extract_json" not in cols:
+        conn.execute("ALTER TABLE assignments ADD COLUMN doc_extract_json TEXT")
+    if "doc_view_mode" not in cols:
+        conn.execute("ALTER TABLE assignments ADD COLUMN doc_view_mode TEXT")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline-2026-12-05", _apply_v1),
     Migration(2, "batch-eval-submissions-classroom-and-match", _apply_v2),
     Migration(3, "users-role-admin", _apply_v3),
     Migration(4, "data-imports-registry", _apply_v4),
     Migration(5, "assignments-note-suggest-grid", _apply_v5),
+    Migration(6, "assignments-doc-extract-cache", _apply_v6),
     # M003+ : chaque future migration = une entrée ici (apply idempotent
     # et convergent, même transaction que la ligne de registre).
     # Marquer `destructive=True` tout rebuild/rewrite de données.

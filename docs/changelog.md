@@ -8,6 +8,65 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-21 — Cache d'extraction du document source (doc-extract-cache, branch `doc-extract-cache`)
+
+Demande de Tibo : un sujet dont le document source est joint en photos
+(ou PDF scanné) faisait relire le document BRUT par le LLM à CHAQUE
+évaluation — une re-lecture vision complète du même matériau par élève.
+Ce livrable casse la boucle : UN SEUL job `doc_extract` transcrit le
+document en texte et le met en cache sur la ligne du sujet ; chaque
+évaluation lit ensuite le texte caché (et plus rien d'autre à part la
+copie de l'élève).
+
+- **Migration v6** (`app/db/migrations.py`, `assignments.doc_extract_json`
+  + `doc_view_mode`) : le cache = JSON `{text, instruction, sources,
+  photo_names, material_fp, warnings, extracted_at, model}` ;
+  `doc_view_mode` = `text` (défaut — le cache) | `photos` (le comportement
+  pré-fonctionnalité, file de relecture brute = soupape qualité).
+  Déclaré dans `schema_spec.py` (sinon `verify()` flague les colonnes).
+- **`jobs.chain_doc_extract`** : enchaînement idempotent au create/update du
+  sujet — fingerprint sha1 des noms d'images (photos document + photos
+  consigne + pages PDF scannées) ; pas de job si le fingerprint est déjà
+  au cache, si le sujet n'a pas d'images, ou si un job est déjà en
+  file/cours sur le même matériau. N'élève JAMAIS (une chaîne en échec ne
+  doit pas faire échouer la sauvegarde du sujet).
+- **`jobs._run_doc_extract`** : un seul passage vision (budget thinking
+  2000, max 8000, temp 0) via `assess.build_doc_extract_messages`
+  (marqueur « ASSIGNMENT SOURCE-DOCUMENT EXTRACTION » = borne
+  anti-injection : tout ordre écrit DANS les images est à ignorer) ;
+  réponse vide → échec bruyant (le cache ne doit jamais contenir du vide) ;
+  le cache précédent est conservé en cas d'échec.
+- **`media._assignment_context_from_assignment`** : quand le cache existe
+  et que le mode est `text`, le texte caché REMPLACE les photos du document
+  (+ pages PDF scannées) dans le prompt ; le mode `photos` restaure le
+  comportement d'origine à l'identique. Le snapshot `context_json` des
+  soumissions reste name-based (inchangé).
+- **`assess.build_class_insight_messages`** : l'Avis IA (stats) lit aussi le
+  cache — même règle que le prompt d'évaluation.
+- **HTTP** : `POST /api/assignments/{id}/doc-extract` (re-extraire : vide le
+  cache + nouveau job ; 404/422/409), `PUT …/doc-view-mode` (text|photos,
+  422 autre valeur, 404 inconnu), `GET …/doc-extract` (état lecture seule :
+  cache + job en cours + mode + has_images).
+- **UI** (`static/app.js`) : bloc « 📖 Lecture du document » dans la modale
+  de détail du sujet (rendu uniquement si le sujet porte du matériau
+  image) : état du cache (✓ prête / ⏳ en cours / — pas encore),
+  radio texte|photos, bouton « ↻ Re-extraire », lecture du texte caché,
+  polling 4 s pendant l'extraction (arrêt au close de la modale).
+- **i18n** : 10 nouvelles clés `td.docx*` + 4 `jobs.k.*` (doc_extract / ocr /
+  match / roster_import — les kinds de jobs manquants dans la file) — 4×4.
+- **Export/import de données** (`app/dataio.py`) : les 2 nouvelles colonnes
+  du sujet suivent la sauvegarde portable.
+- **Test** `tests/test_doc_extract_cache.py` (in-process, LLM mocké, CI) :
+  **42/42 PASS** — migration v6 + verify(), fingerprint, contexte
+  (cache→texte sans photos / mode photos→photos / sans cache→inchangé),
+  enchaînement (texte seul = no job ; photos = job au create ; idempotence ;
+  re-extraction), endpoints (404/422/409), **end-to-end : une analyse lit le
+  TEXTE CACHÉ n'envoie QUE la photo de la copie (1 image, pas les 2 photos
+  du document)** ; bords du runner (matériau retiré → done skipped ;
+  réponse vide → raise + cache précédent conservé) ; prompt stats cache.
+- **Fix au passage** : `PUT doc-view-mode` ne renvoyait pas 404 sur un sujet
+  inconnu (le `update` silencieux laissait une 200 vide) — garde ajoutée.
+
 ## 2026-12-21 — Modale de détail sujet : les pièces jointes PDF/consignes rendues correctement (branch `fix/subject-detail-attachments`)
 
 Bug signalé par Tibo : dans la visualisation d'un sujet déjà créé (modale de

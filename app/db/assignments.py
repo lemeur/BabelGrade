@@ -97,7 +97,8 @@ def update_assignment(assignment_id: int, **fields) -> int:
     target_level, instruction, document_text, eval_notes) AND file columns
     (instruction_pdf_name, instruction_photo_names, document_pdf_name,
     document_pdf_page_names, document_photo_names, document_audio_name,
-    eval_notes_pdf_name, eval_notes_pdf_page_names).
+    eval_notes_pdf_name, eval_notes_pdf_page_names) AND the doc-cache
+    columns (doc_extract_json, doc_view_mode).
 
     Semantics: a key NOT in fields is left untouched; a key present with a
     value is written; a key present with None forces the column to NULL
@@ -109,7 +110,10 @@ def update_assignment(assignment_id: int, **fields) -> int:
     text_allowed = {"name", "description", "target_level", "skill", "kind",
                     "note_track", "note_classe",
                     "instruction",
-                    "document_text", "eval_notes"}
+                    "document_text", "eval_notes",
+                    # doc-extract-cache (2026-12-21): the one-pass source
+                    # document text cache + the text|photos view switch.
+                    "doc_extract_json", "doc_view_mode"}
     file_allowed = {"instruction_pdf_name", "document_pdf_name",
                     "document_audio_name", "eval_notes_pdf_name"}
     list_allowed = set(ASSIGNMENT_LIST_COLS)

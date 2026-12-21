@@ -66,6 +66,8 @@ TABLES["assignments"] = {
     "kind": ("TEXT", False, None),
     "note_track": ("TEXT", False, None),
     "note_classe": ("TEXT", False, None),
+    "doc_extract_json": ("TEXT", False, None),
+    "doc_view_mode": ("TEXT", False, None),
     "eval_notes_photo_names": ("TEXT", False, None),
     "owner_id": ("INTEGER", False, None),
 }
