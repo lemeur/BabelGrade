@@ -149,8 +149,8 @@ with sync_playwright() as p:
     check("detail: NO pdf rendered as <img>",
           st and not any(i["isPdf"] for i in st["imgs"]), st["imgs"])
     check("detail: instruction PDF -> 📄 link",
-          st and any("instruction" not in l["h"] and l["h"].endswith(".pdf")
-                     for l in st["pdfLinks"]), st["pdfLinks"])
+          st and any("instruction" not in e["h"] and e["h"].endswith(".pdf")
+                     for e in st["pdfLinks"]), st["pdfLinks"])
     check("detail: both PDFs are text links",
           st and len(st["pdfLinks"]) == 2, st["pdfLinks"])
     check("detail: all <img> thumbnails loaded (no broken boxes)",
