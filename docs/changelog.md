@@ -8,6 +8,34 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-21 — Note indicative /20 à partir du score (B.O. conversion table, branch `feat-note-suggest`)
+
+Tibo voulait que l'app propose une note /20 (ou une plage) à partir des points
+score + la grille officielle, en laissant l'enseignant adapter. Livré :
+
+- **Backend** — `app/rubrics.py::suggest_note20(score, modalite, classe, track)`
+  + `GET /api/note-suggest`. La note indicative = `min(score, 20)` (la ligne
+  « Note sur 20 » imprimée dans les tableaux B.O. correspond géométriquement à
+  ce plafond, vérifié cellule par cellule contre le PDF officiel le 2026-12-21),
+  plus l'intervalle de la bande contenant le score `[min(from,20), min(to,20)]`
+  (bande ouverte plafonnée à 20) + le niveau du tableau. Comme les bandes
+  LVA/LVB × Première/Terminale diffèrent, le même total donne une plage
+  différente selon la grille et son niveau visé (ex. expression première
+  score 13 → 12–14 LVA mais 12–15 LVB).
+- **UI** — panneau `.n20-sug` dans le repli « Note sur 20 » de chaque rapport
+  d'attestation : `Indication issue du tableau de conversion · N/20 · bande
+  x–y/20 · niveau*` + bouton **Appliquer**. Le bouton est le seul chemin
+  d'écriture — **le champ note n'est jamais pré-rempli** (règle tibo). Rendu
+  piloté par le score /120 (indépendant du champ), i18n 4 langues (6 clés),
+  CSS desktop + mobile.
+- **Cadrage (correction tibo 2026-12-21)** — la ligne « Note sur 20 » est une
+  **indication** pour s'approcher du niveau visé, pas une règle de conversion
+  stricte. Libellé UI + docstring alignés dessus.
+
+Tests : `tests/test_note_suggest.py` (in-process, 23/23 ✓) +
+`tests/test_note_suggest_ui.py` (live, 16/16 ✓, ajouté à `CANONICAL`
+`scripts/run_e2e.py` — self-check 60/60 suites en lock-step). Lint vert.
+
 ## 2026-12-20 — Fix : bouton « Annoter » restauré dans la vue détail historique (`032402f`)
 
 La réorganisation de la vue détail en 3 blocs pliables (commit `4574b20`, 2026-12-19) extractait seulement le résumé exécutif + la carte d'attestation depuis `renderReport`, perdant au passage la carte d'actions qui contenait le bouton « ✏️ Annoter la copie ». Le bouton a été remis dans le bloc 2 « Évaluation du niveau » (ouvert par défaut), juste après la carte d'attestation.

@@ -796,6 +796,15 @@ async function attPaintReport(root){
     return `<span class="n20-chip${on?' on':''}" title="${fmt(b)} ${esc(t('rub.convPts'))}"><span class="rng">${fmt(b)}</span><b class="lvl">${lbl}${star}</b></span>`;
   }).join('');
   if(bb)bb.innerHTML=`<div class="n20-chips"><span class="muted" style="font-size:11.5px;margin:0 0 4px">${t('rub.convPts')}</span><div class="n20-chips-row">${cells}</div></div>`;
+  /* official /20 note suggestion (B.O. conversion table) — driven by the /120
+     SCORE, independent of the note field. Same rule as the backend
+     suggest_note20(): single note = min(score, 20) — the value printed in the
+     "Note sur 20" row of the official tables — plus the band interval
+     containing the score as reference. Placed BEFORE the note-field block
+     below (which returns early when the field is empty) so the suggestion
+     shows even when the teacher hasn't typed a note yet. The Apply button is
+     the only write path: the note field is NEVER auto-filled (Tibo's rule). */
+  n20PaintSug(n20, r.score, modalite);
   if(!out)return;
   const raw=inp.value===''?null:parseFloat(inp.value);
   if(raw==null||isNaN(raw)){out.innerHTML='';return;}
@@ -810,6 +819,40 @@ async function attPaintReport(root){
   const star=band.b&&band.b.verified===false?'*':'';
   out.innerHTML=`${t('rep.noteLevel')} ${levelPill(band.level+star)} ${badge}
     <span class="muted"> ${t('rep.vsNote')} ${levelPill(r.att)}</span>`;
+}
+/* Official /20 note suggestion panel (.n20-sug). Recomputed from the live
+   official bands already loaded in window.__NB (loadNoteBands). */
+function n20PaintSug(n20, score, modalite){
+  const sugEl=n20.querySelector('.n20-sug');
+  const cls=n20.querySelector('.n20-classe'),trk=n20.querySelector('.n20-track');
+  if(!sugEl||!cls||!trk)return;
+  score=Math.round(+score||0);
+  if(score<=0){sugEl.innerHTML='';return;}
+  const nb=(window.__NB&&window.__NB[`${modalite}|${cls.value}|${trk.value}`])||null;
+  if(!nb){sugEl.innerHTML='';return;}
+  let band=null;
+  for(const b of (nb.bands||[])){
+    const lo=b.from!=null?b.from:0, hi=b.to;
+    if(score>=lo&&(hi==null||score<=hi)){band=b;break;}
+  }
+  if(!band){sugEl.innerHTML='';return;}
+  const note=Math.min(score,20);
+  const bMin=Math.min(band.from!=null?band.from:0,20);
+  const bMax=band.to!=null?Math.min(band.to,20):20;
+  const lvl=band.label?esc(band.label):'—';
+  const star=band.verified===false?'*':'';
+  const rangeTxt=(bMin===bMax)?`${bMin}/20`:`${bMin}–${bMax}/20`;
+  sugEl.innerHTML=`<div class="n20-sug-row">
+    <span class="n20-sug-lbl">${esc(t('rep.noteSugTitle'))}</span>
+    <span class="n20-sug-note">${note}/20</span>
+    <span class="n20-sug-range">${esc(t('rep.noteSugRange'))} ${rangeTxt} · ${lvl}${star} ${esc(t('rep.noteSugLevel'))}</span>
+    <button type="button" class="btn n20-sug-apply">${esc(t('rep.noteSugApply'))} ${note}/20</button>
+  </div>`;
+  const btn=sugEl.querySelector('.n20-sug-apply');
+  if(btn)btn.addEventListener('click',()=>{
+    const inp=n20.querySelector('.n20-in');
+    if(inp){inp.value=note;attPaintReport(n20.closest('.att-card')||n20);}
+  });
 }
 
 /* ---------------- horizontal-scroll affordance (tables + nav) ---------------- */
@@ -3827,6 +3870,7 @@ function renderAttCard(d,P){
           <input class="n20-in" type="number" min="0" max="45" step="0.5" placeholder="0–20" value="${(d.note20&&d.note20.note!=null?d.note20.note:'')}" style="width:96px;font-size:16px;font-weight:700;padding:6px 8px"></label>
         <div class="n20-res" style="font-size:14px"></div>
       </div>
+      <div class="n20-sug" style="margin-top:10px"></div>
       <div class="n20-meta" style="font-size:12.5px;margin:10px 0 4px"></div>
       <div class="n20-bands" style="margin:6px 0 0"></div>
       <p class="muted" style="margin:8px 0 0;font-size:12px">${t('rep.noteHint')}</p>

@@ -343,6 +343,44 @@ def note_bands(modalite: str, classe: str, track: str):
     return NOTE_BANDS.get((modalite, classe, track), [])
 
 
+def suggest_note20(score, modalite: str, classe: str, track: str) -> dict | None:
+    """Indicative /20 note for a given score, from the B.O. conversion bands.
+
+    Positioning (teacher rule, 2026-12-21): the B.O. "Note sur 20" row is NOT
+    a conversion rule — it is an indication to help approach the target level
+    (niveau visé). Geometrically (verified cell by cell against the printed
+    tables, 2026-12-21), that printed row equals the score capped at 20, so
+    the single indicative note is ``min(score, 20)``. The band containing the
+    score adds the table's uncertainty interval: ``[min(from, 20), min(to, 20)]``
+    (open-ended band caps at 20). Because the LVA/LVB × Première/Terminale
+    bands differ, the same total gets a different range depending on the grid
+    (and its visé). The teacher keeps full discretion to adjust.
+
+    Returns None when nothing is rated yet (score <= 0) or when no band
+    matches (unknown modalite/classe/track combo).
+    """
+    if not isinstance(score, (int, float)) or score is None or score <= 0:
+        return None
+    bands = note_bands(modalite, classe, track)
+    if not bands:
+        return None
+    s = int(round(float(score)))
+    for band in bands:
+        lo = band.get("from", 0) or 0
+        hi = band.get("to")
+        if s >= lo and (hi is None or s <= hi):
+            note_min = min(lo, 20)
+            note_max = 20 if hi is None else min(hi, 20)
+            return {
+                "score": s,
+                "note": min(s, 20),  # official printed note (B.O. "Note sur 20" row)
+                "band": {"from": lo, "to": hi, "level": band.get("label"),
+                         "verified": bool(band.get("verified"))},
+                "range": {"min": note_min, "max": note_max},
+            }
+    return None
+
+
 # Official "visé" (class target) per (modalite, classe, track), from the
 # rightmost column of the official conversion tables.
 NOTE_VISE = {

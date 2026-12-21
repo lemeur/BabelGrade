@@ -936,6 +936,14 @@ table.conv-tab thead td.conv-bd{font-weight:700}
 .n20-chip .rng{font-size:11px;color:var(--muted)}
 .n20-chip .lvl{font-size:13px}
 .n20-chip.on{background:#fef9c3;border-color:#fde047;box-shadow:0 0 0 2px #fde047}
+/* official /20 note suggestion panel (rep.noteSug* — from the B.O. tables) */
+.n20-sug-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#eff6ff;
+  border:1px solid #bfdbfe;border-radius:9px;padding:8px 12px}
+.n20-sug-lbl{font-size:12px;font-weight:600;color:#1d4ed8}
+.n20-sug-note{font-size:17px;font-weight:800;color:#0f172a}
+.n20-sug-range{font-size:12.5px;color:#475569}
+.n20-sug-apply{font-size:12.5px;padding:5px 12px;margin-left:auto}
+@media (max-width:760px){.n20-sug-apply{margin-left:0}}
 .hcard-meta{margin-top:4px;font-size:12.5px}
 .hcard-sub{margin-top:2px;font-size:12px}
 /* ---- mobile (<=760px): header reflow, stacked forms, scrollable tables, bigger targets ---- */
