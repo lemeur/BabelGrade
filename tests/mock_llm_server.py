@@ -144,23 +144,52 @@ def build_stats_response() -> dict:
     }
 
 
-def build_doc_extract_response() -> dict:
-    """Deterministic source-document extraction reply (doc-extract-cache,
-    2026-12-21): the doc_extract job sends the subject's instruction +
-    source-document images (photos / scanned-PDF pages) and gets back the
-    document's text in one JSON object — the value cached on the assignment
-    so every evaluation reads text instead of re-reading the images.
+def _doc_extract_piece_ids(text: str) -> list:
+    """The piece ids named in a doc_extract user prompt (one per manifest
+    image line). Phase 2 (2026-12-22): the mock answers per-piece, so it
+    reads the ids straight from the manifest lines
+    ``IMAGE N — piece id "X", ...``. Returns [] when none are found (the
+    caller then falls back to the legacy single-piece reply)."""
+    import re
+    ids = re.findall(r'piece id "([^"]+)"', text or "")
+    return list(dict.fromkeys(ids))  # dedupe pdf page repeats
 
-    fix-doc-extract-questions (2026-12-22): the mock now ALSO returns a
-    non-empty ``instruction`` field — the shape the real model produced on
-    subject 320 (a comprehension sheet where the printed task + questions
-    were filed into `instruction` instead of `text`), so the fold-back of
-    that field into the document text is actually exercised end-to-end."""
-    return {"text": "MOCK SOURCE DOCUMENT TEXT — the material the students "
-                    "had to read and react to (extraction cache test value).",
-            "instruction": "MOCK PRINTED QUESTIONS — 1. Present the document "
-                           "2. Who is the author?",
-            "warnings": []}
+
+def build_doc_extract_response(piece_ids: list | None = None,
+                               suggested_roles: bool = True) -> dict:
+    """Deterministic source-document extraction reply.
+
+    Phase 2 (2026-12-22) PER-PIECE shape (form 2): the doc_extract job now
+    sends the manifest of the subject's extractable pieces and expects a
+    ``{"pieces": {<piece_id>: {"text", "roles", "warning"}}}`` object — one
+    transcribed text block per piece. ``piece_ids`` is the list of piece ids
+    named in the manifest (one entry per image, so pdf pages repeat their
+    piece id); when it is None the legacy single-piece id is used, which the
+    job still accepts (it merges by piece id, deduping repeated ids).
+
+    fix-doc-extract-questions (2026-12-22): the text carries BOTH the source
+    document AND the printed questions that real models used to file into a
+    separate ``instruction`` field, so the per-piece routing (a sheet with
+    the [document, instruction] roles) is what actually exercises the
+    fold/merge end-to-end.
+    """
+    if piece_ids:
+        ids = list(dict.fromkeys(piece_ids))  # dedupe pdf page repeats
+    else:
+        ids = ["p1"]
+    pieces = {}
+    for i, pid in enumerate(ids):
+        if i == 0:
+            text = ("MOCK SOURCE DOCUMENT TEXT — the material the students "
+                    "had to read and react to (extraction cache test value). "
+                    "MOCK PRINTED QUESTIONS — 1. Present the document "
+                    "2. Who is the author?")
+            roles = ["document", "instruction"] if suggested_roles else []
+        else:
+            text = f"MOCK TEXT FOR PIECE {pid} (second extractable piece)."
+            roles = ["document"] if suggested_roles else []
+        pieces[pid] = {"text": text, "roles": roles, "warning": ""}
+    return {"pieces": pieces, "warnings": []}
 
 
 def build_roster_response() -> dict:
@@ -285,7 +314,8 @@ class _Handler(BaseHTTPRequestHandler):
         elif stats_req:
             full = json.dumps(build_stats_response(), ensure_ascii=False)
         elif doc_extract_req:
-            full = json.dumps(build_doc_extract_response(), ensure_ascii=False)
+            full = json.dumps(build_doc_extract_response(
+                _doc_extract_piece_ids(text)), ensure_ascii=False)
         elif crits:
             full = json.dumps(build_analyze_response(text, DEFAULT_LEVELS),
                               ensure_ascii=False)

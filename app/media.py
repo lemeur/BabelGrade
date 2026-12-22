@@ -326,7 +326,13 @@ def cached_doc_text(assignment: dict) -> str:
     teacher's own instruction column. Folding happens on EVERY read, in both
     view modes (in "photos" mode the photos already contain the same printed
     lines, so nothing is lost — but the teacher's typed text and the cached
-    instruction must not be dropped either)."""
+    instruction must not be dropped either).
+
+    Phase 2 (2026-12-22): form-2 caches are PER-PIECE — this helper joins
+    the document pieces' texts in extraction order (the Phase-1 fold does
+    not apply to form 2: the questions live in the pieces themselves, routed
+    by role)."""
+    from . import pieces as _pieces
     try:
         c = (json.loads(assignment.get("doc_extract_json") or "")
              if assignment.get("doc_extract_json") else None)
@@ -334,6 +340,11 @@ def cached_doc_text(assignment: dict) -> str:
         c = None
     if not isinstance(c, dict):
         return ""
+    if c.get("form") == 2:
+        pieces = _pieces.pieces_from_assignment(assignment)
+        doc_pieces = [p for p in pieces if "document" in p["roles"]]
+        parts = [_pieces.piece_text(c, p["id"]) for p in doc_pieces]
+        return "\n\n".join(x for x in parts if x).strip()
     text = (str(c.get("text") or "")).strip()
     instr = (str(c.get("instruction") or "")).strip()
     if instr and instr not in text:
@@ -341,27 +352,77 @@ def cached_doc_text(assignment: dict) -> str:
     return text
 
 
+def _assignment_role_blocks(assignment: dict) -> dict:
+    """The three prompt blocks, assembled from the subject's PIECES
+    (Phase 2, 2026-12-22) and its doc_extract cache.
+
+    Returns the pieces.role_blocks mapping: {"instruction"/"document"/
+    "eval_notes"} -> {"photo_names", "pdf_page_names", "text_fragments",
+    "warnings"}. The typed base of each block (``instruction`` /
+    ``document_text`` / ``eval_notes`` columns) is layered ON TOP by the
+    caller; this covers the pieces' contribution only."""
+    from . import pieces as _pieces
+    try:
+        cache = (json.loads(assignment["doc_extract_json"])
+                 if assignment.get("doc_extract_json") else None)
+    except Exception:
+        cache = None
+    if not isinstance(cache, dict):
+        cache = None
+    pieces = _pieces.pieces_from_assignment(assignment)
+    return _pieces.role_blocks(
+        pieces, cache, assignment,
+        page_names_of=lambda pid: _pdf_page_names_of(pieces, assignment,
+                                                     pid))
+
+
+def _pdf_page_names_of(pieces: list, assignment: dict, piece_id: str) -> list:
+    """The stored page filenames of one pdf piece, resolved against the
+    legacy page columns of the assignment (a subject carries at most one
+    pdf per role)."""
+    from . import pieces as _pieces
+    p = next((x for x in pieces if x["id"] == piece_id), None)
+    if not p or p["kind"] != "pdf":
+        return []
+    return _pieces.piece_images(p, assignment)
+
+
+def role_block_text(assignment: dict, role: str) -> str:
+    """The full assembled TEXT of one prompt block: the typed base (the
+    ``instruction`` / ``document_text`` / ``eval_notes`` column) joined with
+    the pieces' text fragments for that role (cached extracted text for
+    photo/pdf pieces, the typed content of kind=text pieces).
+
+    Shared by the evaluation context, the eval-notes dict and the class
+    insight so the three never disagree on what a block contains."""
+    from . import pieces as _pieces
+    blocks = _assignment_role_blocks(assignment)
+    base = _pieces._typed_base(assignment, role)
+    return "\n\n".join(
+        x for x in [base, *blocks[role]["text_fragments"]] if x).strip()
+
+
 def _assignment_context_from_assignment(assignment: dict) -> dict | None:
     """Rebuild the assignment-context dict (as consumed by assess.build_messages)
     from a stored assignment row, re-attaching image data-URLs from the files
     saved in uploads.
 
-    doc-extract-cache (2026-12-21): when the subject carries a source-document
-    text cache (``doc_extract_json``) AND its view mode is not "photos", the
-    cached TEXT replaces the document photos / scanned-PDF pages in the
-    prompt — the same content, without re-reading the images on every
-    evaluation. The teacher's "photos" escape hatch (doc_view_mode='photos')
-    puts the raw images back into the prompt alongside the cached text.
-    The cache only covers what the doc_extract job actually read: the
-    instruction + document source photos and the scanned-PDF pages;
-    evaluation-instruction photos are never cached (they are repères for the
-    teacher, small, and the cache is about the source document).
+    Phase 2 (2026-12-22): the blocks are assembled from the subject's
+    PIECES (``pieces.role_blocks``): each piece feeds the block(s) of its
+    declared role(s); a ``re_read`` piece contributes its RAW images instead
+    of its cached text; a piece without a cache entry falls back to its raw
+    images + a warning. The doc_extract cache (form 1 legacy or form 2
+    per-piece) supplies the extracted texts. Legacy subjects (no
+    ``pieces_json``) are derived into pieces from their columns, so the
+    assembly is identical to the pre-Phase-2 behaviour.
 
-    fix-doc-extract-questions (2026-12-22): the cache's ``instruction`` field
-    (printed questions filed there by the extractor instead of ``text``) is
-    folded into the document text via ``cached_doc_text`` on every read, in
-    BOTH view modes — it used to be written and never read, silently
-    ejecting the printed questions from every evaluation."""
+    doc-extract-cache (2026-12-21) / fix-doc-extract-questions (Phase 1):
+    the teacher's "photos" escape hatch (doc_view_mode='photos') maps to
+    ``re_read`` on the derived document pieces; the legacy cache's
+    ``instruction`` field (printed questions filed there by the extractor)
+    is folded into the document text by ``cached_doc_text`` — a field that
+    was once written and never read, silently ejecting the questions from
+    every evaluation."""
     def data_url_from_names(names: list) -> list:
         out = []
         for name in (names or []):
@@ -371,30 +432,23 @@ def _assignment_context_from_assignment(assignment: dict) -> dict | None:
                                            _mime_for(_ext(name))))
         return out
 
-    instruction = (assignment.get("instruction") or "").strip()
-    doc_text = (assignment.get("document_text") or "").strip()
-    view_photos = (assignment.get("doc_view_mode") or "text") == "photos"
-    doc_extract = None
-    if not view_photos:
-        try:
-            doc_extract = (json.loads(assignment["doc_extract_json"])
-                           if assignment.get("doc_extract_json") else None)
-        except Exception:
-            doc_extract = None
-    # fix-doc-extract-questions (2026-12-22): the cached text ALWAYS feeds
-    # the document block in both view modes — in "photos" mode the raw images
-    # go back into the prompt (escape hatch), but the cached TEXT is kept too
-    # so a cached instruction field (printed questions filed there by the
-    # extractor) can never be silently dropped from an evaluation.
-    cached_doc = cached_doc_text(assignment)
-    if cached_doc:
-        doc_text = (doc_text + "\n\n" + cached_doc).strip()
-    doc_pdf_pages = [] if (not view_photos and cached_doc) \
-        else data_url_from_names(assignment.get("document_pdf_page_names") or [])
-    doc_photos = [] if (not view_photos and cached_doc) \
-        else data_url_from_names(assignment.get("document_photo_names") or [])
-    instr_photos = data_url_from_names(assignment.get("instruction_photo_names") or [])
-    if not (instruction or doc_text or doc_pdf_pages or doc_photos or instr_photos):
+    blocks = _assignment_role_blocks(assignment)
+    instruction = role_block_text(assignment, "instruction")
+    doc_text = role_block_text(assignment, "document")
+
+    i_b = blocks["instruction"]
+    d_b = blocks["document"]
+    e_b = blocks["eval_notes"]
+
+    instr_photos = data_url_from_names(i_b["photo_names"])
+    doc_photos = data_url_from_names(d_b["photo_names"])
+    doc_pdf_pages = data_url_from_names(d_b["pdf_page_names"])
+    eval_photos = data_url_from_names(e_b["photo_names"])
+    eval_pdf_pages = data_url_from_names(e_b["pdf_page_names"])
+
+    if not (instruction or doc_text or doc_pdf_pages or doc_photos
+            or instr_photos or eval_photos or eval_pdf_pages
+            or assignment.get("document_audio_name")):
         return None
     return {
         "instruction": instruction,
@@ -411,26 +465,50 @@ def _assignment_context_from_assignment(assignment: dict) -> dict | None:
         "document_pdf_page_names": assignment.get("document_pdf_page_names") or [],
         "instruction_photo_names": assignment.get("instruction_photo_names") or [],
         "document_photo_names": assignment.get("document_photo_names") or [],
-        "doc_extract": doc_extract,
+        "doc_extract": _assignment_role_cache(assignment),
+        "doc_extract_warnings": (i_b["warnings"] + d_b["warnings"]
+                                 + e_b["warnings"]),
+        "eval_note_photo_urls": eval_photos,
+        "eval_note_pdf_pages": eval_pdf_pages,
     }
+
+
+def _assignment_role_cache(assignment: dict):
+    """The raw doc_extract cache dict (or None) — exposed to the UI detail
+    modal so it can show the extraction state / warnings."""
+    try:
+        c = (json.loads(assignment["doc_extract_json"])
+             if assignment.get("doc_extract_json") else None)
+    except Exception:
+        c = None
+    return c if isinstance(c, dict) else None
 
 
 def _assignment_eval_notes_from_assignment(assignment: dict) -> dict | None:
     """Rebuild the eval-notes dict from a stored assignment. The PDF page
     images are not persisted, but they are re-rendered on demand when the PDF
     has no text layer; the instruction photos ARE re-attached from their
-    stored filenames (data-URLs only live in the request/worker lifetime)."""
-    text = (assignment.get("eval_notes") or "").strip()
+    stored filenames (data-URLs only live in the request/worker lifetime).
+
+    Phase 2 (2026-12-22): pieces with the eval_notes role join the typed
+    notes — their cached texts become part of the notes text and their raw
+    images (re_read pieces, or uncached ones) are attached as photos."""
+    blocks = _assignment_role_blocks(assignment)
+    e_b = blocks["eval_notes"]
+    text = role_block_text(assignment, "eval_notes")
     pdf_name = assignment.get("eval_notes_pdf_name")
-    photo_names = list(assignment.get("eval_notes_photo_names") or [])
-    if not text and not pdf_name and not photo_names:
+    photo_names = list(assignment.get("eval_notes_photo_names") or []) \
+        if assignment.get("pieces_json") is None else []
+    photo_names = list(dict.fromkeys(photo_names + e_b["photo_names"]))
+    pdf_page_names = e_b["pdf_page_names"]
+    if not text and not pdf_name and not photo_names and not pdf_page_names:
         return None
     photo_urls = []
     for name in photo_names:
         p = config.UPLOAD_DIR / name
         if p.is_file():
             photo_urls.append(_b64_from_bytes(p.read_bytes(),
-                                             _mime_for(_ext(name))))
+                                              _mime_for(_ext(name))))
     return {"text": text or None, "pdf_name": pdf_name,
             "pdf_pages": [], "pdf_page_count": 0,
             "photo_names": photo_names, "photo_urls": photo_urls}

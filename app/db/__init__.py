@@ -496,6 +496,7 @@ def _init_schema() -> None:
                 note_classe TEXT,    -- premiere | terminale (grille de suggestion de note /20)
                 doc_extract_json TEXT,  -- source-document text cache (one LLM pass, not per evaluation)
                 doc_view_mode TEXT,     -- 'text' (default) | 'photos' (force raw photos at evaluation)
+                pieces_json TEXT,       -- ordered multi-role piece list (Phase 2, 2026-12-22)
                 instruction TEXT,
                 instruction_pdf_name TEXT,
                 instruction_photo_names TEXT,
