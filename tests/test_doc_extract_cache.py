@@ -19,6 +19,14 @@ Exercised here (fresh DB, mock LLM, job workers in-process):
   * end-to-end: an analyze job reads the CACHED TEXT and sends only the
     student's copy photo (not the document photos).
 
+fix-doc-extract-questions (2026-12-22): the mock doc_extract reply now also
+carries a non-empty `instruction` field (the real shape of subject 320: the
+printed questions filed into `instruction` instead of `text`); section 10
+checks that field is folded into the document text on every read path:
+  * media.cached_doc_text — fold / dedupe / no-cache / bad-json;
+  * _assignment_context_from_assignment — both view modes;
+  * the evaluate prompt and the class-insight prompt actually carry it.
+
 Run:  python3 tests/test_doc_extract_cache.py   (in-process, CI suite)
 """
 import asyncio
@@ -299,6 +307,58 @@ with TestClient(app, raise_server_exceptions=True) as c1:
     user_txt = msgs[-1]["content"]
     check("9. stats prompt carries the cached document text",
           "MOCK SOURCE DOCUMENT TEXT" in user_txt, user_txt[:200])
+
+    # ------------------- 10. cached instruction fold-back (2026-12-22)
+    # The mock doc_extract reply now carries a non-empty `instruction`
+    # field — the real shape of subject 320, where the printed questions
+    # were filed into `instruction` instead of `text` (and the field was
+    # read NOWHERE). It must be folded into the document text on every
+    # read path: helper, context builder (both view modes), the evaluate
+    # prompt, and the class-insight prompt.
+    fold_src = "MOCK PRINTED QUESTIONS — 1. Present the document"
+    a_img = db.get_assignment(asg_id)
+    cached_full = media.cached_doc_text(a_img)
+    check("10. cached_doc_text folds instruction into text",
+          "MOCK SOURCE DOCUMENT TEXT" in cached_full and fold_src in cached_full,
+          cached_full[:200])
+    dup = {"text": "HEAD\nMOCK PRINTED QUESTIONS",
+           "instruction": "MOCK PRINTED QUESTIONS"}
+    check("10. cached_doc_text dedupes an already-embedded instruction",
+          media.cached_doc_text({"doc_extract_json": json.dumps(dup)})
+          == "HEAD\nMOCK PRINTED QUESTIONS")
+    check("10. cached_doc_text empty without cache",
+          media.cached_doc_text({"doc_extract_json": None}) == "")
+    check("10. cached_doc_text tolerant to bad json",
+          media.cached_doc_text({"doc_extract_json": "not-json"}) == "")
+    ctx = media._assignment_context_from_assignment(
+        dict(a_img, doc_view_mode="text"))
+    check("10. context text-mode carries the folded questions",
+          fold_src in ctx["document_text"], ctx["document_text"][:200])
+    ctx = media._assignment_context_from_assignment(
+        dict(a_img, doc_view_mode="photos"))
+    check("10. context photos-mode ALSO carries the folded questions",
+          fold_src in ctx["document_text"]
+          and len(ctx["document_photo_urls"]) == 2,
+          ctx["document_text"][:200])
+    r = c1.post("/api/analyze",
+                data={"kind": "written", "rubric_id": "att-exp-ecrite",
+                      "assignment_id": asg_id, "target_level": "B1"},
+                files=[("images", ("page10.jpg", fake_photo("copy-10.jpg"),
+                                   "image/jpeg"))])
+    check("10. analyze enqueued", r.status_code == 200, r.text)
+    jfin = poll_job(c1, r.json()["job_id"], timeout=90)
+    check("10. analyze job done", jfin.get("status") == "done",
+          jfin.get("error") or str(jfin.get("status")))
+    analyze_reqs = [b for b in mms.REQUEST_LOG
+                    if "RUBRIC: Attestation" in mms.user_text_of(b)]
+    check("10. evaluate prompt carries the folded questions",
+          analyze_reqs and fold_src in mms.user_text_of(analyze_reqs[-1]),
+          mms.user_text_of(analyze_reqs[-1])[:200] if analyze_reqs else "no analyze req")
+    msgs = assess.build_class_insight_messages(
+        assignment=a_img, stats={"evaluations": 1, "by_class": [],
+                                 "evaluations_detail": []})
+    check("10. class-insight prompt carries the folded questions",
+          fold_src in msgs[-1]["content"], msgs[-1]["content"][:200])
 
     # ------------------------------------------------------------- summary
     n_fail = sum(1 for _, ok in RESULTS if not ok)
