@@ -153,6 +153,14 @@ CANONICAL = [
     # buttons, all accounts): the item must be present, the modal must open,
     # and the import CTA must be disabled until a zip is picked
     "test_data_export_import_ui.py",
+    # 2026-12-21 — P21: subject detail modal attachment rendering (PDFs as
+    # 📄 links, not <img> thumbnails; eval-notes photos/pages in the list)
+    # — added to CANONICAL 2026-12-22 (was missing: `make e2e` exit-3 drift)
+    "test_p21_subject_detail_attachments.py",
+    # 2026-12-22 — Phase 2 lot B: the subject editor's PIECES section
+    # (per-file role routing + re-read toggle, annotation save/pre-fill,
+    # removed text|photos view radio); synthetic media only, no LLM run
+    "test_assignment_pieces_ui.py",
 ]
 
 

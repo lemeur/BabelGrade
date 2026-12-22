@@ -40,14 +40,18 @@ def _validate_note_grid(note_track: str, note_classe: str) -> tuple[str | None, 
     return track or None, classe or None
 
 
-def _parse_pieces(raw: str) -> str | None:
-    """The `pieces` multipart field -> canonical ``pieces_json``.
+def _parse_pieces_annotation(raw: str) -> list | None:
+    """The `pieces` multipart field -> the validated role/re-read ANNOTATION
+    list (a list of ``{id, roles, re_read, auto_classified}`` keyed by the
+    deterministic legacy-column ids ``dph0``/``iph0``/``dpdf``/…).
 
-    Phase 2 (2026-12-22): the editor submits the ordered piece list as a
-    JSON string (kind / roles / re_read / name / text / auto_classified).
-    An empty value keeps the column as-is (update) or NULL (create) — the
-    pieces are then DERIVED from the legacy file columns at read time.
-    422 on broken JSON so a save can never store a half-corrupt list."""
+    Phase 2 (2026-12-22): the client cannot know the server-generated
+    ``pg-…`` filenames, so a save carries only the ROLE/RE-READ annotation
+    per piece. The caller materialises it against the assignment's file
+    columns (``pieces.materialize_pieces``) to recover the real names +
+    kinds. An empty value returns None (the pieces stay DERIVED from the
+    legacy columns at read time, no annotation written). 422 on broken JSON
+    so a save can never store a half-corrupt list."""
     raw = (raw or "").strip()
     if not raw:
         return None
@@ -57,14 +61,15 @@ def _parse_pieces(raw: str) -> str | None:
         raise HTTPException(422, "pieces must be a JSON array")
     if not isinstance(data, list):
         raise HTTPException(422, "pieces must be a JSON array")
-    from . import pieces as _pieces
-    norm = [p for p in (_pieces.normalize_piece(x, i)
-                        for i, x in enumerate(data)) if p is not None]
-    return json.dumps(norm, ensure_ascii=False)
+    return data
 
 @router.get("/api/assignments")
 def list_assignments_endpoint():
-    return db.list_assignments()
+    from . import pieces as _pieces
+    out = db.list_assignments()
+    for row in out:
+        row["pieces"] = _pieces.pieces_from_assignment(row)
+    return out
 
 @router.get("/api/assignments/{assignment_id}")
 def get_assignment_endpoint(assignment_id: int):
@@ -230,7 +235,25 @@ async def create_assignment(name: str = Form(...),
             en_text = (en_text + "\n\n" + en_pdf_text).strip()
     _en_photo_urls, en_photo_names = await _read_image_uploads(
         list(eval_notes_photos))
-    pieces_json = _parse_pieces(pieces)
+    # Phase 2 pieces: the client's role/re-read annotation is materialised
+    # against THIS save's file columns (which carry the server-generated
+    # names) to produce the stored pieces_json. Empty = no annotation
+    # (the pieces stay DERIVED from the legacy columns at read time).
+    ann = _parse_pieces_annotation(pieces)
+    pieces_json = None
+    if ann is not None:
+        from . import pieces as _pieces
+        pieces_json = _pieces.materialize_pieces_json(
+            {"doc_view_mode": "text",
+             "instruction_pdf_name": instr_pdf_name,
+             "instruction_photo_names": instr_photo_names,
+             "document_pdf_name": doc_pdf_name,
+             "document_pdf_page_names": doc_pdf_page_names,
+             "document_photo_names": doc_photo_names,
+             "document_audio_name": doc_audio_name,
+             "eval_notes_pdf_name": en_pdf_name,
+             "eval_notes_photo_names": en_photo_names},
+            json.dumps(ann, ensure_ascii=False))
     assignment_id = db.create_assignment(
         name=(name or "").strip() or "Untitled assignment",
         description=description,
@@ -372,12 +395,22 @@ async def update_assignment_endpoint(assignment_id: int,
         fields["eval_notes_photo_names"] = en_photo_names
     elif rm_eval_photos:
         fields["eval_notes_photo_names"] = None
-    # Phase 2 pieces: an empty value keeps the column as-is; a JSON array
-    # (including "[]" = explicitly no pieces) is materialised. Writing it
-    # changes the material fingerprint -> chain_doc_extract re-extracts.
-    pieces_json = _parse_pieces(pieces)
-    if pieces_json is not None:
-        fields["pieces_json"] = pieces_json
+    # Phase 2 pieces: the client's role/re-read annotation is materialised
+    # against the EFFECTIVE file columns (current row + this save's changes)
+    # so the stored pieces_json carries the real server-generated names.
+    # Empty annotation = keep the column as-is.
+    ann = _parse_pieces_annotation(pieces)
+    if ann is not None:
+        from . import pieces as _pieces
+        eff = {k: assignment.get(k) for k in (
+            "doc_view_mode", "instruction_pdf_name",
+            "instruction_photo_names", "document_pdf_name",
+            "document_pdf_page_names", "document_photo_names",
+            "document_audio_name", "eval_notes_pdf_name",
+            "eval_notes_photo_names", "pieces_json")}
+        eff.update({k: v for k, v in fields.items() if k in eff})
+        fields["pieces_json"] = _pieces.materialize_pieces_json(
+            eff, json.dumps(ann, ensure_ascii=False))
     db.update_assignment(assignment_id, **fields)
     # doc-extract-cache (2026-12-21): re-extract the source document when the
     # image material changed (chain_doc_extract no-ops when the cached
@@ -401,9 +434,14 @@ def delete_assignment_endpoint(assignment_id: int):
 # cache. A subject whose source document is photos / a scanned PDF used
 # to ship the raw images to the LLM on EVERY evaluation; now a single
 # `doc_extract` job transcribes the material ONCE and every evaluation
-# reads the cached text. The teacher keeps an escape hatch per subject:
-# doc_view_mode='photos' restores the pre-feature behaviour (the raw
-# photos go back into the prompt).
+# reads the cached text.
+#
+# Phase 2 lot B (2026-12-22): the old text|photos view-mode radio
+# (PUT /doc-view-mode) is REMOVED — the per-piece "re-read the
+# original" toggle in the subject editor replaces it (a re_read piece
+# feeds its raw images to the evaluations). The legacy doc_view_mode
+# column is kept (legacy subjects derive re_read from it) but has no
+# API surface left.
 @router.post("/api/assignments/{assignment_id}/doc-extract")
 def doc_extract_reextract(assignment_id: int):
     """Re-run the source-document extraction (force cache refresh).
@@ -431,25 +469,14 @@ def doc_extract_reextract(assignment_id: int):
         raise HTTPException(409, "an extraction is already in progress")
     return {"job_id": job_id, "follow_url": f"/api/jobs/{job_id}/events"}
 
-@router.put("/api/assignments/{assignment_id}/doc-view-mode")
-def doc_view_mode(assignment_id: int, mode: str = Form(...)):
-    """Switch how the source document is fed to the evaluations:
-    'text' (default — the cached extraction) | 'photos' (the raw images,
-    pre-feature behaviour). 422 on any other value."""
-    mode_v = (mode or "").strip().lower()
-    if mode_v not in ("text", "photos"):
-        raise HTTPException(422, "mode must be 'text' or 'photos'")
-    if not db.get_assignment(assignment_id):
-        raise HTTPException(404, "Assignment not found")
-    db.update_assignment(assignment_id, doc_view_mode=mode_v)
-    return db.get_assignment(assignment_id)
-
 @router.get("/api/assignments/{assignment_id}/doc-extract")
 def doc_extract_status(assignment_id: int):
     """Read-only state of the source-document cache for the detail modal:
     the cached extraction (text / warnings / extracted_at), whether a
     `doc_extract` job is queued/running for this subject's material, and
-    the current text|photos view mode."""
+    the extractor's SUGGESTED roles for the pieces the teacher left
+    unclassified (Phase 2 lot B — the editor's auto-classification badge;
+    advisory only, the routing follows the declared roles)."""
     a = db.get_assignment(assignment_id)
     if not a:
         raise HTTPException(404, "Assignment not found")
@@ -467,10 +494,34 @@ def doc_extract_status(assignment_id: int):
             "SELECT id, status FROM jobs WHERE kind='doc_extract' "
             "AND status IN ('queued','running') "
             f"AND {fp_expr}=? ORDER BY id DESC LIMIT 1", (fp,)).fetchone()
+    # the last DONE doc_extract job for this exact material carries the
+    # extractor's suggested roles in its result (advisory pre-fill).
+    suggested_roles: dict = {}
+    done = db.job_list(status="done", limit=50)
+    for j in done:
+        if j.get("kind") != "doc_extract":
+            continue
+        p = j.get("payload") or {}
+        if p.get("assignment_id") != assignment_id:
+            continue
+        pj = p.get("material_fp")
+        if pj is not None and pj != fp:
+            continue
+        res = j.get("result")
+        if res is None and j.get("result_json"):
+            try:
+                res = json.loads(j["result_json"])
+            except Exception:
+                res = None
+        sr = (res or {}).get("suggested_roles") if isinstance(res, dict) else None
+        if isinstance(sr, dict) and sr:
+            suggested_roles = {str(k): [str(r) for r in (v or [])]
+                               for k, v in sr.items()}
+            break
     return {
         "cache": cache,
         "running_job": ({"id": row[0], "status": row[1]} if row else None),
-        "mode": (a.get("doc_view_mode") or "text"),
+        "suggested_roles": suggested_roles,
         "has_images": bool(
             (a.get("document_photo_names") or [])
             or (a.get("instruction_photo_names") or [])

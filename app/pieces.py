@@ -96,13 +96,12 @@ def parse_pieces_json(raw: str | None) -> list | None:
             if p is not None]
 
 
-def pieces_from_assignment(assignment: dict) -> list:
-    """The subject's piece list: the stored ``pieces_json`` when present,
-    otherwise DERIVED from the legacy columns (deterministic, lossless —
-    it reproduces exactly the pre-Phase-2 prompt assembly)."""
-    stored = parse_pieces_json(assignment.get("pieces_json"))
-    if stored is not None:
-        return stored
+def derive_pieces(assignment: dict) -> list:
+    """The deterministic legacy-column derivation (ignores any stored
+    ``pieces_json``): rebuilds the piece list from the file columns so the
+    server can recover the real stored names/kinds for a save that only
+    carried the role/re-read annotation (the client cannot know the
+    server-generated ``pg-…`` names)."""
     pieces: list = []
     photo_names = _as_list(assignment.get("document_photo_names"))
     pdf_pages = _as_list(assignment.get("document_pdf_page_names"))
@@ -146,6 +145,89 @@ def pieces_from_assignment(assignment: dict) -> list:
             "id": f"eph{i}", "kind": "photo", "roles": ["eval_notes"],
             "name": name}))
     return [p for p in pieces if p]
+
+
+def pieces_from_assignment(assignment: dict) -> list:
+    """The subject's piece list: the stored ``pieces_json`` when present,
+    otherwise DERIVED from the legacy columns (deterministic, lossless —
+    it reproduces exactly the pre-Phase-2 prompt assembly)."""
+    stored = parse_pieces_json(assignment.get("pieces_json"))
+    if stored is not None:
+        return stored
+    return derive_pieces(assignment)
+
+
+def materialize_pieces(assignment: dict, annotation: list) -> list:
+    """Merge the client's role/re-read annotation onto the server-derived
+    pieces.
+
+    The client cannot know the server-generated ``pg-…`` filenames, so a
+    save carries only the ANNOTATION — a list of ``{id, roles, re_read,
+    auto_classified}`` keyed by the deterministic legacy-column ids
+    (``dph0``/``iph0``/``dpdf``/…). This merges that annotation onto
+    ``derive_pieces(assignment)`` (which carries the real stored names +
+    kinds): each derived piece keeps its name/kind, and its
+    roles/re_read/auto_classified come from the annotation when present.
+
+    The BASE for a piece with no annotation entry is the piece's own
+    LAST-STORED roles/re_read when ``pieces_json`` already carries it
+    (an update that only re-annotates some of the pieces must not reset
+    the others to the column defaults), falling back to the pure
+    column-derived roles. Annotation entries whose id has no derived
+    piece are dropped (that file was removed this save).
+
+    An empty ``roles`` list is honoured (the piece becomes inert in the
+    prompt — "not explicitly classified"); the extractor's suggested roles
+    + the ``auto_classified`` badge surface it in the UI, they do not
+    silently route the piece."""
+    derived = derive_pieces(assignment)
+    stored = {p["id"]: p for p in (parse_pieces_json(
+        assignment.get("pieces_json")) or [])}
+    ann: dict = {}
+    for a in (annotation or []):
+        if isinstance(a, dict):
+            pid = str(a.get("id") or "").strip()
+            if pid:
+                ann[pid] = a
+    out: list = []
+    for p in derived:
+        a = ann.get(p["id"])
+        if a is not None:
+            roles = [r for r in ROLES if r in (a.get("roles") or [])]
+            p = {**p,
+                 "roles": roles,
+                 "re_read": bool(a.get("re_read"))
+                 and p["kind"] in RE_READ_KINDS,
+                 "auto_classified": bool(a.get("auto_classified"))}
+        else:
+            s = stored.get(p["id"])
+            if s is not None:
+                p = {**p, "roles": list(s.get("roles") or []),
+                     "re_read": bool(s.get("re_read")),
+                     "auto_classified": bool(s.get("auto_classified"))}
+        out.append(p)
+    return out
+
+
+def materialize_pieces_json(assignment: dict, raw: str | None) -> str | None:
+    """The ``pieces`` multipart field -> canonical ``pieces_json`` materialised
+    against the assignment's current file columns. An empty value returns
+    None (the column stays as-is / stays NULL). 422 is raised by the caller
+    on broken JSON via ``parse_pieces_json``'s contract — here we just
+    tolerate a broken/absent annotation (falls back to the pure derivation,
+    which is never worse than the pre-save state)."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except Exception:
+        data = None
+    if not isinstance(data, list):
+        data = None
+    return json.dumps(materialize_pieces(assignment, data or []),
+                      ensure_ascii=False)
+
 
 
 def pieces_fingerprint(pieces: list) -> int:

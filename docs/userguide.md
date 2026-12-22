@@ -343,6 +343,36 @@ cible.
   est sélectionné automatiquement et vous restez dans le formulaire.
 - Le **📊** ouvre les résultats du sujet (§ 8.2).
 
+#### 9.1.1 Les pièces : quoi de quoi, et vers quel bloc
+
+Un sujet peut porter **plusieurs fichiers joints** (photos du document,
+photos de la consigne, PDF, audio, repères…). Dans l'éditeur, chaque
+fichier est listé comme une **pièce** (bloc ambre, sous les champs de
+fichiers), avec :
+
+- des **cases de rôle** — *Document*, *Consigne*, *Repères* (plusieurs
+  possibles) : elles disent à BabelGrade **dans quel bloc du prompt**
+  mettre le texte extrait par l'IA (le bloc « document source », le bloc
+  « consigne de l'énoncé » ou les « repères d'évaluation ») ;
+- le toggle **Relire l'original** (photos et PDF seulement) : à chaque
+  évaluation, l'**image brute** est ajoutée au prompt **en plus** du texte
+  extrait — utile quand la qualité de la main ou la mise en page compte
+  (la class-insight n'a pas de canal image : elle ne lit que le texte).
+
+![Éditeur sujet — pièces](assets/ug-assignment-pieces-annot.png)
+
+**Légende** — 1. *Pièces du sujet* (un bloc par fichier joint) · 2. Cases de
+rôle *Document · Consigne · Repères* (multi-coche) · 3. *Aucun rôle coché* →
+le fichier n'alimentera pas le prompt · 4. *Relire l'original* : l'image
+brute remplace le texte extrait dans le prompt d'évaluation.
+
+Si une pièce n'a **aucun rôle coché**, elle est signalée (warning ambre) et
+ne participe **pas** au prompt — c'est le comportement voulu (un fichier
+joint pour mémoire, sans rôle dans l'évaluation). À l'ouverture d'un sujet,
+BabelGrade peut **pré-cocher** les rôles que son extraction a suggérés pour
+les pièces non classées (badge *classifié par l'IA*) : suggestion seule,
+vous pouvez tout décocher et enregistrer.
+
 ### 9.2 Les élèves
 
 
