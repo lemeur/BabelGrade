@@ -316,7 +316,7 @@ with TestClient(app, raise_server_exceptions=True) as c1:
     # read path: helper, context builder (both view modes), the evaluate
     # prompt, and the class-insight prompt.
     fold_src = "MOCK PRINTED QUESTIONS — 1. Present the document"
-    a_img = db.get_assignment(asg_id)
+    a_img = db.get_assignment(asg_id) or {}
     cached_full = media.cached_doc_text(a_img)
     check("10. cached_doc_text folds instruction into text",
           "MOCK SOURCE DOCUMENT TEXT" in cached_full and fold_src in cached_full,
@@ -358,6 +358,14 @@ with TestClient(app, raise_server_exceptions=True) as c1:
         assignment=a_img, stats={"evaluations": 1, "by_class": [],
                                  "evaluations_detail": []})
     check("10. class-insight prompt carries the folded questions",
+          fold_src in msgs[-1]["content"], msgs[-1]["content"][:200])
+    # regression (subject 320): the class insight had a "view mode" gate
+    # that DROPPED the cache in photos mode even though it has no image
+    # channel — it must read the cache in BOTH modes now.
+    msgs = assess.build_class_insight_messages(
+        assignment=dict(a_img, doc_view_mode="photos"),
+        stats={"evaluations": 1, "by_class": [], "evaluations_detail": []})
+    check("10. class-insight carries the cache in photos mode too",
           fold_src in msgs[-1]["content"], msgs[-1]["content"][:200])
 
     # ------------------------------------------------------------- summary
