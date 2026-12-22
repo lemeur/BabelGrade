@@ -52,10 +52,17 @@ par pièce) :
   : la réponse doc_extract porte maintenant un champ `instruction`
   non vide — la forme réelle produite sur le sujet 320 — pour que le
   repli soit exercé de bout en bout.
-- **Tests** : `test_doc_extract_cache.py` 43 → **52 checks** (section 10 :
+- **Tests** : `test_doc_extract_cache.py` 43 → **53 checks** (section 10 :
   repli/dedup/vide/JSON cassé sur le helper, les deux modes de vue du
   contexte, le prompt d'évaluation réel en job analyze mocké, le prompt
-  class-insight).
+  class-insight **dans les deux modes** — le sujet 320 étant en `photos`).
+
+Amendement post-merge : le prompt class-insight gardait un garde-fou
+`doc_view_mode != "photos"` hérité de la feature initiale, mais il **n'a
+aucun canal image** — en mode `photos` il perdait donc tout le cache (cas
+réel du sujet 320, `doc_view_mode = photos`). Lecture désormais
+**inconditionnelle** via `media.cached_doc_text` + check de régression
+(`10. class-insight carries the cache in photos mode too`).
 
 Note d'exploitation : le sujet 320 peut être basculé `text` (le repli
 porte les questions) ou ré-extrait — avec le prompt tel quel le modèle
