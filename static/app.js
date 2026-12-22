@@ -2182,9 +2182,6 @@ function renderAssignmentDetail(x){
       <div class="muted" style="font-size:.85em;margin:4px 0">${esc(t('td.docxHint'))}</div>
       <div id="asgd-docx-state" class="muted">…</div>
       <div style="margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <span style="font-size:.85em;color:var(--muted,#888)">${esc(t('td.docxMode'))}</span>
-        <label style="font-size:.9em;cursor:pointer"><input type="radio" name="asgd-docx-mode" value="text" id="asgd-docx-mode-text"> ${esc(t('td.docxModeText'))}</label>
-        <label style="font-size:.9em;cursor:pointer"><input type="radio" name="asgd-docx-mode" value="photos" id="asgd-docx-mode-photos"> ${esc(t('td.docxModePhotos'))}</label>
         <button class="btn sm ghost" id="asgd-docx-re">↻ ${esc(t('td.docxRe'))}</button>
       <button class="btn sm ghost" id="asgd-docx-toggle">▸ ${esc(t('td.docxShow'))}</button>
       </div>
@@ -2242,14 +2239,16 @@ function renderAssignmentDetail(x){
 /* ---------------- doc-extract-cache block (2026-12-21) ----------------
    Source-document reading: ONE LLM pass caches the document text; every
    evaluation reads the cache. This block shows the cache state, the
-   text|photos view switch (the teacher's escape hatch) and the
-   re-extract button. Polls the read-only status endpoint while an
-   extraction is queued/running; re-renders the state when it lands. */
+   extracted-text preview toggle and the re-extract button.
+   Phase 2 lot B (2026-12-22): the text|photos view switch is GONE — the
+   per-piece "re-read the original" toggle in the subject editor replaced
+   it (the doc-view-mode endpoint was removed server-side with it).
+   Polls the read-only status endpoint while an extraction is
+   queued/running; re-renders the state when it lands. */
 let _docxPoll=null,_docxPollFor='',_docxOpen=false;
 function asgnDocxWire(x){
   const asgnId=String(x.id);
   const stateEl=$('#asgd-docx-state'),txtEl=$('#asgd-docx-text');
-  const rText=$('#asgd-docx-mode-text'),rPhoto=$('#asgd-docx-mode-photos');
   const togBtn=$('#asgd-docx-toggle');
   /* fix-doc-extract-questions (2026-12-22): the extracted-text preview starts
      collapsed every time the subject modal opens; the ▸/▾ toggle flips it. */
@@ -2282,9 +2281,6 @@ function asgnDocxWire(x){
        starts collapsed — see the toggle wiring above (a poll re-paint must
        not close a preview the teacher opened). */
     paintToggle();
-    const mode=st.mode||'text';
-    if(rText)rText.checked=(mode!=='photos');
-    if(rPhoto)rPhoto.checked=(mode==='photos');
     if(running){
       /* poll every 4 s until the extraction job leaves the queue */
       if(_docxPoll)clearInterval(_docxPoll);
@@ -2299,17 +2295,6 @@ function asgnDocxWire(x){
       },4000);
     }
   };
-  const setMode=async(mv)=>{
-    try{
-      await api('/api/assignments/'+asgnId+'/doc-view-mode',
-        {method:'PUT',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-         body:'mode='+encodeURIComponent(mv)});
-      toast('✓ '+(mv==='photos'?t('td.docxModePhotos'):t('td.docxModeText')));
-      paint();
-    }catch(e){toast('✕ '+e.message,5000);}
-  };
-  if(rText)rText.onchange=()=>setMode('text');
-  if(rPhoto)rPhoto.onchange=()=>setMode('photos');
   $('#asgd-docx-re').onclick=async()=>{
     const b=$('#asgd-docx-re');b.disabled=true;
     try{
@@ -2580,6 +2565,11 @@ function openAssignmentEditor(id){
     ASG_TYPEVAL.note_classe=x.note_classe||'';
     instr=x.instruction||'';doc=x.document_text||'';evaln=x.eval_notes||'';
     resetAssignmentFileUI();assignmentFileboxesFromAssignment(x);
+    /* Phase 2 lot B: pre-fill the pieces annotation from the stored pieces
+       (edit mode), paint the amber blocks, and let the extractor's
+       suggested roles pre-fill any piece the teacher left unclassified. */
+    asgnPiecesFromAssignment(x);asgnPiecesRepaint();
+    asgnPiecesApplySuggestions(x.id);
     $('#asg-edit-note').classList.remove('hide');
     $('#asg-add').textContent=t('assignments.editBtn');
     $('#asg-edit-title').textContent=t('assignments.editTitle');
@@ -2589,6 +2579,7 @@ function openAssignmentEditor(id){
     ASG_TYPEVAL.skill='';ASG_TYPEVAL.kind='';
     ASG_TYPEVAL.note_track='';ASG_TYPEVAL.note_classe='';
     resetAssignmentFileUI();
+    ASGN_PIECES={};asgnPiecesRepaint();
     $('#asg-edit-note').classList.add('hide');
     $('#asg-add').textContent=t('assignments.addBtn');
     $('#asg-edit-title').textContent=t('assignments.add');
@@ -2663,6 +2654,152 @@ function assignmentFileboxesFromAssignment(x){
   asgnFiles.rm={};
   paintAssignmentFileCur();
 }
+
+/* ---------------- Phase 2 pieces section (2026-12-22, lot B) ----------------
+   The three mfield rows above (instruction / document / evaluation) are the
+   FILE STORAGE; this section is the ROLE ANNOTATION. Each attached file is
+   listed as a "piece" with role checkboxes (document / instruction /
+   eval_notes, multi-select) + a "re-read the original" toggle. The editor
+   cannot know the server-generated pg-… names, so on save it ships only the
+   ANNOTATION (id + roles + re_read) keyed by the deterministic legacy-column
+   ids (iph0 / dph0 / dpdf / …); the backend materialises it against the
+   effective file columns (which carry the real names). The ids are the same
+   ones the backend's derive_pieces() uses, so they line up. */
+let ASGN_PIECES={};  // piece id -> {roles:[], re_read:bool, auto_classified:bool}
+/* the editor's EFFECTIVE file state (what the save will materialise against):
+   a slot's pending upload wins over the stored name, and the rm flag removes
+   the stored file. Returns the piece ids in the backend's derive order. */
+function asgnEffectivePieces(){
+  const out=[];
+  const eff=(pending,rmKey,curKey)=>{
+    if(pending&&pending.length)return pending.slice();
+    if(asgnFiles.rm[rmKey])return [];
+    return (asgnFiles.cur[curKey]||[]).slice();
+  };
+  const single=(pending,rmKey,curKey,id)=>{
+    if(pending)return [id];
+    if(!asgnFiles.rm[rmKey]&&asgnFiles.cur[curKey])return [id];
+    return [];
+  };
+  const docPhotos=eff(asgnFiles.docPhotos,'asgbox-doc-photos','docPhotos');
+  docPhotos.forEach((f,i)=>out.push({id:'dph'+i,kind:'photo',label:f.name||('doc '+(i+1)),rr:true}));
+  single(asgnFiles.docPdf,'asgbox-doc-pdf','docPdf','dpdf').forEach(id=>
+    out.push({id,kind:'pdf',label:asgnFiles.docPdf?asgnFiles.docPdf.name:asgnFiles.cur.docPdf,rr:true}));
+  single(asgnFiles.docAudio,'asgbox-doc-audio','docAudio','dau').forEach(id=>
+    out.push({id,kind:'audio',label:asgnFiles.docAudio?asgnFiles.docAudio.name:asgnFiles.cur.docAudio,rr:false}));
+  const instrPhotos=eff(asgnFiles.instrPhotos,'asgbox-instr-photos','instrPhotos');
+  instrPhotos.forEach((f,i)=>out.push({id:'iph'+i,kind:'photo',label:f.name||('instr '+(i+1)),rr:false}));
+  single(asgnFiles.instrPdf,'asgbox-instr-pdf','instrPdf','ipdf').forEach(id=>
+    out.push({id,kind:'pdf',label:asgnFiles.instrPdf?asgnFiles.instrPdf.name:asgnFiles.cur.instrPdf,rr:false}));
+  single(asgnFiles.evalPdf,'asgbox-eval-pdf','evalPdf','epdf').forEach(id=>
+    out.push({id,kind:'pdf',label:asgnFiles.evalPdf?asgnFiles.evalPdf.name:asgnFiles.cur.evalPdf,rr:false}));
+  return out;
+}
+/* pre-fill ASGN_PIECES from the stored pieces (edit mode) — the annotation
+   the teacher already saved; new files start unclassified. */
+function asgnPiecesFromAssignment(x){
+  ASGN_PIECES={};
+  (x.pieces||[]).forEach(p=>{ASGN_PIECES[p.id]={roles:JSON.parse(JSON.stringify(p.roles||[])),
+    re_read:!!p.re_read,auto_classified:!!p.auto_classified};});
+}
+function asgnPieceState(id){
+  if(!ASGN_PIECES[id])ASGN_PIECES[id]={roles:[],re_read:false,auto_classified:false};
+  return ASGN_PIECES[id];
+}
+/* render the pieces section (one amber block per piece). Called after any
+   mfield file change + at editor open + on language switch. */
+function renderAsgnPieces(){
+  const wrap=$('#asg-pieces-wrap'),host=$('#asg-pieces');
+  if(!wrap||!host)return;
+  const eff=asgnEffectivePieces();
+  /* typed text is NOT a piece: the teacher's typed instruction / document /
+     eval_notes stay in their own columns (the editor's three textareas) and
+     are the typed base of each prompt block — only the attached FILES are
+     listed here for role routing (backend docstring: a typed document must
+     not be duplicated as a kind=text piece). */
+  wrap.classList.toggle('hide',eff.length===0);
+  host.innerHTML='';
+  if(!eff.length)return;
+  const icon={photo:'📷',pdf:'📄',audio:'🎧'};
+  const roleKey={document:'asg.roleDoc',instruction:'asg.roleInstr',eval_notes:'asg.roleEval'};
+  const pieceRow=(id,kind,label)=>{
+    const st=asgnPieceState(id);
+    const canRR=kind==='photo'||kind==='pdf';
+    const row=document.createElement('div');
+    row.className='apiece'+(st.roles.length?'':' apiece-empty');
+    row.dataset.apiece=id;
+    row.innerHTML=`<div class="ap-head"><span class="ap-icon">${icon[kind]||'·'}</span>
+      <span class="ap-name" title="${esc(label)}">${esc(label)}</span>
+      ${(st.auto_classified&&st.roles.length)?`<span class="ap-badge" title="${esc(t('asg.autoclass'))}">${esc(t('asg.autoclass'))}</span>`:''}</div>
+      <div class="ap-body">
+        <label class="ap-role"><input type="checkbox" data-ap-role="document"> ${esc(t(roleKey.document))}</label>
+        <label class="ap-role"><input type="checkbox" data-ap-role="instruction"> ${esc(t(roleKey.instruction))}</label>
+        <label class="ap-role"><input type="checkbox" data-ap-role="eval_notes"> ${esc(t(roleKey.eval_notes))}</label>
+        ${canRR?`<label class="ap-rr" title="${esc(t('asg.rereadHint'))}"><input type="checkbox" data-ap-rr> ${esc(t('asg.reread'))}</label>`:''}
+        <span class="ap-norole warn">${esc(t('asg.noRoleWarn'))}</span>
+      </div>`;
+    row.querySelectorAll('[data-ap-role]').forEach(cb=>{
+      cb.checked=st.roles.includes(cb.dataset.apRole);
+      cb.onchange=()=>{st.roles=[...row.querySelectorAll('[data-ap-role]:checked')].map(c=>c.dataset.apRole);
+        st.auto_classified=false;
+        /* the .apiece-empty class drives the "no role" warning visibility
+           (CSS) — unchecking the last role shows it, re-ticking hides it. */
+        row.classList.toggle('apiece-empty',st.roles.length===0);};
+    });
+    const rr=row.querySelector('[data-ap-rr]');
+    if(rr){rr.checked=st.re_read;rr.onchange=()=>{st.re_read=rr.checked;};}
+    host.appendChild(row);
+  };
+  eff.forEach(p=>pieceRow(p.id,p.kind,p.label));
+}
+/* the annotation to ship on save: [{id, roles, re_read, auto_classified}]. */
+function asgnPiecesAnnotation(){
+  return asgnEffectivePieces().map(p=>{
+    const st=ASGN_PIECES[p.id]||{roles:[],re_read:false,auto_classified:false};
+    return {id:p.id,roles:st.roles.slice(),re_read:!!st.re_read,
+      auto_classified:!!st.auto_classified};
+  });
+}
+/* repaint the amber blocks (safe no-op when the editor DOM is not built). */
+function asgnPiecesRepaint(){if(typeof renderAsgnPieces==='function')renderAsgnPieces();}
+/* re-render the pieces section whenever an mfield file state changes: the
+   mode-field engine mutates asgnFiles (pending arrays / rm flags) and
+   repaints its OWN panels (thumbs / status lines) inside the three STATIC
+   mfield hosts — a childList MutationObserver on those hosts catches every
+   drop / change / remove without touching the engine. The host elements
+   themselves are never replaced (only their innerHTML), so observing them
+   once at load is enough for the whole app lifetime. */
+(function asgnPiecesWatch(){
+  if(!('MutationObserver' in window))return;
+  const mo=new MutationObserver(()=>{
+    if(!$('#assignment-edit-overlay')||
+       $('#assignment-edit-overlay').classList.contains('hide'))return;
+    asgnPiecesRepaint();});
+  ['#asgmf-instr','#asgmf-doc','#asgmf-eval'].forEach(s=>{
+    const h=$(s);if(h)mo.observe(h,{childList:true,subtree:true});});
+})();
+/* Phase 2 auto-classification: when the teacher opens a subject that
+   carries extractable image material but still has UNCLASSIFIED pieces
+   (no role ticked) and the doc_extract job left a suggested-roles report,
+   pre-fill those checkboxes and flag the piece "classified by the AI"
+   (advisory — the teacher can untick; the badge stays until they touch
+   it). Fetched lazily from the status endpoint (the job's result is not
+   part of the assignment row). */
+async function asgnPiecesApplySuggestions(asgnId){
+  let st;
+  try{st=await api('/api/assignments/'+asgnId+'/doc-extract');}
+  catch(e){return;}
+  const sr=st.suggested_roles||{};
+  let changed=false;
+  Object.keys(sr).forEach(pid=>{
+    const stt=ASGN_PIECES[pid];
+    if(!stt||stt.roles.length)return;  /* teacher already routed it */
+    stt.roles=(sr[pid]||[]).slice();
+    stt.auto_classified=true;
+    changed=true;
+  });
+  if(changed)asgnPiecesRepaint();
+}
 $('#asg-add').onclick=async()=>{
   const name=$('#asg-name').value.trim();
   if(!name)return;
@@ -2689,6 +2826,11 @@ $('#asg-add').onclick=async()=>{
         if(hasPending)(Array.isArray(pending)?pending:[pending]).forEach(f=>fd.append(part,f));
         else if(asgnFiles.rm[id]&&!hasPending)fd.append(rm,'true');  // × pressed, no new file
       });
+      /* Phase 2 lot B: ship the pieces ROLE ANNOTATION (id + roles +
+         re_read + auto_classified, keyed by the deterministic ids the
+         server derives from the file columns) — the backend materialises
+         it against the effective file columns to recover the real names. */
+      fd.append('pieces',JSON.stringify(asgnPiecesAnnotation()));
       await api('/api/assignments/'+asgnEditId,{method:'PUT',body:fd});
       asgnEditId=null;$('#asg-add').textContent=t('assignments.addBtn');
       $('#asg-name').value='';$('#asg-target').value='';
@@ -2706,6 +2848,9 @@ $('#asg-add').onclick=async()=>{
       if(asgnFiles.docAudio)fd.append('doc_audio',asgnFiles.docAudio);
       asgnFiles.docPhotos.forEach(f=>fd.append('doc_photos',f));
       if(asgnFiles.evalPdf)fd.append('eval_notes_pdf',asgnFiles.evalPdf);
+      /* Phase 2 lot B: ship the pieces ROLE ANNOTATION (the backend
+         materialises it against this save's file columns). */
+      fd.append('pieces',JSON.stringify(asgnPiecesAnnotation()));
       const x=await api('/api/assignments',{method:'POST',body:fd});
       $('#asg-name').value='';$('#asg-target').value='';
       ASG_TYPEVAL.skill='';ASG_TYPEVAL.kind='';

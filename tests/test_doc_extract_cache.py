@@ -210,23 +210,20 @@ with TestClient(app, raise_server_exceptions=True) as c1:
     check("4. re-extraction done", jfin2.get("status") == "done",
           jfin2.get("error") or str(jfin2.get("status")))
 
-    # --------------------------------------------- 5. view mode endpoint
+    # --------------------- 5. doc-view-mode endpoint REMOVED (lot B)
+    # Phase 2 lot B (2026-12-22): the text|photos view radio + its endpoint
+    # were removed (the per-piece re-read toggle replaced them). The route
+    # must now 404; the legacy doc_view_mode column still drives the
+    # derivation (a photos-mode legacy row derives re_read document pieces).
     r = c1.put(f"/api/assignments/{asg_id}/doc-view-mode",
                data={"mode": "photos"})
-    check("5. switch to photos", r.status_code == 200
-          and r.json()["doc_view_mode"] == "photos", r.text)
-    ctx = media._assignment_context_from_assignment(r.json())
-    check("5. photos mode re-attaches photos",
-          len(ctx["document_photo_urls"]) == 2)
-    r = c1.put(f"/api/assignments/{asg_id}/doc-view-mode",
-               data={"mode": "text"})
-    check("5. switch back to text", r.status_code == 200
-          and r.json()["doc_view_mode"] == "text")
-    r = c1.put(f"/api/assignments/{asg_id}/doc-view-mode",
-               data={"mode": "bogus"})
-    check("5. bogus mode -> 422", r.status_code == 422)
-    r = c1.put("/api/assignments/99999/doc-view-mode", data={"mode": "text"})
-    check("5. unknown assignment -> 404", r.status_code == 404)
+    check("5. doc-view-mode endpoint removed (404/405)",
+          r.status_code in (404, 405), str(r.status_code))
+    ctx = media._assignment_context_from_assignment(
+        dict(asg_img, doc_view_mode="photos"))
+    check("5. legacy photos column still maps to re_read pieces",
+          len(ctx["document_photo_urls"]) == 2,
+          str(ctx.get("document_photo_urls"))[:80])
 
     # --------------------------------------------- 6. re-extract guards
     r = c1.post("/api/assignments/99999/doc-extract")
@@ -424,6 +421,54 @@ with TestClient(app, raise_server_exceptions=True) as c1:
     check("11. GET assignment exposes the derived pieces list",
           r.status_code == 200 and isinstance(r.json().get("pieces"), list),
           str(r.json().get("pieces"))[:120])
+
+    # ------------------- 12. Phase 2 lot B — the client ANNOTATION contract
+    # The editor ships {id, roles, re_read} per piece id (it cannot know the
+    # server-generated pg-… names); the save materialises it against the
+    # effective file columns and stores the full pieces_json.
+    r = c1.put(f"/api/assignments/{asg_id}",
+               data={"name": "doc en photos",
+                     "pieces": json.dumps([
+                         {"id": "dph0", "roles": ["document", "instruction"],
+                          "re_read": False, "auto_classified": True},
+                         {"id": "dph1", "roles": ["eval_notes"],
+                          "re_read": True, "auto_classified": False}])})
+    check("12. PUT with pieces annotation stores materialised pieces_json",
+          r.status_code == 200
+          and r.json().get("pieces_json"), r.text[:200])
+    stored = json.loads(r.json()["pieces_json"])
+    by_id = {p["id"]: p for p in stored}
+    check("12. dph0 materialised with real name + both roles",
+          by_id["dph0"]["roles"] == ["document", "instruction"]
+          and by_id["dph0"]["name"].endswith(".jpg")
+          and by_id["dph0"]["re_read"] is False,
+          str(by_id.get("dph0"))[:160])
+    check("12. dph1 re_read + eval_notes role honoured",
+          by_id["dph1"]["roles"] == ["eval_notes"]
+          and by_id["dph1"]["re_read"] is True,
+          str(by_id.get("dph1"))[:160])
+    # re-annotation WITHOUT re-uploading the files: the names survive
+    r = c1.put(f"/api/assignments/{asg_id}",
+               data={"name": "doc en photos",
+                     "pieces": json.dumps([
+                         {"id": "dph0", "roles": ["document"],
+                          "re_read": False, "auto_classified": False}])})
+    stored = json.loads(r.json()["pieces_json"])
+    check("12. re-annotation keeps the stored names, drops dph1 annotation",
+          {p["id"]: p for p in stored}["dph0"]["name"].endswith(".jpg")
+          and {p["id"]: p for p in stored}["dph1"]["roles"] == ["eval_notes"],
+          str(stored)[:200])
+    # broken JSON must reject the save (422) — never a half-corrupt list
+    r = c1.put(f"/api/assignments/{asg_id}",
+               data={"name": "doc en photos", "pieces": "{not-json"})
+    check("12. broken pieces JSON -> 422", r.status_code == 422)
+    # the extractor's suggested roles surface through the status endpoint
+    r = c1.get(f"/api/assignments/{asg_id}/doc-extract")
+    check("12. status exposes suggested_roles (advisory pre-fill)",
+          isinstance(r.json().get("suggested_roles"), dict),
+          str(r.json())[:200])
+    check("12. status no longer exposes the removed view mode",
+          "mode" not in r.json(), str(r.json())[:120])
 
     # ------------------------------------------------------------- summary
     n_fail = sum(1 for _, ok in RESULTS if not ok)

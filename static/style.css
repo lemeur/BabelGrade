@@ -672,6 +672,31 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
    button index, not by class (the × is the FIRST button). */
 .mfield .mthumbs .mthumb button.mv{top:auto;bottom:2px;right:auto}
 .mfield .mthumbs .mthumb button:nth-of-type(2){left:2px}
+/* Phase 2 pieces section (2026-12-22, lot B): one amber block per attached
+   file, with role checkboxes + the per-piece "re-read the original" toggle.
+   The .apiece-empty state (no role ticked) gets a muted, dashed border so
+   the teacher sees at a glance which files still need routing. */
+#asg-pieces{display:flex;flex-direction:column;gap:6px}
+.apiece{border:1px solid #f2d3a0;background:#fff8ec;border-radius:8px;padding:8px 10px}
+.apiece-empty{border-style:dashed;background:#fffdf7}
+.apiece .ap-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.apiece .ap-icon{font-size:14px}
+.apiece .ap-name{font-weight:600;font-size:13px;color:var(--ink);max-width:100%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apiece .ap-badge{font-size:10px;font-weight:700;color:#92400e;background:#fde68a;
+  border-radius:9px;padding:1px 7px;white-space:nowrap}
+.apiece .ap-body{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px}
+.apiece .ap-role{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;
+  color:var(--ink);cursor:pointer;user-select:none}
+.apiece .ap-role input{margin:0;accent-color:#b45309}
+.apiece .ap-rr{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;
+  color:#92400e;font-weight:600;cursor:pointer;user-select:none;margin-left:auto}
+.apiece .ap-rr input{margin:0;accent-color:#b45309}
+.apiece .ap-norole{display:none;font-size:11.5px;color:var(--warn);font-weight:600}
+.apiece-empty .ap-norole{display:inline}
+@media (max-width:760px){
+  .apiece .ap-rr{margin-left:0}
+}
 .mfield .mthumbs .mthumb button:nth-of-type(3){right:2px}
 /* "rotated in lightbox" badge: bottom-center (free spot — number top-left,
    × top-right, ‹ › bottom corners). */

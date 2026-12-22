@@ -8,6 +8,69 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-22 — Phase 2 · Lot B : section « Pièces » de l'éditeur + retrait radio text|photos (branch `feat-assignment-pieces-ui`)
+
+Le Lot B rend visible le modèle de pièces livré au Lot A : dans l'éditeur
+sujet, **chaque fichier joint** (photo / PDF) est listé comme une **pièce**
+avec ses **cases de rôle** (`Document` / `Consigne` / `Repères`, multi-coche)
++ le toggle **« Relire l'original »**. C'est le seul endroit où le prof
+route les fichiers vers les blocs du prompt ; l'ancienne radio `text|photos`
+du détail sujet est **retirée** (remplacée par le toggle par pièce).
+
+- **Contrat UI→backend (matérialisation côté serveur)** : l'UI ne peut pas
+  connaître les noms `pg-…` générés par le serveur. Au save elle n'envoie
+  que l'**annotation** — une liste de `{id, roles, re_read,
+  auto_classified}` par **id déterministe** (`dph0` / `iph0` / `dpdf` / …,
+  les mêmes ids que `pieces.derive_pieces`). Le backend la **matérialise**
+  contre les colonnes de fichiers effectives (qui portent les vrais noms)
+  via `pieces.materialize_pieces` et stocke `pieces_json`. Un re-save
+  sans re-upload d'un fichier garde le nom stocké ; une annotation sur une
+  pièce non annotée repart de ses rôles **stockés** (pas des colonnes) pour
+  ne pas réinitialiser les autres pièces.
+- **`static/app.js`** : état `ASGN_PIECES` + `asgnEffectivePieces()`
+  (dérive la liste de pièces de l'état effectif des fichiers : pending >
+  cur, sauf flag `rm`) ; `renderAsgnPieces()` (un bloc ambre par pièce,
+  3 cases de rôle + toggle re-read quand kind photo/pdf) ;
+  `asgnPiecesFromAssignment()` (pré-fill à l'ouverture) ;
+  `asgnPiecesAnnotation()` (le payload du save, envoyé comme champ
+  `pieces` sur **create ET update**) ; `asgnPiecesApplySuggestions()`
+  (pré-coche les pièces non classées avec les rôles suggérés par l'extracteur
+  + badge « classifié par l'IA », advisory — le prof peut décocher).
+  Re-rendu au changement de fichier par **MutationObserver** sur les 3
+  hosts mfield (`#asgmf-instr`/`-doc`/`-eval`) + à l'ouverture + au
+  changement de langue (`i18nReRenderDynamic` en `ui-i18n.js`).
+- **Pièce sans rôle** : warning ambre « aucun rôle coché — ce fichier
+  n'alimentera pas le prompt IA » (le span est **toujours** dans le DOM,
+  sa visibilité suit la classe `.apiece-empty` en CSS — une seule source de
+  vérité ; fix d'un bug où le warning ne réapparaissait pas quand le prof
+  décochait les rôles au clavier).
+- **Retrait radio `text|photos`** : le bloc du détail sujet ne garde que le
+  cache doc-extract (aperçu + re-extract) ; le toggle par pièce de
+  l'éditeur le remplace. L'endpoint `PUT …/doc-view-mode` est **supprimé**
+  côté serveur (la colonne `doc_view_mode` reste, mappée en `re_read` pour
+  les sujets legacy). `doc_extract_status` expose désormais
+  `suggested_roles` (rôles suggérés par l'extracteur) — le canal de
+  l'auto-classification UI ; le champ `mode` disparaît du statut.
+- **i18n ×4** (en/fr/es/de) : 9 clés `asg.pieces*` / `asg.roleDoc` /
+  `asg.reread*` / `asg.autoclass` / `asg.noRoleWarn` ; 3 clés mortes
+  `td.docxMode*` retirées.
+- **Tests** : `test_doc_extract_cache.py` 60 → **64 checks** (section 5
+  remplacée = endpoint retiré 404 + la colonne legacy `doc_view_mode=
+  'photos'` mappe toujours vers des pièces `re_read` ; section 12 = contrat
+  d'annotation : matérialisation avec vrais noms, re-annotation sans
+  re-upload, 422 JSON cassé, `suggested_roles` exposé, plus de `mode`).
+  **Nouvelle suite live** `test_assignment_pieces_ui.py` (**23 checks**) :
+  section masquée sans fichier, 2 blocs `dph0`/`iph0` à l'ouverture,
+  pré-fill rôles dérivés, décoche-tout → warning, save → `pieces_json`
+  matérialisée (vrais noms `pg-…`, re_read, multi-rôle document+eval_notes),
+  re-ouverture → pré-fill, changement de langue → re-rendu, radio retirée
+  dans le détail, teardown propre (annulation du job `doc_extract` du
+  sujet). Ajoutée à `CANONICAL` — **et la suite P21
+  `test_p21_subject_detail_attachments.py` (2026-12-21) qui y manquait a
+  été ajoutée aussi** (le drift CANONICAL↔disque faisait abort `make e2e`
+  en exit 3 ; maintenant 63 = 63, lock-step). Les **18 suites in-process**
+  passent, ruff clean, i18n 4×4 équilibré.
+
 ## 2026-12-22 — Phase 2 · Lot A : backend des pièces multi-rôle (branch `feat-assignment-pieces`)
 
 Suite au repli Phase 1 (fix-doc-extract-questions, PR #14/#15), le Lot A

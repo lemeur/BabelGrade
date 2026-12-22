@@ -730,6 +730,116 @@ def main():
                  {k: (labels[k], boxes[k - 1], "left") for k in range(1, 5) if boxes[k - 1]})
         shots_log.append(("assignments", "Sujets"))
 
+        # ---- 10b. assignment editor — pieces section (Phase 2 lot B,
+        #      userguide §9.1). SYNTHETIC fixture: one probe assignment with
+        #      1 doc photo + 1 instruction photo, created via the API and
+        #      deleted after the shot (no real student material, rule of
+        #      content). The editor's amber pieces blocks are shown with
+        #      their role checkboxes + the re-read toggle.
+        # build two tiny synthetic page images in-page (PIL not needed here:
+        # we draw on a canvas and grab the PNG bytes)
+        fixture = pg.evaluate("""async () => {
+            const mkPng = (label) => new Promise(res => {
+                const c = document.createElement('canvas'); c.width = 640; c.height = 420;
+                const x = c.getContext('2d');
+                x.fillStyle = '#fff'; x.fillRect(0, 0, 640, 420);
+                x.fillStyle = '#111'; x.font = '28px sans-serif';
+                x.fillText(label, 40, 80);
+                x.fillStyle = '#666'; x.font = '16px sans-serif';
+                x.fillText('BabelGrade synthetic doc page (no real material)', 40, 120);
+                c.toBlob(b => res(b), 'image/png');
+            });
+            const [d, i] = await Promise.all([mkPng('DOCUMENT — source text'),
+                                              mkPng('INSTRUCTION — consigne')]);
+            const fd = new FormData();
+            fd.append('name', 'UG-PIECES-FIXTURE');
+            fd.append('target_level', 'B2');
+            fd.append('skill', 'comprehension');
+            fd.append('kind', 'written');
+            fd.append('instruction', 'Comprendre le document source.');
+            fd.append('doc_photos', new File([d], 'ug-doc.png', {type: 'image/png'}));
+            fd.append('instruction_photos', new File([i], 'ug-instr.png', {type: 'image/png'}));
+            const r = await fetch('/api/assignments', {method: 'POST', body: fd});
+            const a = await r.json();
+            return {status: r.status, id: a.id,
+                    doc: (a.document_photo_names || [])[0] || '',
+                    instr: (a.instruction_photo_names || [])[0] || ''};
+        }""")
+        check_ok = fixture.get("status") == 200 and fixture.get("id")
+        print(f"ug-pieces fixture: id={fixture.get('id')} doc={fixture.get('doc')} "
+              f"instr={fixture.get('instr')}")
+        if check_ok:
+            pg.evaluate("""async (id) => {
+                await loadAssignments();
+                openAssignmentEditor(id);
+            }""", fixture["id"])
+            pg.wait_for_selector("#assignment-edit-overlay:not(.hide)", timeout=8000)
+            pg.wait_for_timeout(900)
+            # dph0: tick document + eval_notes + re-read (the multi-role case)
+            # iph0: UNCHECK its derived instruction role → unclassified → the
+            # amber "no role" warning shows (badge 3 targets it in the legend)
+            pg.evaluate("""() => {
+                const d = document.querySelector(".apiece[data-apiece='dph0']");
+                if (d) ['document','eval_notes'].forEach(r => {
+                    const c = d.querySelector(`[data-ap-role='${r}']`);
+                    if (c && !c.checked) { c.checked = true;
+                        c.dispatchEvent(new Event('change', {bubbles:true})); } });
+                if (d) { const rr = d.querySelector('[data-ap-rr]');
+                    if (rr && !rr.checked) { rr.checked = true;
+                        rr.dispatchEvent(new Event('change', {bubbles:true})); } }
+                const i = document.querySelector(".apiece[data-apiece='iph0']");
+                if (i) i.querySelectorAll('[data-ap-role]').forEach(c => {
+                    if (c.checked) { c.checked = false;
+                        c.dispatchEvent(new Event('change', {bubbles:true})); } });
+            }""")
+            pg.wait_for_timeout(300)
+            pg.evaluate("() => { const e = document.getElementById('asg-pieces-wrap'); "
+                        "if (e) e.scrollIntoView({block:'start'}); }")
+            pg.wait_for_timeout(300)
+            path, w, h = shoot(pg, "assignment-pieces", 1280, 900)
+            boxes = get_boxes(pg, [
+                "(() => { const e = document.querySelector('#asg-pieces-wrap > div:first-child'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+                "(() => { const e = document.querySelector('.apiece[data-apiece=\"dph0\"]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+                "(() => { const e = document.querySelector('.apiece[data-apiece=\"iph0\"] .ap-norole'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+                "(() => { const e = document.querySelector('.apiece[data-apiece=\"dph0\"] [data-ap-rr]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+            ])
+            labels = {1: "Pièces du sujet (un bloc par fichier joint)",
+                      2: "Cases de rôle : Document · Consigne · Repères (multi-coche)",
+                      3: "Aucun rôle coché → le fichier n'alimentera pas le prompt",
+                      4: "Relire l'original : l'image brute remplace le texte extrait"}
+            annotate("assignment-pieces", [(path, w, h)],
+                     {k: (labels[k], boxes[k - 1], "left") for k in range(1, 5) if boxes[k - 1]})
+            shots_log.append(("assignment-pieces", "Éditeur sujet — pièces"))
+            pg.evaluate("closeAssignmentEditor()")
+            pg.wait_for_timeout(300)
+            # teardown: cancel the probe's doc_extract job(s), delete the
+            # assignment (orphan media cleanup is done server-side) and,
+            # just in case, remove the uploaded files directly
+            pg.evaluate("""async (o) => {
+                const jobs = await (await fetch('/api/jobs?limit=200')).json();
+                for (const x of (jobs.jobs || [])) {
+                    if (x.kind !== 'doc_extract') continue;
+                    if (x.status !== 'queued' && x.status !== 'running') continue;
+                    let aid = null;
+                    try { aid = (JSON.parse(x.payload_json || '{}') || {}).assignment_id; }
+                    catch (e) { continue; }
+                    if (String(aid) !== String(o.id)) continue;
+                    try { await fetch('/api/jobs/' + x.id + '/cancel', {method: 'POST'}); }
+                    catch (e) {}
+                }
+                try { await fetch('/api/assignments/' + o.id, {method: 'DELETE'}); }
+                catch (e) {}
+                return true;
+            }""", {"id": fixture["id"]})
+            for nm in (fixture.get("doc"), fixture.get("instr")):
+                if nm:
+                    fp = os.path.join(ROOT, "data", "uploads", os.path.basename(nm))
+                    if os.path.exists(fp):
+                        try: os.remove(fp)
+                        except Exception: pass
+        else:
+            print("ug-pieces: fixture creation failed — skipping the shot")
+
         # ---- 11. students view
         pg.goto(BASE + "/#students", wait_until="networkidle")
         pg.wait_for_timeout(900)
