@@ -8,6 +8,61 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-22 — Questions imprimées éjectées des évaluations (fix-doc-extract-questions, branch `fix-doc-extract-questions`)
+
+Suite au doc-extract-cache (2026-12-21), le sujet McCartney (id 320) a
+révélé le vrai bug : le LLM vision, face à une feuille de compréhension
+qui porte à la fois l'article ET les 6 questions (« 1. Present the
+document… » à « 6. What is the goal of the text? »), a classé les
+questions dans le champ `instruction` du JSON du cache — en suivant
+littéralement le prompt (« si une image est la consigne, reporte-la
+séparément »), ce qui est sémantiquement le bon comportement pour une
+consigne imprimée sur le même support. Or ce champ était **écrit mais
+jamais lu** : `media._assignment_context_from_assignment` et le prompt
+class-insight ne consommaient que `cache["text"]` → les questions
+partaient SILENCIEUSEMENT de toutes les évaluations. Bug 2 collatéral
+(même patch 2f1cb93) : le bloc ambre « Document reading (AI cache) »
+injectait un aperçu du texte extrait (220 px) au-dessus de la section
+Files → sur mobile la photo source repoussée hors du premier écran.
+
+Fix (cible Phase 1 de la restructuration « pièces multi-rôle » —
+Phase 2 à venir : plusieurs pièces par sujet, rôles document /
+consigne / repères cochés par pièce, toggle « relire l'original »
+par pièce) :
+
+- **`media.cached_doc_text(assignment)`** : helper de lecture unique du
+  cache — replie `cache["instruction"]` dans `cache["text"]` (dedupe
+  substring, tolérant au JSON invalide). Sémantique retenue : les
+  questions + consigne imprimées sur la même feuille font partie du
+  **document source**, pas de la colonne consigne du professeur.
+- **Repli sur TOUS les chemins de lecture, dans les DEUX modes de vue** :
+  `_assignment_context_from_assignment` (mode `text` : le texte caché
+  alimente le bloc document ; mode `photos` : les images brutes reviennent
+  DANS le prompt ET le texte caché est conservé — la soupape ne doit plus
+  jamais perdre un champ du cache) + prompt class-insight
+  (`assess.build_class_insight_messages`, qui lit désormais le cache via
+  le helper partagé). Le sujet 320 est réparé **sans ré-extraction** :
+  son cache existant contient déjà les 6 questions dans `instruction`.
+- **UI : aperçu du texte extrait replié par défaut** dans la modale sujet
+  (`#asgd-docx-toggle` ▸ / ▾ « Texte extrait ») — la photo redevient le
+  premier élément visible ; l'état replié survive aux re-paint du poll
+  4 s (un poll ne referme pas un aperçu ouvert par le professeur).
+- **i18n** : `td.docxShow` ×4 (EN/FR/ES/DE).
+- **Mock LLM enrichi** (`tests/mock_llm_server.build_doc_extract_response`)
+  : la réponse doc_extract porte maintenant un champ `instruction`
+  non vide — la forme réelle produite sur le sujet 320 — pour que le
+  repli soit exercé de bout en bout.
+- **Tests** : `test_doc_extract_cache.py` 43 → **52 checks** (section 10 :
+  repli/dedup/vide/JSON cassé sur le helper, les deux modes de vue du
+  contexte, le prompt d'évaluation réel en job analyze mocké, le prompt
+  class-insight).
+
+Note d'exploitation : le sujet 320 peut être basculé `text` (le repli
+porte les questions) ou ré-extrait — avec le prompt tel quel le modèle
+peut de nouveau classer les questions dans `instruction`, le repli
+couvre les deux cas. La Phase 2 (pièces multi-rôle) rendra ce repli
+obsolète en explicitant le rôle de chaque pièce.
+
 ## 2026-12-21 — Cache d'extraction du document source (doc-extract-cache, branch `doc-extract-cache`)
 
 Demande de Tibo : un sujet dont le document source est joint en photos

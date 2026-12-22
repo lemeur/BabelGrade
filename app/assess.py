@@ -623,13 +623,13 @@ def build_class_insight_messages(*, assignment: dict, stats: dict,
     # evaluation prompt — photos mode reads the images? no: the class
     # insight never read photos, it only ever had the stored text column;
     # the cache is pure upside here).
+    # fix-doc-extract-questions (2026-12-22): read the cache through the
+    # shared media.cached_doc_text helper so the cached `instruction` field
+    # (printed questions filed there by the extractor) is folded in here
+    # too — it was previously read nowhere.
     if (assignment.get("doc_view_mode") or "text") != "photos":
-        try:
-            _c = (json.loads(assignment["doc_extract_json"])
-                  if assignment.get("doc_extract_json") else None)
-        except Exception:
-            _c = None
-        _cached = ((_c or {}).get("text") or "").strip()
+        from . import media
+        _cached = media.cached_doc_text(assignment)
         if _cached:
             doc = (doc + "\n" + _cached).strip()
     if instr:

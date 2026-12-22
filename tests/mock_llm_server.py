@@ -149,9 +149,18 @@ def build_doc_extract_response() -> dict:
     2026-12-21): the doc_extract job sends the subject's instruction +
     source-document images (photos / scanned-PDF pages) and gets back the
     document's text in one JSON object — the value cached on the assignment
-    so every evaluation reads text instead of re-reading the images."""
+    so every evaluation reads text instead of re-reading the images.
+
+    fix-doc-extract-questions (2026-12-22): the mock now ALSO returns a
+    non-empty ``instruction`` field — the shape the real model produced on
+    subject 320 (a comprehension sheet where the printed task + questions
+    were filed into `instruction` instead of `text`), so the fold-back of
+    that field into the document text is actually exercised end-to-end."""
     return {"text": "MOCK SOURCE DOCUMENT TEXT — the material the students "
-                    "had to read and react to (extraction cache test value)."}
+                    "had to read and react to (extraction cache test value).",
+            "instruction": "MOCK PRINTED QUESTIONS — 1. Present the document "
+                           "2. Who is the author?",
+            "warnings": []}
 
 
 def build_roster_response() -> dict:

@@ -312,6 +312,35 @@ async def _build_assignment_context(*, instruction: str, instruction_pdf,
     }
 
 
+def cached_doc_text(assignment: dict) -> str:
+    """Read-only document text from the doc_extract cache (doc-extract-cache,
+    2026-12-21) — empty string when there is no usable cache.
+
+    fix-doc-extract-questions (2026-12-22): the LLM sometimes files the
+    PRINTED assignment questions (e.g. "1. Present the document…" on a
+    comprehension sheet that also carries the article) into the cache's
+    ``instruction`` field instead of ``text`` — the cache is written but that
+    field was read NOWHERE, so the questions silently left every evaluation.
+    The read paths fold the field back into the document text here: the
+    printed task + questions belong to the SOURCE DOCUMENT, not to the
+    teacher's own instruction column. Folding happens on EVERY read, in both
+    view modes (in "photos" mode the photos already contain the same printed
+    lines, so nothing is lost — but the teacher's typed text and the cached
+    instruction must not be dropped either)."""
+    try:
+        c = (json.loads(assignment.get("doc_extract_json") or "")
+             if assignment.get("doc_extract_json") else None)
+    except Exception:
+        c = None
+    if not isinstance(c, dict):
+        return ""
+    text = (str(c.get("text") or "")).strip()
+    instr = (str(c.get("instruction") or "")).strip()
+    if instr and instr not in text:
+        text = (text + "\n\n" + instr).strip() if text else instr
+    return text
+
+
 def _assignment_context_from_assignment(assignment: dict) -> dict | None:
     """Rebuild the assignment-context dict (as consumed by assess.build_messages)
     from a stored assignment row, re-attaching image data-URLs from the files
@@ -322,11 +351,17 @@ def _assignment_context_from_assignment(assignment: dict) -> dict | None:
     cached TEXT replaces the document photos / scanned-PDF pages in the
     prompt — the same content, without re-reading the images on every
     evaluation. The teacher's "photos" escape hatch (doc_view_mode='photos')
-    restores the pre-feature behaviour verbatim. The cache only covers what
-    the doc_extract job actually read: the instruction + document source
-    photos and the scanned-PDF pages; evaluation-instruction photos are never
-    cached (they are repères for the teacher, small, and the cache is about
-    the source document)."""
+    puts the raw images back into the prompt alongside the cached text.
+    The cache only covers what the doc_extract job actually read: the
+    instruction + document source photos and the scanned-PDF pages;
+    evaluation-instruction photos are never cached (they are repères for the
+    teacher, small, and the cache is about the source document).
+
+    fix-doc-extract-questions (2026-12-22): the cache's ``instruction`` field
+    (printed questions filed there by the extractor instead of ``text``) is
+    folded into the document text via ``cached_doc_text`` on every read, in
+    BOTH view modes — it used to be written and never read, silently
+    ejecting the printed questions from every evaluation."""
     def data_url_from_names(names: list) -> list:
         out = []
         for name in (names or []):
@@ -346,12 +381,17 @@ def _assignment_context_from_assignment(assignment: dict) -> dict | None:
                            if assignment.get("doc_extract_json") else None)
         except Exception:
             doc_extract = None
-    cached_doc = ((doc_extract or {}).get("text") or "").strip()
-    if cached_doc and not view_photos:
+    # fix-doc-extract-questions (2026-12-22): the cached text ALWAYS feeds
+    # the document block in both view modes — in "photos" mode the raw images
+    # go back into the prompt (escape hatch), but the cached TEXT is kept too
+    # so a cached instruction field (printed questions filed there by the
+    # extractor) can never be silently dropped from an evaluation.
+    cached_doc = cached_doc_text(assignment)
+    if cached_doc:
         doc_text = (doc_text + "\n\n" + cached_doc).strip()
-    doc_pdf_pages = [] if (cached_doc and not view_photos) \
+    doc_pdf_pages = [] if (not view_photos and cached_doc) \
         else data_url_from_names(assignment.get("document_pdf_page_names") or [])
-    doc_photos = [] if (cached_doc and not view_photos) \
+    doc_photos = [] if (not view_photos and cached_doc) \
         else data_url_from_names(assignment.get("document_photo_names") or [])
     instr_photos = data_url_from_names(assignment.get("instruction_photo_names") or [])
     if not (instruction or doc_text or doc_pdf_pages or doc_photos or instr_photos):

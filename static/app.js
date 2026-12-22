@@ -2186,6 +2186,7 @@ function renderAssignmentDetail(x){
         <label style="font-size:.9em;cursor:pointer"><input type="radio" name="asgd-docx-mode" value="text" id="asgd-docx-mode-text"> ${esc(t('td.docxModeText'))}</label>
         <label style="font-size:.9em;cursor:pointer"><input type="radio" name="asgd-docx-mode" value="photos" id="asgd-docx-mode-photos"> ${esc(t('td.docxModePhotos'))}</label>
         <button class="btn sm ghost" id="asgd-docx-re">↻ ${esc(t('td.docxRe'))}</button>
+      <button class="btn sm ghost" id="asgd-docx-toggle">▸ ${esc(t('td.docxShow'))}</button>
       </div>
       <div id="asgd-docx-text" class="hide" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--panel);white-space:pre-wrap;font-size:.85em"></div>
     </div>`;
@@ -2244,11 +2245,22 @@ function renderAssignmentDetail(x){
    text|photos view switch (the teacher's escape hatch) and the
    re-extract button. Polls the read-only status endpoint while an
    extraction is queued/running; re-renders the state when it lands. */
-let _docxPoll=null,_docxPollFor='';
+let _docxPoll=null,_docxPollFor='',_docxOpen=false;
 function asgnDocxWire(x){
   const asgnId=String(x.id);
   const stateEl=$('#asgd-docx-state'),txtEl=$('#asgd-docx-text');
   const rText=$('#asgd-docx-mode-text'),rPhoto=$('#asgd-docx-mode-photos');
+  const togBtn=$('#asgd-docx-toggle');
+  /* fix-doc-extract-questions (2026-12-22): the extracted-text preview starts
+     collapsed every time the subject modal opens; the ▸/▾ toggle flips it. */
+  _docxOpen=false;
+  const paintToggle=()=>{
+    if(!togBtn)return;
+    togBtn.textContent=(_docxOpen?'▾ ':'▸ ')+esc(t('td.docxShow'));
+    if(_docxOpen&&txtEl.textContent)txtEl.classList.remove('hide');
+    else txtEl.classList.add('hide');
+  };
+  if(togBtn)togBtn.onclick=()=>{_docxOpen=!_docxOpen;paintToggle();};
   const paint=async()=>{
     let st;
     try{st=await api('/api/assignments/'+asgnId+'/doc-extract');}
@@ -2265,8 +2277,11 @@ function asgnDocxWire(x){
       stateEl.textContent+=' '+esc(t('td.docxWarn'))+esc(cache.warnings.join(' · '));
     if(cache&&(cache.text||'').trim()){
       txtEl.textContent=cache.text;
-      txtEl.classList.remove('hide');
-    }else txtEl.classList.add('hide');
+    }
+    /* fix-doc-extract-questions (2026-12-22): the extracted-text preview
+       starts collapsed — see the toggle wiring above (a poll re-paint must
+       not close a preview the teacher opened). */
+    paintToggle();
     const mode=st.mode||'text';
     if(rText)rText.checked=(mode!=='photos');
     if(rPhoto)rPhoto.checked=(mode==='photos');
