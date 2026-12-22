@@ -160,10 +160,11 @@ def _apply_v6(conn: "sqlite3.Connection | _eng.PGConn") -> None:
 
     - `doc_extract_json`: ONE LLM pass (the `doc_extract` job) transcribes the
       source document into text once; every evaluation then reads this cache
-      instead of the photos. Shape:
-      {"text": str, "sources": ["instruction_photos", "document_photos",
-      "document_pdf_pages"], "photo_names": {slot: [names…]},
-       "extracted_at": iso, "model": str}
+      instead of the photos. Shape (form 1, legacy):
+      {"text": str, "instruction": str, "sources": ["instruction_photos",
+      "document_photos", "document_pdf_pages"], "photo_names": {slot:
+      [names…]}, "material_fp": str, "warnings": [str], "extracted_at": iso,
+      "model": str}
       (NULL when the subject has no document photos/scanned PDF to extract.)
     - `doc_view_mode`: "text" (default — use the cached text at evaluation) |
       "photos" (force the raw photos, pre-feature behaviour — the quality
@@ -171,12 +172,44 @@ def _apply_v6(conn: "sqlite3.Connection | _eng.PGConn") -> None:
 
     Both additive (ADD COLUMN) — safe without a hard snapshot; a fresh DB
     already has them from the CREATE TABLE DDL, so this apply is a no-op
-    there and only stamps the registry row."""
+    there and only stamps the registry row.
+
+    (Phase 2, 2026-12-22) the cache may also carry a "form": 2 shape with
+    per-piece text keyed by piece id (see _apply_v7 / pieces_json); readers
+    tolerate both forms. `doc_view_mode` becomes obsolete once the per-piece
+    "re-read original" toggle takes over, but the column is kept (read-only).
+    """
     cols = _d.table_columns(conn, "assignments", _eng.IS_SQLITE)
     if "doc_extract_json" not in cols:
         conn.execute("ALTER TABLE assignments ADD COLUMN doc_extract_json TEXT")
     if "doc_view_mode" not in cols:
         conn.execute("ALTER TABLE assignments ADD COLUMN doc_view_mode TEXT")
+
+
+def _apply_v7(conn: "sqlite3.Connection | _eng.PGConn") -> None:
+    """Assignment multi-role pieces (2026-12-22, feat-assignment-pieces).
+
+    A subject is now composed of an ORDERED list of "pieces" (photo, pdf,
+    text, audio). Each piece declares the ROLES it plays in the evaluation
+    prompt — a subset of {document, instruction, eval_notes} — and an optional
+    "re-read the original at every evaluation" flag (photos/pdfs only: the
+    raw image goes back into the prompt instead of the cached text, for
+    landscape/art photos where a transcription is not enough).
+
+    - `pieces_json`: the ordered piece list, one JSON column on
+      `assignments`. Shape:
+      [{"id": "p1", "kind": "photo", "roles": ["document"],
+        "re_read": false, "name": "mc1.jpg", "text": "",
+        "auto_classified": false}, ...]
+      NULL until the teacher first saves an edited subject — then the pieces
+      are DERIVED from the legacy columns at read time (no destructive
+      rewrite; see app/pieces.get_pieces). Additive (ADD COLUMN) — safe
+      without a hard snapshot; a fresh DB already has the column from the
+      CREATE TABLE DDL, so this apply is a no-op there and only stamps the
+      registry row."""
+    cols = _d.table_columns(conn, "assignments", _eng.IS_SQLITE)
+    if "pieces_json" not in cols:
+        conn.execute("ALTER TABLE assignments ADD COLUMN pieces_json TEXT")
 
 
 MIGRATIONS: tuple[Migration, ...] = (
@@ -186,6 +219,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(4, "data-imports-registry", _apply_v4),
     Migration(5, "assignments-note-suggest-grid", _apply_v5),
     Migration(6, "assignments-doc-extract-cache", _apply_v6),
+    Migration(7, "assignments-pieces-json", _apply_v7),
     # M003+ : chaque future migration = une entrée ici (apply idempotent
     # et convergent, même transaction que la ligne de registre).
     # Marquer `destructive=True` tout rebuild/rewrite de données.

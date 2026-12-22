@@ -8,6 +8,72 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-22 — Phase 2 · Lot A : backend des pièces multi-rôle (branch `feat-assignment-pieces`)
+
+Suite au repli Phase 1 (fix-doc-extract-questions, PR #14/#15), le Lot A
+met en place le modèle de **sujet = liste ordonnée de pièces** (photo /
+PDF / texte / audio), chacune déclarant ses rôles (`document` /
+`instruction` / `eval_notes`, multi-sélection) et un toggle
+**« relire l'original »** par pièce. Le repli `cached_doc_text` de la
+Phase 1 devient le cas form-1 legacy du nouveau routage par rôle.
+
+- **Migration v7** (`M007` → `SCHEMA_VERSION=7`) : colonne
+  `assignments.pieces_json` (additive, pas de snapshot). `schema_spec` +
+  DDL `CREATE TABLE` + `create_assignment` / `update_assignment` + import
+  `dataio`. Idempotent, registre `[1..7]` complet.
+- **`app/pieces.py`** (nouveau module) : shape de pièce +
+  `normalize_piece` / `parse_pieces_json` ; **dérivation legacy** — sans
+  `pieces_json`, les pièces sont reconstruites à la lecture depuis les
+  colonnes de fichiers (`document_photo_names` → pièce document, etc., et
+  `doc_view_mode='photos'` → `re_read=True` sur les pièces document), ce
+  qui reproduit **à l'identique** l'assemblage prompt d'avant Phase 2 ;
+  `pieces_fingerprint` (par pièce + rôles) ; `extractable_images` /
+  `piece_images` ; `piece_text` (form 1 ↔ form 2) ; **`role_blocks`**
+  (les 3 blocs assemblés **par rôle**, source unique de vérité) ;
+  `_typed_base` (consigne / repères tapés restent dans leurs colonnes ;
+  seul le document tapé devient une pièce kind=text au premier save).
+- **Job `doc_extract` réécrit en par pièce** : un seul pass vision lit
+  TOUS les extraire-à-pièce (photos + pages PDF, dans l'ordre) et
+  produit un cache **form 2** `{form:2, pieces:{id:{text}}, sources,
+  material_fp, …}` ; le prompt `DOC_EXTRACT_SYSTEM_PROMPT` demande un
+  texte par pièce + des rôles **suggérés** (advisory seulement — le
+  routage suit les rôles déclarés). Fingerprint désormais par pièce :
+  un cache form-1 ne matche jamais le fingerprint par pièce → le premier
+  run ré-extrait une fois en form 2, le repli Phase 1 reste valide pour
+  la lecture en attendant.
+- **Assemblage du prompt par rôle** (`media.role_block_text` +
+  `pieces.role_blocks`) : le bloc **instruction** = consigne tapée +
+  pièces instruction ; le bloc **document** = document tapé + pièces
+  document ; le bloc **repères** = eval_notes tapés + pièces
+  eval_notes. `re_read` **ajoute l'image brute dans le prompt
+  d'évaluation** (sans supprimer le texte — le texte est aussi lu par la
+  class-insight, qui n'a **aucun canal image**, cf. PR #15 ; reflet du
+  mode « photos » d'avant Phase 2 qui envoyait image ET texte). Pièce
+  sans texte en cache (form 2) → repli sur l'image brute + warning.
+  Repli Phase 1 : le texte form-1 partagé + champ `instruction` cache
+  continue de tomber **une seule fois** dans le bloc document (cas
+  sujet 320, dont la feuille est en `instruction_photo_names`).
+- **Class-insight** lit les 3 blocs via le même `role_block_text`
+  (source unique) — plus de double logique.
+- **Routes** : champ `pieces` (JSON) sur `POST /api/assignments` et
+  `PUT /api/assignments/{id}` (422 sur JSON cassé) ; `GET
+  /api/assignments/{id}` + create/update retournent `pieces` (parseées
+  ou dérivées). Endpoint `PUT …/doc-view-mode` conservé (le toggle
+  par pièce le remplace au Lot B, UI).
+- **Mock LLM** `build_doc_extract_response(piece_ids)` : réponse
+  **form 2** par pièce (le mock lit les ids du manifeste du prompt).
+- **Tests** : `test_doc_extract_cache.py` 54 → **60 checks** (migration
+  v7 + colonne `pieces_json` ; cache écrit en form 2 par pièce ; section
+  11 = routage par rôle form-2 : pièce multi-rôle document+consigne,
+  pièce repères avec `re_read` image+texte, class-insight lit le form 2,
+  GET expose la liste dérivée). **Les 18 suites in-process passent**
+  (multiuser, media-ownership, p2-mock-e2e, db-migrations, db-restore,
+  batch-eval ×3, prompt-guardrails, …) ; ruff clean.
+
+Lot B (UI + docs) à venir : section « Pièces » de l'éditeur sujet, bloc
+ambre par pièce + badge « classifié par l'IA », retrait de la radio
+text|photos, i18n ×4, suite Playwright live, userguide.
+
 ## 2026-12-22 — Questions imprimées éjectées des évaluations (fix-doc-extract-questions, branch `fix-doc-extract-questions`)
 
 Suite au doc-extract-cache (2026-12-21), le sujet McCartney (id 320) a

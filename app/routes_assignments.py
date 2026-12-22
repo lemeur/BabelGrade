@@ -39,6 +39,29 @@ def _validate_note_grid(note_track: str, note_classe: str) -> tuple[str | None, 
         raise HTTPException(422, "note_classe must be 'seconde', 'premiere' or 'terminale'")
     return track or None, classe or None
 
+
+def _parse_pieces(raw: str) -> str | None:
+    """The `pieces` multipart field -> canonical ``pieces_json``.
+
+    Phase 2 (2026-12-22): the editor submits the ordered piece list as a
+    JSON string (kind / roles / re_read / name / text / auto_classified).
+    An empty value keeps the column as-is (update) or NULL (create) — the
+    pieces are then DERIVED from the legacy file columns at read time.
+    422 on broken JSON so a save can never store a half-corrupt list."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except Exception:
+        raise HTTPException(422, "pieces must be a JSON array")
+    if not isinstance(data, list):
+        raise HTTPException(422, "pieces must be a JSON array")
+    from . import pieces as _pieces
+    norm = [p for p in (_pieces.normalize_piece(x, i)
+                        for i, x in enumerate(data)) if p is not None]
+    return json.dumps(norm, ensure_ascii=False)
+
 @router.get("/api/assignments")
 def list_assignments_endpoint():
     return db.list_assignments()
@@ -48,6 +71,8 @@ def get_assignment_endpoint(assignment_id: int):
     t = db.get_assignment(assignment_id)
     if not t:
         raise HTTPException(404, "Assignment not found")
+    from . import pieces as _pieces
+    t["pieces"] = _pieces.pieces_from_assignment(t)
     return t
 
 @router.get("/api/assignments/{assignment_id}/stats")
@@ -157,7 +182,8 @@ async def create_assignment(name: str = Form(...),
                       instruction_photos: List[UploadFile] = Form([]),
                       eval_notes: str = Form(""),
                       eval_notes_pdf: UploadFile | None = None,
-                      eval_notes_photos: List[UploadFile] = Form([])):
+                      eval_notes_photos: List[UploadFile] = Form([]),
+                      pieces: str = Form("")):
     """Create an assignment: instruction + source document (text/audio/PDF/photos)
     + target level + optional evaluation instructions.
 
@@ -204,6 +230,7 @@ async def create_assignment(name: str = Form(...),
             en_text = (en_text + "\n\n" + en_pdf_text).strip()
     _en_photo_urls, en_photo_names = await _read_image_uploads(
         list(eval_notes_photos))
+    pieces_json = _parse_pieces(pieces)
     assignment_id = db.create_assignment(
         name=(name or "").strip() or "Untitled assignment",
         description=description,
@@ -223,13 +250,19 @@ async def create_assignment(name: str = Form(...),
         eval_notes=en_text,
         eval_notes_pdf_name=en_pdf_name or None,
         eval_notes_photo_names=en_photo_names or None,
+        pieces_json=pieces_json,
     )
     # doc-extract-cache (2026-12-21): when the source document is photos /
     # a scanned PDF, cache its text ONCE so the evaluations read text
     # instead of re-reading the images per student. No-op for text/audio
     # documents. Never raises (the assignment save must not fail on it).
     jobs.chain_doc_extract(assignment_id)
-    return db.get_assignment(assignment_id)
+    from . import pieces as _pieces
+    created = db.get_assignment(assignment_id)
+    if not created:
+        raise HTTPException(404, "Assignment not found")
+    created["pieces"] = _pieces.pieces_from_assignment(created)
+    return created
 
 @router.put("/api/assignments/{assignment_id}")
 async def update_assignment_endpoint(assignment_id: int,
@@ -255,7 +288,8 @@ async def update_assignment_endpoint(assignment_id: int,
                                rm_doc_audio: bool = Form(False),
                                rm_doc_photos: bool = Form(False),
                                rm_eval_pdf: bool = Form(False),
-                               rm_eval_photos: bool = Form(False)):
+                               rm_eval_photos: bool = Form(False),
+                               pieces: str = Form("")):
     """Update an assignment's text fields and/or its attached files (multipart).
 
     Semantics per file slot: upload a file = REPLACE the current one
@@ -338,12 +372,23 @@ async def update_assignment_endpoint(assignment_id: int,
         fields["eval_notes_photo_names"] = en_photo_names
     elif rm_eval_photos:
         fields["eval_notes_photo_names"] = None
+    # Phase 2 pieces: an empty value keeps the column as-is; a JSON array
+    # (including "[]" = explicitly no pieces) is materialised. Writing it
+    # changes the material fingerprint -> chain_doc_extract re-extracts.
+    pieces_json = _parse_pieces(pieces)
+    if pieces_json is not None:
+        fields["pieces_json"] = pieces_json
     db.update_assignment(assignment_id, **fields)
     # doc-extract-cache (2026-12-21): re-extract the source document when the
     # image material changed (chain_doc_extract no-ops when the cached
     # fingerprint still matches, or when there is no image material).
     jobs.chain_doc_extract(assignment_id)
-    return db.get_assignment(assignment_id)
+    from . import pieces as _pieces
+    updated = db.get_assignment(assignment_id)
+    if not updated:
+        raise HTTPException(404, "Assignment not found")
+    updated["pieces"] = _pieces.pieces_from_assignment(updated)
+    return updated
 
 @router.delete("/api/assignments/{assignment_id}")
 def delete_assignment_endpoint(assignment_id: int):

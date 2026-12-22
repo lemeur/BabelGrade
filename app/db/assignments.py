@@ -38,6 +38,9 @@ def create_assignment(*, name: str, description: str = "",
                 eval_notes_pdf_name: str | None = None,
                 eval_notes_pdf_page_names: list | None = None,
                 eval_notes_photo_names: list | None = None,
+                doc_extract_json: str | None = None,
+                doc_view_mode: str | None = None,
+                pieces_json: str | None = None,
                 owner: int | None = None) -> int:
     with db_tx() as c:
         cur = c.execute(
@@ -46,8 +49,10 @@ def create_assignment(*, name: str, description: str = "",
             "instruction_pdf_name, instruction_photo_names, document_text, "
             "document_pdf_name, document_pdf_page_names, document_photo_names, "
             "document_audio_name, eval_notes, eval_notes_pdf_name, "
-            "eval_notes_pdf_page_names, eval_notes_photo_names, created_at, owner_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "eval_notes_pdf_page_names, eval_notes_photo_names, "
+            "doc_extract_json, doc_view_mode, pieces_json, "
+            "created_at, owner_id) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (name, description or None, target_level, skill, kind,
              note_track, note_classe, instruction or None,
              instruction_pdf_name,
@@ -59,6 +64,7 @@ def create_assignment(*, name: str, description: str = "",
              eval_notes_pdf_name,
              json.dumps(eval_notes_pdf_page_names) if eval_notes_pdf_page_names else None,
              json.dumps(eval_notes_photo_names) if eval_notes_photo_names else None,
+             doc_extract_json, doc_view_mode, pieces_json,
              now_iso(), owner if owner is not None else _owner()),
         )
         c.commit()
@@ -113,7 +119,10 @@ def update_assignment(assignment_id: int, **fields) -> int:
                     "document_text", "eval_notes",
                     # doc-extract-cache (2026-12-21): the one-pass source
                     # document text cache + the text|photos view switch.
-                    "doc_extract_json", "doc_view_mode"}
+                    "doc_extract_json", "doc_view_mode",
+                    # feat-assignment-pieces (2026-12-22): the ordered
+                    # multi-role piece list (NULL = derive from legacy cols).
+                    "pieces_json"}
     file_allowed = {"instruction_pdf_name", "document_pdf_name",
                     "document_audio_name", "eval_notes_pdf_name"}
     list_allowed = set(ASSIGNMENT_LIST_COLS)

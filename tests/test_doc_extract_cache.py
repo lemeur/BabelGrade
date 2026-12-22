@@ -101,7 +101,7 @@ with TestClient(app, raise_server_exceptions=True) as c1:
 
     # ---------------------------------------------------------- 1. migration
     from app.db import migrations as mig
-    check("1. schema version is 6", mig.SCHEMA_VERSION == 6,
+    check("1. schema version is 7", mig.SCHEMA_VERSION == 7,
           str(mig.SCHEMA_VERSION))
     st = mig.registry_state(db._conn())
     check("1. all migrations applied", st.get("complete") is True, str(st))
@@ -109,6 +109,7 @@ with TestClient(app, raise_server_exceptions=True) as c1:
         cols = {r[1] for r in c.execute("PRAGMA table_info(assignments)")}
     check("1. doc_extract_json column present", "doc_extract_json" in cols)
     check("1. doc_view_mode column present", "doc_view_mode" in cols)
+    check("1. pieces_json column present (v7)", "pieces_json" in cols)
     rep = db.verify(db._conn())
     check("1. verify() healthy", rep["ok"], str(rep.get("blocking")))
 
@@ -144,8 +145,10 @@ with TestClient(app, raise_server_exceptions=True) as c1:
 
     a_photos = dict(a_cached, doc_view_mode="photos")
     ctx = media._assignment_context_from_assignment(a_photos)
-    check("3. view-mode photos -> photos attached again",
-          len(ctx["document_photo_urls"]) == 1 and ctx["doc_extract"] is None)
+    check("3. view-mode photos -> photos attached again (+ shared text)",
+          len(ctx["document_photo_urls"]) == 1
+          and "CACHED DOC TEXT" in ctx["document_text"],
+          str(ctx["document_text"])[:120])
 
     a_mixed = dict(a_cached, document_text="BASE TEXT")
     ctx = media._assignment_context_from_assignment(a_mixed)
@@ -184,8 +187,11 @@ with TestClient(app, raise_server_exceptions=True) as c1:
           jfin.get("error") or str(jfin.get("status")))
     r = c1.get(f"/api/assignments/{asg_id}/doc-extract")
     cache1 = r.json()["cache"]
-    check("4. cache written on the assignment",
-          cache1 and "MOCK SOURCE DOCUMENT TEXT" in cache1["text"],
+    p1_text = (((cache1 or {}).get("pieces") or {}).get("dph0") or {}).get(
+        "text", "")
+    check("4. cache written on the assignment (form 2, per-piece)",
+          cache1 and cache1.get("form") == 2
+          and "MOCK SOURCE DOCUMENT TEXT" in p1_text,
           str(cache1)[:200])
     check("4. cache material fp matches",
           cache1.get("material_fp")
@@ -367,6 +373,57 @@ with TestClient(app, raise_server_exceptions=True) as c1:
         stats={"evaluations": 1, "by_class": [], "evaluations_detail": []})
     check("10. class-insight carries the cache in photos mode too",
           fold_src in msgs[-1]["content"], msgs[-1]["content"][:200])
+
+    # ---------------- 11. Phase 2 per-piece routing (form 2)
+    # A subject whose pieces_json declares multi-role pieces: one photo with
+    # roles [document, instruction] (the McCartney comprehension sheet) + one
+    # photo with the eval_notes role. The form-2 cache holds per-piece text.
+    # The document AND instruction blocks must both carry the sheet's text;
+    # the eval-notes block must carry the second piece's text; a re_read
+    # piece keeps BOTH its text and its raw image.
+    fake_photo("piece-11a.jpg")
+    fake_photo("piece-11b.jpg")
+    form2_cache = {"form": 2,
+                   "pieces": {"p11a": {"text": "FORM2 SHEET TEXT"},
+                              "p11b": {"text": "FORM2 NOTES TEXT"}},
+                   "material_fp": 1, "warnings": [],
+                   "extracted_at": "now", "model": "mock"}
+    a_form2 = {"name": "f2", "instruction": "", "document_text": "",
+               "eval_notes": "",
+               "pieces_json": json.dumps([
+                   {"id": "p11a", "kind": "photo",
+                    "roles": ["document", "instruction"],
+                    "re_read": False, "name": "piece-11a.jpg"},
+                   {"id": "p11b", "kind": "photo",
+                    "roles": ["eval_notes"], "re_read": True,
+                    "name": "piece-11b.jpg"}])}
+    a_form2["doc_extract_json"] = json.dumps(form2_cache)
+    ctx = media._assignment_context_from_assignment(a_form2)
+    check("11. multi-role piece lands in document AND instruction blocks",
+          "FORM2 SHEET TEXT" in ctx["document_text"]
+          and "FORM2 SHEET TEXT" in ctx["instruction"],
+          ctx["document_text"][:80] + " | " + ctx["instruction"][:80])
+    check("11. eval_notes piece text in the eval notes",
+          "FORM2 NOTES TEXT"
+          in media.role_block_text(a_form2, "eval_notes"))
+    check("11. re_read piece keeps its raw image (+ its text)",
+          len(ctx["eval_note_photo_urls"]) == 1
+          and "FORM2 NOTES TEXT" in media.role_block_text(a_form2, "eval_notes"))
+    check("11. doc_extract_warnings present in context",
+          isinstance(ctx["doc_extract_warnings"], list))
+    # class insight (no image channel) reads the per-piece texts too
+    ci = assess.build_class_insight_messages(
+        assignment=a_form2, stats={"evaluations_detail": []})
+    ci_text = " ".join(m.get("content", "") for m in ci
+                       if isinstance(m.get("content"), str))
+    check("11. class insight carries the form-2 per-piece texts",
+          "FORM2 SHEET TEXT" in ci_text and "FORM2 NOTES TEXT" in ci_text,
+          ci_text[:160])
+    # pieces endpoint exposes the parsed list
+    r = c1.get(f"/api/assignments/{asg_id}")
+    check("11. GET assignment exposes the derived pieces list",
+          r.status_code == 200 and isinstance(r.json().get("pieces"), list),
+          str(r.json().get("pieces"))[:120])
 
     # ------------------------------------------------------------- summary
     n_fail = sum(1 for _, ok in RESULTS if not ok)

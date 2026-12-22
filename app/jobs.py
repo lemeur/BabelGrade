@@ -1351,18 +1351,17 @@ async def _run_match(job_id: int, js: JobStream, payload: dict) -> None:
 #     to every evaluation instead of the images (doc_view_mode='text' — the
 #     default; 'photos' = the teacher's escape hatch, pre-feature behaviour).
 def doc_material_fingerprint(assignment: dict) -> int:
-    """Fingerprint of the assignment's extractable image material
-    (instruction photos + document photos + scanned-PDF pages). Changes
-    whenever the material is replaced/removed -> the text cache is stale."""
-    import hashlib
-    names: list = []
-    for col in ("instruction_photo_names", "document_photo_names",
-                "document_pdf_page_names"):
-        v = assignment.get(col)
-        if isinstance(v, list):
-            names.extend(v)
-    return int(hashlib.sha1(
-        "\n".join(sorted(names)).encode()).hexdigest()[:15], 16)
+    """Fingerprint of the assignment's extractable image material.
+
+    Phase 2 (2026-12-22): computed over the PIECES (photo/pdf pieces, in
+    order, with their roles) via pieces.pieces_fingerprint — legacy subjects
+    (no pieces_json) are derived from the columns first, so the fingerprint
+    also changes when a role is re-declared. A legacy form-1 cache carries
+    the OLD name-based fingerprint and therefore never matches: such a
+    subject is re-extracted ONCE into the form-2 per-piece cache."""
+    from . import pieces as _pieces
+    return _pieces.pieces_fingerprint(
+        _pieces.pieces_from_assignment(assignment))
 
 
 def _is_sqlite() -> bool:
@@ -1383,16 +1382,14 @@ def chain_doc_extract(assignment_id: int,
     (payload.material_fp match). Returns the new job id or None. Never
     raises — a chain failure must never fail the assignment save."""
     try:
+        from . import pieces as _pieces
         a = db.get_assignment(assignment_id)
         if not a:
             return None
-        names: list = []
-        for col in ("instruction_photo_names", "document_photo_names",
-                    "document_pdf_page_names"):
-            v = a.get(col)
-            if isinstance(v, list):
-                names.extend(v)
-        if not names:
+        pieces = _pieces.pieces_from_assignment(a)
+        extractable = _pieces.extractable_images(pieces, a)
+        n_images = sum(len(e["names"]) for e in extractable)
+        if not n_images:
             return None
         fp = doc_material_fingerprint(a)
         cache = None
@@ -1401,9 +1398,24 @@ def chain_doc_extract(assignment_id: int,
                      if a.get("doc_extract_json") else None)
         except Exception:
             cache = None
-        if (cache and cache.get("material_fp") == fp
-                and (cache.get("text") or "").strip()):
-            return None
+        # a cache is FRESH when its fingerprint matches AND it covers every
+        # extractable piece (form 2). A form-1 (legacy, single-text) cache
+        # whose fp matches the NEW piece-based fingerprint still counts as
+        # fresh for legacy subjects: the piece fingerprint of a derived
+        # legacy subject is stable, so we do NOT force a re-extraction just
+        # because the shape is old — readers tolerate form 1. We DO re-extract
+        # when the material/roles actually change (fp mismatch).
+        if cache and cache.get("material_fp") == fp:
+            if cache.get("form") == 2:
+                pc = cache.get("pieces") or {}
+                if all(
+                        str(((pc.get(e["id"]) or {}).get("text")
+                              if isinstance(pc.get(e["id"]), dict) else "")
+                            or "").strip()
+                        for e in extractable):
+                    return None
+            elif str(cache.get("text") or "").strip():
+                return None
         from .db import dialect as _d
         fp_expr = _d.json_text("payload_json", "material_fp", _is_sqlite())
         with db.db_tx() as c:
@@ -1422,28 +1434,42 @@ def chain_doc_extract(assignment_id: int,
 
 
 async def _run_doc_extract(job_id: int, js: JobStream, payload: dict) -> None:
-    """One-pass source-document extraction (doc-extract-cache, 2026-12-21).
+    """One-pass source-document extraction (per-piece revision, Phase 2,
+    2026-12-22).
 
-    Reads the assignment's instruction photos + document photos +
-    scanned-PDF pages into text with a SINGLE vision call, and caches the
-    result on the assignment row (doc_extract_json) so every later
-    evaluation reads the cached text instead of re-sending the images to
-    the LLM. No submission/analysis row is involved — the job row carries
-    the assignment id, like stats_ai. An empty reply fails the job loudly:
+    Reads EVERY extractable piece of the subject (photos + scanned-PDF
+    pages, in piece order) into PER-PIECE text with a SINGLE vision call,
+    and caches the result on the assignment row (doc_extract_json, form 2)
+    so every later evaluation reads the cached text instead of
+    re-sending the images to the LLM. The extractor also suggests ROLES
+    for the pieces the teacher left unclassified — that suggestion is
+    advisory only (the prompt routing follows the DECLARED roles); the
+    suggestion is surfaced through the report so the UI can pre-fill the
+    checkboxes + flag them "classified by the AI".
+
+    An empty reply for a piece that must carry text fails the job loudly:
     the cache must never hold a partial/empty document silently."""
+    from . import pieces as _pieces
     payload = payload or {}
     assignment_id = payload.get("assignment_id")
     a = db.get_assignment(assignment_id) if assignment_id else None
     if not a:
         raise ValueError("assignment not found")
+    pieces = _pieces.pieces_from_assignment(a)
+    extractable = _pieces.extractable_images(pieces, a)
+    # flat image list + manifest (one manifest entry PER IMAGE; a pdf
+    # piece spans its pages).
     names: list = []
-    slots: dict = {}
-    for col in ("instruction_photo_names", "document_photo_names",
-                "document_pdf_page_names"):
-        v = a.get(col)
-        if isinstance(v, list) and v:
-            names.extend(v)
-            slots[col] = v
+    manifest: list = []
+    for e in extractable:
+        n_pages = len(e["names"])
+        for i, nm in enumerate(e["names"]):
+            names.append(nm)
+            manifest.append({
+                "piece_id": e["id"], "kind": e["kind"],
+                "roles": e["roles"],
+                **({"page_index": i + 1, "pages": n_pages}
+                   if e["kind"] == "pdf" and n_pages > 1 else {})})
     if not names:
         # image material removed between enqueue and run (concurrent edit):
         # nothing to extract — finalize done, leave the cache untouched.
@@ -1457,7 +1483,7 @@ async def _run_doc_extract(job_id: int, js: JobStream, payload: dict) -> None:
     if _cancelled(job_id):
         return _mark_cancelled(job_id, js)
     messages = assess.build_doc_extract_messages(
-        instruction_text=a.get("instruction") or "",
+        piece_manifest=manifest,
         image_data_urls=image_data_urls,
         ui_language=payload.get("ui_language") or None)
     resp = await asyncio.to_thread(
@@ -1466,9 +1492,29 @@ async def _run_doc_extract(job_id: int, js: JobStream, payload: dict) -> None:
         context=f"job {job_id} doc_extract")
     full = resp.get("content") or ""
     parsed = llm_client.extract_json(full)
-    text = (str(parsed.get("text") or "").strip()
-            if isinstance(parsed, dict) else "")
-    if not text:
+    raw_pieces = (parsed.get("pieces") if isinstance(parsed, dict)
+                  else None)
+    if not isinstance(raw_pieces, dict) or not raw_pieces:
+        raise ValueError("extraction returned no piece text")
+    # merge: text PER PIECE; suggested roles only for unclassified pieces.
+    out_pieces: dict = {}
+    suggested_roles: dict = {}
+    for e in extractable:
+        entry = raw_pieces.get(e["id"])
+        entry = entry if isinstance(entry, dict) else {}
+        txt = str(entry.get("text") or "").strip()
+        out_pieces[e["id"]] = {"text": txt}
+        warn = str(entry.get("warning") or "").strip()
+        if warn:
+            out_pieces[e["id"]]["warning"] = warn
+        if not e["roles"]:
+            sr = [r for r in _pieces.ROLES
+                  if r in (entry.get("roles") or [])]
+            if sr:
+                suggested_roles[e["id"]] = sr
+    # at least one piece must carry text (a subject whose material is
+    # extractable always has something readable in the common case).
+    if not any(str(v.get("text") or "").strip() for v in out_pieces.values()):
         raise ValueError("extraction returned no document text")
     warnings: list = []
     if isinstance(parsed, dict):
@@ -1476,13 +1522,12 @@ async def _run_doc_extract(job_id: int, js: JobStream, payload: dict) -> None:
                     if str(w).strip()]
     if resp.get("truncated"):
         warnings.append("The model hit the token limit — the cached text may "
-                        "be incomplete; re-extract or use the photos mode.")
+                        "be incomplete; re-extract or re-read the original.")
     cache = {
-        "text": text,
-        "instruction": (str(parsed.get("instruction") or "").strip()
-                        if isinstance(parsed, dict) else ""),
-        "sources": sorted(slots.keys()),
-        "photo_names": slots,
+        "form": 2,
+        "pieces": out_pieces,
+        "sources": [e["id"] for e in extractable],
+        "photo_names": {e["id"]: list(e["names"]) for e in extractable},
         "material_fp": doc_material_fingerprint(a),
         "warnings": warnings,
         "extracted_at": db.now_iso(),
@@ -1494,7 +1539,10 @@ async def _run_doc_extract(job_id: int, js: JobStream, payload: dict) -> None:
                              cache, ensure_ascii=False))
     _finalize(job_id, js, "done",
               report={"assignment_id": assignment_id,
-                      "chars": len(text), "warnings": warnings,
+                      "pieces": {k: len(str(v.get("text") or ""))
+                                 for k, v in out_pieces.items()},
+                      "warnings": warnings,
+                      "suggested_roles": suggested_roles,
                       "raw": full})
 
 

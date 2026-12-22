@@ -281,9 +281,9 @@ def import_data(owner_id: int, blob: bytes, upload_dir) -> dict:
                     "document_photo_names, document_audio_name, eval_notes, "
                     "eval_notes_pdf_name, eval_notes_pdf_page_names, "
                     "skill, kind, eval_notes_photo_names, created_at, "
-                    "doc_extract_json, doc_view_mode, "
+                    "doc_extract_json, doc_view_mode, pieces_json, "
                     "owner_id) VALUES "
-                    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (asg_map[a["id"]], a["name"], a.get("description"),
                      a.get("target_level"), a.get("instruction"),
                      a.get("instruction_pdf_name"),
@@ -297,6 +297,7 @@ def import_data(owner_id: int, blob: bytes, upload_dir) -> dict:
                      a.get("kind"), a.get("eval_notes_photo_names"),
                      a["created_at"],
                      a.get("doc_extract_json"), a.get("doc_view_mode"),
+                     a.get("pieces_json"),
                      owner_id))
 
             for s in submissions:
