@@ -101,7 +101,7 @@ with TestClient(app, raise_server_exceptions=True) as c1:
 
     # ---------------------------------------------------------- 1. migration
     from app.db import migrations as mig
-    check("1. schema version is 7", mig.SCHEMA_VERSION == 7,
+    check("1. schema version is 8", mig.SCHEMA_VERSION == 8,
           str(mig.SCHEMA_VERSION))
     st = mig.registry_state(db._conn())
     check("1. all migrations applied", st.get("complete") is True, str(st))
@@ -110,6 +110,7 @@ with TestClient(app, raise_server_exceptions=True) as c1:
     check("1. doc_extract_json column present", "doc_extract_json" in cols)
     check("1. doc_view_mode column present", "doc_view_mode" in cols)
     check("1. pieces_json column present (v7)", "pieces_json" in cols)
+    check("1. lots_json column present (v8)", "lots_json" in cols)
     rep = db.verify(db._conn())
     check("1. verify() healthy", rep["ok"], str(rep.get("blocking")))
 

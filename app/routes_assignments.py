@@ -63,12 +63,70 @@ def _parse_pieces_annotation(raw: str) -> list | None:
         raise HTTPException(422, "pieces must be a JSON array")
     return data
 
+
+def _merge_text_fields(base: str, extra: str) -> str:
+    """Join a typed-text base (the legacy form field / pdf text-layer) with
+    the lot-typed text for the same block. Empty base -> just the lot text;
+    empty lot text -> just the base; both -> joined once with a blank line
+    (a base already containing the lot text is not duplicated). Never loses
+    typed material on the lots transition."""
+    base = (base or "").strip()
+    extra = (extra or "").strip()
+    if not base:
+        return extra
+    if not extra:
+        return base
+    if extra in base:
+        return base
+    return (base + "\n\n" + extra).strip()
+
+
+def _parse_lots_annotation(raw: str) -> list | None:
+    """The `lots` multipart field -> the validated lot ANNOTATION list
+    (a list of ``{id, roles, re_read, auto_classified, text,
+    files:[{ref}]}`` where each file ``ref`` is the deterministic
+    legacy-column id ``dph0``/``iph0``/``dpdf``/…). Phase 2.5 (2026-12-23):
+    the editor groups its files into LOTS and ships only this annotation
+    (the files themselves go under the same fixed multipart parts, grouped
+    by the lot's primary role). An empty value returns None (the lots stay
+    derived at read time, no annotation written). 422 on broken JSON."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except Exception:
+        raise HTTPException(422, "lots must be a JSON array")
+    if not isinstance(data, list):
+        raise HTTPException(422, "lots must be a JSON array")
+    return data
+
+
+def _materialize_lots_fields(eff: dict, lots_raw: str) -> tuple[str | None, str | None]:
+    """The `lots` field -> (lots_json, pieces_json) materialised against the
+    effective file columns. Both stay in sync: lots_json is the editor's
+    source of truth, pieces_json is its flat per-file projection so the
+    legacy piece read paths (dataio export, eval-notes) see the same
+    material. Returns (None, None) when the field is empty/absent."""
+    from . import lots as _lots
+    if not (lots_raw or "").strip():
+        return None, None
+    ann = _parse_lots_annotation(lots_raw)
+    if ann is None:
+        return None, None
+    materialised = _lots.materialize_lots(eff, ann)
+    lots_json = json.dumps(materialised, ensure_ascii=False)
+    pieces_json = json.dumps(_lots.lots_to_pieces(materialised), ensure_ascii=False)
+    return lots_json, pieces_json
+
 @router.get("/api/assignments")
 def list_assignments_endpoint():
     from . import pieces as _pieces
+    from . import lots as _lots
     out = db.list_assignments()
     for row in out:
         row["pieces"] = _pieces.pieces_from_assignment(row)
+        row["lots"] = _lots.lots_from_assignment(row)
     return out
 
 @router.get("/api/assignments/{assignment_id}")
@@ -77,7 +135,9 @@ def get_assignment_endpoint(assignment_id: int):
     if not t:
         raise HTTPException(404, "Assignment not found")
     from . import pieces as _pieces
+    from . import lots as _lots
     t["pieces"] = _pieces.pieces_from_assignment(t)
+    t["lots"] = _lots.lots_from_assignment(t)
     return t
 
 @router.get("/api/assignments/{assignment_id}/stats")
@@ -188,7 +248,8 @@ async def create_assignment(name: str = Form(...),
                       eval_notes: str = Form(""),
                       eval_notes_pdf: UploadFile | None = None,
                       eval_notes_photos: List[UploadFile] = Form([]),
-                      pieces: str = Form("")):
+                      pieces: str = Form(""),
+                      lots: str = Form("")):
     """Create an assignment: instruction + source document (text/audio/PDF/photos)
     + target level + optional evaluation instructions.
 
@@ -254,6 +315,36 @@ async def create_assignment(name: str = Form(...),
              "eval_notes_pdf_name": en_pdf_name,
              "eval_notes_photo_names": en_photo_names},
             json.dumps(ann, ensure_ascii=False))
+    # Phase 2.5 lots: the editor groups its files into LOTS (one drop-zone,
+    # an "add lot" button, a list of tagged lots). The files ship under the
+    # same fixed parts (grouped by the lot's primary role); the `lots`
+    # field carries the grouping + roles + re_read + auto_classified and is
+    # materialised into lots_json (source of truth) + pieces_json (flat
+    # projection, kept in sync for the legacy read paths). A lot's typed
+    # text feeds its primary role's text column (merged with any base form
+    # text / pdf text-layer — the doc_extract job reads the columns).
+    lots_json = None
+    if (lots or "").strip():
+        lots_json, pj = _materialize_lots_fields(
+            {"doc_view_mode": "text",
+             "instruction_pdf_name": instr_pdf_name,
+             "instruction_photo_names": instr_photo_names,
+             "document_pdf_name": doc_pdf_name,
+             "document_pdf_page_names": doc_pdf_page_names,
+             "document_photo_names": doc_photo_names,
+             "document_audio_name": doc_audio_name,
+             "eval_notes_pdf_name": en_pdf_name,
+             "eval_notes_photo_names": en_photo_names},
+            lots)
+        if pj:
+            pieces_json = pj  # the lots win: sync the flat projection
+        from . import lots as _lots
+        lt = _lots.lots_to_text_columns(
+            json.loads(lots_json)) if lots_json else {}
+        if lt:
+            instruction = _merge_text_fields(instruction, lt.get("instruction", ""))
+            doc_text = _merge_text_fields(doc_text, lt.get("document_text", ""))
+            en_text = _merge_text_fields(en_text, lt.get("eval_notes", ""))
     assignment_id = db.create_assignment(
         name=(name or "").strip() or "Untitled assignment",
         description=description,
@@ -274,6 +365,7 @@ async def create_assignment(name: str = Form(...),
         eval_notes_pdf_name=en_pdf_name or None,
         eval_notes_photo_names=en_photo_names or None,
         pieces_json=pieces_json,
+        lots_json=lots_json,
     )
     # doc-extract-cache (2026-12-21): when the source document is photos /
     # a scanned PDF, cache its text ONCE so the evaluations read text
@@ -281,10 +373,12 @@ async def create_assignment(name: str = Form(...),
     # documents. Never raises (the assignment save must not fail on it).
     jobs.chain_doc_extract(assignment_id)
     from . import pieces as _pieces
+    from . import lots as _lots
     created = db.get_assignment(assignment_id)
     if not created:
         raise HTTPException(404, "Assignment not found")
     created["pieces"] = _pieces.pieces_from_assignment(created)
+    created["lots"] = _lots.lots_from_assignment(created)
     return created
 
 @router.put("/api/assignments/{assignment_id}")
@@ -312,7 +406,8 @@ async def update_assignment_endpoint(assignment_id: int,
                                rm_doc_photos: bool = Form(False),
                                rm_eval_pdf: bool = Form(False),
                                rm_eval_photos: bool = Form(False),
-                               pieces: str = Form("")):
+                               pieces: str = Form(""),
+                               lots: str = Form("")):
     """Update an assignment's text fields and/or its attached files (multipart).
 
     Semantics per file slot: upload a file = REPLACE the current one
@@ -399,16 +494,36 @@ async def update_assignment_endpoint(assignment_id: int,
     # against the EFFECTIVE file columns (current row + this save's changes)
     # so the stored pieces_json carries the real server-generated names.
     # Empty annotation = keep the column as-is.
+    eff = {k: assignment.get(k) for k in (
+        "doc_view_mode", "instruction_pdf_name",
+        "instruction_photo_names", "document_pdf_name",
+        "document_pdf_page_names", "document_photo_names",
+        "document_audio_name", "eval_notes_pdf_name",
+        "eval_notes_photo_names", "pieces_json")}
+    eff.update({k: v for k, v in fields.items() if k in eff})
     ann = _parse_pieces_annotation(pieces)
-    if ann is not None:
+    if (lots or "").strip():
+        # Phase 2.5 lots (the editor's source of truth): materialise
+        # lots_json + the synced pieces_json against the effective file
+        # columns. The lot typed texts feed their primary role's physical
+        # text column (the editor round-trips the existing column text
+        # through the lot fields, so the merge is deduped — a base already
+        # containing the lot text is not duplicated).
+        lots_json, pj = _materialize_lots_fields(eff, lots)
+        if lots_json:
+            fields["lots_json"] = lots_json
+            if pj:
+                fields["pieces_json"] = pj
+            from . import lots as _lots
+            lt = _lots.lots_to_text_columns(json.loads(lots_json))
+            for col, key in (("instruction", "instruction"),
+                             ("document_text", "document_text"),
+                             ("eval_notes", "eval_notes")):
+                if lt.get(key):
+                    fields[col] = _merge_text_fields(
+                        fields.get(col, ""), lt[key])
+    elif ann is not None:
         from . import pieces as _pieces
-        eff = {k: assignment.get(k) for k in (
-            "doc_view_mode", "instruction_pdf_name",
-            "instruction_photo_names", "document_pdf_name",
-            "document_pdf_page_names", "document_photo_names",
-            "document_audio_name", "eval_notes_pdf_name",
-            "eval_notes_photo_names", "pieces_json")}
-        eff.update({k: v for k, v in fields.items() if k in eff})
         fields["pieces_json"] = _pieces.materialize_pieces_json(
             eff, json.dumps(ann, ensure_ascii=False))
     db.update_assignment(assignment_id, **fields)
@@ -417,10 +532,12 @@ async def update_assignment_endpoint(assignment_id: int,
     # fingerprint still matches, or when there is no image material).
     jobs.chain_doc_extract(assignment_id)
     from . import pieces as _pieces
+    from . import lots as _lots
     updated = db.get_assignment(assignment_id)
     if not updated:
         raise HTTPException(404, "Assignment not found")
     updated["pieces"] = _pieces.pieces_from_assignment(updated)
+    updated["lots"] = _lots.lots_from_assignment(updated)
     return updated
 
 @router.delete("/api/assignments/{assignment_id}")

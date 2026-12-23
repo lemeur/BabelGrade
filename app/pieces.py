@@ -148,9 +148,22 @@ def derive_pieces(assignment: dict) -> list:
 
 
 def pieces_from_assignment(assignment: dict) -> list:
-    """The subject's piece list: the stored ``pieces_json`` when present,
-    otherwise DERIVED from the legacy columns (deterministic, lossless —
-    it reproduces exactly the pre-Phase-2 prompt assembly)."""
+    """The subject's piece list — the source of truth the prompt / cache /
+    media pipeline consume. Priority:
+
+    1. the stored ``lots_json`` (Phase 2.5): flattened to per-file pieces —
+       the lots ARE the editor's model, so they win when present;
+    2. the stored ``pieces_json`` (Phase 2 lot B);
+    3. DERIVED from the legacy columns (deterministic, lossless — it
+       reproduces exactly the pre-Phase-2 prompt assembly).
+
+    ``lots_to_pieces`` yields the same ids/kinds the derive/materialize
+    paths use, so the doc_extract fingerprint + the form-2 per-piece cache
+    stay stable across the lots <-> pieces transition."""
+    from . import lots as _lots  # lazy: lots imports pieces (no module-level cycle)
+    stored_lots = _lots.parse_lots_json(assignment.get("lots_json"))
+    if stored_lots is not None:
+        return _lots.lots_to_pieces(stored_lots)
     stored = parse_pieces_json(assignment.get("pieces_json"))
     if stored is not None:
         return stored
