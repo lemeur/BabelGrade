@@ -73,22 +73,35 @@ with sync_playwright() as p:
     pg.on("pageerror", lambda e: errors.append(str(e)))
     login(pg)
 
-    # clean any leftovers from a previously crashed run, then seed one known
-    # assignment for the name-filter checks
+    # clean any leftovers from a previously crashed run, then seed a WRITTEN
+    # subject (for the name-filter + combinable checks) AND an ORAL subject.
+    # The oral subject is REQUIRED: the type filter's option set is built from
+    # the cached subjects' kinds (asgnKindOf), so a live DB with only written
+    # subjects has no "oral" option and select_option("#asg-filter-type","oral")
+    # times out. Seeding one of each keeps the suite self-contained.
     pg.evaluate("""async () => {
       const list = await (await fetch('/api/assignments')).json();
+      const names = ['P5 filter probe','P5 oral probe'];
       const ids = (Array.isArray(list)?list:list.items||[])
-        .filter(a=>a.name==='P5 filter probe').map(a=>a.id);
+        .filter(a=>names.includes(a.name)).map(a=>a.id);
       await Promise.all(ids.map(id=>fetch('/api/assignments/'+id,{method:'DELETE'})));
     }""")
     seeded = pg.evaluate("""async () => {
-      const fd = new FormData();
-      fd.append('name','P5 filter probe');
-      fd.append('target_level','B2');
-      const r = await fetch('/api/assignments',{method:'POST',body:fd});
-      return await r.json();
+      const mk = async (name, kind, level) => {
+        const fd = new FormData();
+        fd.append('name', name);
+        fd.append('skill', 'comprehension');
+        fd.append('kind', kind);
+        fd.append('target_level', level);
+        const r = await fetch('/api/assignments', {method:'POST', body:fd});
+        return await r.json();
+      };
+      const w = await mk('P5 filter probe', 'written', 'B2');
+      const o = await mk('P5 oral probe', 'oral', 'B1');
+      return {w, o};
     }""")
-    seeded_id = str(seeded.get("id"))
+    seeded_id = str(seeded.get("w", {}).get("id"))
+    seeded_oral_id = str(seeded.get("o", {}).get("id"))
     pg.evaluate("navGo('assignments')")   # 2026-10-27: boot default = home
     pg.evaluate("(async () => { await loadAssignments(); })()")
     pg.wait_for_timeout(300)
@@ -158,14 +171,27 @@ with sync_playwright() as p:
           pg.evaluate("document.querySelector('#hist-filters').classList.contains('hide')"))
     pg.click("#hist-filter-tgl")
     pg.wait_for_timeout(150)
-    pg.fill("#hist-title", "Speaking")
+    # title filter: the old hard-coded "Speaking" fixture died with a live-DB
+    # cleanup (API matched 0 while the stale client cache still had a row →
+    # DOM != API). Read a REAL title back from the API so the DOM filter and
+    # the API filter share one source of truth.
+    spk_title = pg.evaluate("""async () => {
+      const r = await fetch('/api/analyses?limit=200');
+      const rows = await r.json();
+      const withT = rows.find(x => (x.title || '').trim() !== '');
+      return withT ? withT.title : '';
+    }""")
+    assert spk_title, "no titled analysis in the live DB — title filter untestable"
+    pg.fill("#hist-title", spk_title)
     pg.wait_for_timeout(1200)
     h2 = pg.evaluate(HIST_ROWS)
-    api_spk = pg.evaluate("""async () => {
-      const r = await fetch('/api/analyses?limit=200&title=Speaking');
-      return (await r.json()).length;
-    }""")
-    check(f"history title filter 'Speaking' -> {h2} rows (api {api_spk})", h2 == api_spk)
+    api_spk = pg.evaluate("""(t) => {
+      return (async () => {
+        const r = await fetch('/api/analyses?limit=200&title=' + encodeURIComponent(t));
+        return (await r.json()).length;
+      })();
+    }""", spk_title)
+    check(f"history title filter {spk_title!r} -> {h2} rows (api {api_spk})", h2 == api_spk)
     pg.click("#hist-clear")
     pg.wait_for_timeout(1000)
     check("history reset restores all", pg.evaluate(HIST_ROWS) == h_all)
@@ -259,8 +285,9 @@ with sync_playwright() as p:
     check("390: hist row open, no overflow", ov <= 0, ov)
     ctx2.close()
 
-    # teardown
+    # teardown (delete BOTH seeded subjects: written + oral probe)
     pg.evaluate("async (id)=>{ await fetch('/api/assignments/'+id,{method:'DELETE'}) }", seeded_id)
+    pg.evaluate("async (id)=>{ await fetch('/api/assignments/'+id,{method:'DELETE'}) }", seeded_oral_id)
     b.close()
 
 print(f"\n{len(PASS)} passed, {len(FAIL)} failed")

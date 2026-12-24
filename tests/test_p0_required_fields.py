@@ -85,9 +85,14 @@ with sync_playwright() as pw:
     pg.screenshot(path=os.path.join(OUT, "p05_evaluator_fr.png"))
 
     # M2: filling ALL 3 steps makes the band visible (step 1 = subject +
-    # rubric since 2026-12-09).
+    # rubric since 2026-12-09). The subject id is picked DYNAMICALLY from the
+    # #assignment options (the old hard-coded '48' died with a live-DB cleanup
+    # — an option that no longer exists makes s1.value a silent no-op and the
+    # step-0 check stays unfilled).
     pg.evaluate("""() => {
-      const s1=document.getElementById('assignment'); s1.value='48'; s1.dispatchEvent(new Event('change',{bubbles:true}));
+      const s1=document.getElementById('assignment');
+      const o=[...s1.options].find(o=>o.value!=='');
+      s1.value=o.value; s1.dispatchEvent(new Event('change',{bubbles:true}));
       const s2=document.getElementById('student'); if(s2.options.length>1)s2.selectedIndex=1; s2.dispatchEvent(new Event('change',{bubbles:true}));
       const t=document.getElementById('written-text'); t.value='It was a nice day and we went to the park.'; t.dispatchEvent(new Event('input',{bubbles:true}));
       const s4=document.getElementById('rubric'); if(s4.options.length>1)s4.selectedIndex=1; s4.dispatchEvent(new Event('change',{bubbles:true}));

@@ -198,10 +198,19 @@ def main():
                   tr["found"] and tr["openAttr"] and tr["lines"] > 0, str(tr))
         else:
             check("W9 M4: oral transcript fold (no oral fixture — skipped)", True, "no oral attestation")
-        # W10 no horizontal overflow
-        ovf = pg.evaluate("""()=>{let mx=0;document.querySelectorAll('body *').forEach(e=>{
-            const r=e.getBoundingClientRect();if(r.width>0)mx=Math.max(mx,r.right);});
-            return {mx:Math.round(mx),w:innerWidth,overflow:mx>innerWidth+1};}""")
+        # W10 no horizontal overflow. Measured on the PAGE (documentElement
+        # scrollWidth - clientWidth), NOT on element layout boxes: the report's
+        # .att-table is wider than the 390px viewport BY DESIGN and scrolls
+        # inside its .tbl-wrap{overflow-x:auto} container, so the table's
+        # layout boxes legitimately extend past innerWidth — the 2026-12-21
+        # note-suggest points column widened it enough to trip the old
+        # element-box metric even though the page itself never overflows.
+        ovf = pg.evaluate("""()=>{
+            const de=document.documentElement;
+            return {pageOvf:de.scrollWidth-de.clientWidth,
+                    bodyOvf:document.body.scrollWidth-document.body.clientWidth,
+                    w:innerWidth,
+                    overflow:Math.max(de.scrollWidth,document.body.scrollWidth)>innerWidth+1};}""")
         check("W10 M4: no horizontal overflow (html-only overflow-x fix)",
               not ovf["overflow"], str(ovf))
         check("W11 portrait: no JS errors", not errs, str(errs[:3]))
