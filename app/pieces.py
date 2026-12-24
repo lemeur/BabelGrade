@@ -314,6 +314,36 @@ def piece_text(cache: dict | None, piece_id: str) -> str:
     return text
 
 
+def piece_segments(cache: dict | None, piece_id: str) -> list[dict]:
+    """The validated ROLE SEGMENTS of one piece (feat-doc-segments).
+
+    A multi-role piece (a comprehension sheet carrying BOTH the source text
+    and the printed task statement) is split by the extractor into
+    contiguous verbatim blocks, one per role, stored on
+    ``cache["pieces"][piece_id]["segments"]`` (form 2 only). Each entry is
+    ``{"role": "document"|"instruction"|"eval_notes", "text": "…"}``.
+    Empty list when the cache has no segments for the piece (single-role
+    piece, legacy cache, or the extractor replied [] / the partition failed
+    validation in the job) — the caller then routes the piece's FULL text
+    into every declared role (the pre-segments behaviour)."""
+    if not isinstance(cache, dict) or cache.get("form") != 2:
+        return []
+    entry = cache.get("pieces") or {}
+    e = entry.get(piece_id) if isinstance(entry, dict) else None
+    segs = e.get("segments") if isinstance(e, dict) else None
+    if not isinstance(segs, list):
+        return []
+    out = []
+    for s in segs:
+        if not isinstance(s, dict):
+            continue
+        role = str(s.get("role") or "").strip()
+        txt = str(s.get("text") or "").strip()
+        if role in ROLES and txt:
+            out.append({"role": role, "text": txt})
+    return out
+
+
 def _typed_base(assignment: dict, role: str) -> str:
     """The typed base text of a block, straight from the legacy column.
 
@@ -342,7 +372,14 @@ def role_blocks(pieces: list, cache: dict | None, assignment: dict,
     fields that ``assess.build_messages`` already consumes.
 
     form 2 (per-piece cache): each piece's CACHED TEXT feeds the block of
-    every role it declares. The block's images come from the piece when the
+    every role it declares — EXCEPT when the piece carries validated ROLE
+    SEGMENTS (feat-doc-segments): a multi-role piece (a sheet holding both
+    the source text and the printed task statement) then feeds each declared
+    role ONLY that role's verbatim segment, so the document and instruction
+    blocks no longer carry the same full text twice. A declared role with no
+    matching segment falls back to the piece's full text (+ a warning), and
+    a piece with no segments at all routes its full text into every declared
+    role (single-role pieces, legacy caches). The block's images come from the piece when the
     teacher set ``re_read`` ("re-read the original" — landscape/art photos
     where a transcription is not enough), or when the cache does not cover
     the piece (fallback to the raw image + a warning). re_read NEVER drops
@@ -394,7 +431,28 @@ def role_blocks(pieces: list, cache: dict | None, assignment: dict,
             if cache_form2:
                 txt = piece_text(cache, p["id"])
                 if txt:
-                    b["text_fragments"].append(txt)
+                    # feat-doc-segments: a MULTI-role piece whose extraction
+                    # carried a complete validated partition (every declared
+                    # role has its verbatim segment) feeds each block ONLY
+                    # that role's segment — the full text is no longer
+                    # duplicated across blocks. Any other shape (single-role
+                    # piece, legacy cache, missing segment, unsplit text)
+                    # routes the full text into every declared role, as
+                    # before: nothing is ever dropped, only duplicated.
+                    segs = (piece_segments(cache, p["id"])
+                            if len(p["roles"]) > 1 else [])
+                    seg_by_role: dict = {}
+                    for s in segs:
+                        seg_by_role.setdefault(s["role"], s["text"])
+                    if segs and all(x in seg_by_role for x in p["roles"]):
+                        b["text_fragments"].append(seg_by_role[r])
+                    else:
+                        b["text_fragments"].append(txt)
+                        if segs:
+                            b["warnings"].append(
+                                f"Piece {p['id']} declares the '{r}' role "
+                                f"but the extraction has no matching "
+                                f"segment — its full text is used.")
                 elif img_names:
                     _add_images(b, p, img_names)
                     b["warnings"].append(

@@ -1496,7 +1496,30 @@ async def _run_doc_extract(job_id: int, js: JobStream, payload: dict) -> None:
                   else None)
     if not isinstance(raw_pieces, dict) or not raw_pieces:
         raise ValueError("extraction returned no piece text")
+
+    def _norm_ws(s: str) -> str:
+        return " ".join(str(s).split())
+
     # merge: text PER PIECE; suggested roles only for unclassified pieces.
+    # feat-doc-segments: validate the LLM's role partition FIRST (needs the
+    # global warnings list, initialised below the loop).
+    raw_seg_by_id: dict = {}
+    for e in extractable:
+        entry = raw_pieces.get(e["id"])
+        entry = entry if isinstance(entry, dict) else {}
+        raw_segs = entry.get("segments")
+        if not isinstance(raw_segs, list):
+            continue
+        segs = []
+        for s in raw_segs:
+            if not isinstance(s, dict):
+                continue
+            role = str(s.get("role") or "").strip()
+            stxt = str(s.get("text") or "").strip()
+            if role in _pieces.ROLES and stxt:
+                segs.append({"role": role, "text": stxt})
+        if len(segs) > 1:
+            raw_seg_by_id[e["id"]] = segs
     out_pieces: dict = {}
     suggested_roles: dict = {}
     for e in extractable:
@@ -1523,6 +1546,23 @@ async def _run_doc_extract(job_id: int, js: JobStream, payload: dict) -> None:
     if resp.get("truncated"):
         warnings.append("The model hit the token limit — the cached text may "
                         "be incomplete; re-extract or re-read the original.")
+    # feat-doc-segments: keep a partition ONLY when the concatenated
+    # segments (whitespace-normalised) reproduce the piece's full text.
+    # A broken split (gap, overlap, reordering) is DROPPED: the piece
+    # routes its full text into every declared role, exactly like a cache
+    # without segments. The full text is never modified.
+    for e in extractable:
+        segs = raw_seg_by_id.get(e["id"])
+        if not segs:
+            continue
+        txt = str(out_pieces[e["id"]]["text"] or "").strip()
+        if _norm_ws(" ".join(s["text"] for s in segs)) == _norm_ws(txt):
+            out_pieces[e["id"]]["segments"] = segs
+        else:
+            warnings.append(
+                f"Piece {e['id']}: the AI's text split does not add up "
+                f"to the full transcription — the whole text is routed "
+                f"to every declared role.")
     cache = {
         "form": 2,
         "pieces": out_pieces,

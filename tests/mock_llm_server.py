@@ -172,6 +172,12 @@ def build_doc_extract_response(piece_ids: list | None = None,
     separate ``instruction`` field, so the per-piece routing (a sheet with
     the [document, instruction] roles) is what actually exercises the
     fold/merge end-to-end.
+
+    feat-doc-segments (2026-12-24): the FIRST piece additionally carries a
+    VALID role partition (``segments`` whose concatenation reproduces the
+    full ``text`` exactly — the job's validation keeps it) so the
+    document/instruction blocks route their OWN verbatim segment; the other
+    pieces reply ``segments: []`` (single role, no split).
     """
     if piece_ids:
         ids = list(dict.fromkeys(piece_ids))  # dedupe pdf page repeats
@@ -180,15 +186,28 @@ def build_doc_extract_response(piece_ids: list | None = None,
     pieces = {}
     for i, pid in enumerate(ids):
         if i == 0:
-            text = ("MOCK SOURCE DOCUMENT TEXT — the material the students "
-                    "had to read and react to (extraction cache test value). "
-                    "MOCK PRINTED QUESTIONS — 1. Present the document "
-                    "2. Who is the author?")
+            instr = ("MOCK TASK STATEMENT — the work to do: read the text "
+                     "and answer the questions below.")
+            doc = ("MOCK SOURCE DOCUMENT TEXT — the material the students "
+                   "had to read and react to (extraction cache test value). "
+                   "MOCK PRINTED QUESTIONS — 1. Present the document "
+                   "2. Who is the author?")
+            text = instr + "\n" + doc
             roles = ["document", "instruction"] if suggested_roles else []
+            pieces[pid] = {
+                "text": text,
+                "segments": [
+                    {"role": "instruction", "text": instr},
+                    {"role": "document", "text": doc},
+                ],
+                "roles": roles,
+                "warning": "",
+            }
         else:
             text = f"MOCK TEXT FOR PIECE {pid} (second extractable piece)."
             roles = ["document"] if suggested_roles else []
-        pieces[pid] = {"text": text, "roles": roles, "warning": ""}
+            pieces[pid] = {"text": text, "segments": [],
+                           "roles": roles, "warning": ""}
     return {"pieces": pieces, "warnings": []}
 
 

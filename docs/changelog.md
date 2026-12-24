@@ -1,12 +1,76 @@
 # Changelog — BabelGrade
 
-Historique des livraisons (features, refactors, UX/a11y). Pour le travail **encore
-à faire**, voir [../TODO.md](../TODO.md). Ce fichier est interne — il n'est pas
-publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
+Historique des livraisons (features, refactors, UX/a11y). Pour le travail
+**encore à faire**, voir [../TODO.md](../TODO.md). Ce fichier est interne —
+il n'est pas publié sur le site GitHub Pages (`scripts/build_site.py` ne
+l'importe pas).
 
 > Règle : quand une vague/item est livrée, sa description détaillée migre ici
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
+
+## 2026-12-24 — Feature : segments de rôle dans l'extraction du document source (`feat-doc-segments`)
+
+Signalement tibo : pour un sujet dont le document source est **une photo
+unique** contenant à la fois le document **et** la consigne (cas «
+McCartney », feuille de compréhension = article + questions), le job
+`doc_extract` produisait **un seul bloc de texte par pièce** ; les rôles
+étant déclarés sur la pièce entière `[document, instruction]`, le texte
+intégral était injecté **en double** (bloc document + bloc instruction) et
+rien n'indiquait, dans le texte extrait, quelle partie allait où.
+
+**Règle métier (tibo, impérative) : la consigne n'est PAS « les questions
+posées ».** C'est **l'énoncé de la tâche** : ce qu'il faut faire + les
+indications, contraintes et conseils de production, **y compris** les
+questions numérotées. Tout prompt « instruction = printed questions »
+proscrit.
+
+Ce que fait la feature :
+
+1. **Extraction par segment** (`assess.py` prompt `DOC_EXTRACT_SYSTEM_PROMPT`) :
+   pour une pièce multi-rôles, le LLM découpe le texte en **segments
+   contigus, verbatim** (un par rôle, concaténation = texte complet).
+   `segments: []` si le texte ne se découpe pas proprement (jamais de
+   perte). Définitions de rôles dans le prompt (consigne = énoncé de la
+   tâche, document = matériau de départ).
+2. **Validation au job** (`jobs.py` `_run_doc_extract`) : la partition n'est
+   stockée dans le cache (`doc_extract_json`, form 2, champ `segments`
+   par pièce) que si sa concaténation (whitespace normalisée) reproduit le
+   `text` complet ; sinon **jetée** + warning dans le cache. Le `text`
+   complet n'est jamais modifié.
+3. **Routage par rôle** (`pieces.py` `role_blocks`, forme 2) : une pièce
+   multi-rôles dont la partition est complète ne feede **que son segment**
+   à chaque bloc déclaré (fin de la double injection). Pièce mono-rôle,
+   cache legacy, segment manquant pour un rôle déclaré → texte entier dans
+   chaque rôle (+ warning), comportement d'avant, zéro trou.
+4. **Visualisation** (`static/app.js` `docxSegmentsHtml()` + CSS
+   `.docx-seg`) : dans le **👁 du job `doc_extract`** (vue Tâches) ET le
+   bloc « Lecture du document » de la fiche sujet, le texte extrait
+   s'affiche **par segment teinté** — 📚 Document (bleu) / ✏️ Consigne
+   (ambre) / 📋 Repères (violet) — avec la légende « Comment l'IA a
+   découpé le texte par rôle ». Pièce sans segments → bloc texte entier
+   neutre (look d'avant). 1 clé i18n ×4 (`td.docxSegments`) ; les labels de
+   rôle réutilisent `asg.role*` (existant).
+
+**Plan** : `docs/plan-doc-segments.md` · **Userguide** : §9.1.1
+(« Le découpage par rôle »).
+
+**Tests** : `test_doc_extract_cache.py` (in-process CI) **+9 checks** —
+§8b runner : partition valide stockée / partition cassée jetée + warning
+(sujet dédié, le cache du sujet principal reste intact pour §9-10) ;
+§11b `piece_segments()` + routing par rôle (le bloc document ne contient
+que le segment document, l'instruction que le segment instruction, base
+tapée préservée, fallback sur segment manquant). `mock_llm_server.py` :
+`build_doc_extract_response` porte désormais une partition **valide**
+(les anciennes assertions textuelles restent valides car le texte complet
+= consigne + article). `tests/test_doc_segments_ui.py` (live, CANONICAL)
+**14 checks** : helper pur (segments / fallback / form-1/null), corps du
+👁 (cards teintées vs `<pre>` neutre), fiche sujet **live** (endpoint
+`doc-extract` intercepté avec cache segmenté synthétique → les cards
+teintées dans le vrai DOM), i18n ×4. Suites vertes : `test_doc_extract_
+cache` 74/74, `test_assignment_lots_ui` 38/38, `test_doc_segments_ui`
+14/14, `test_p2_mock_llm_e2e` 37/37, i18n 4×4, ruff 100 %.
+
 
 ## 2026-12-24 — Fix : photo de lot → lightbox (↻/✂) + label multi-rôles (`23b4240`, branch `fix/lot-photo-lightbox-label`)
 

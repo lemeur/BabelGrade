@@ -377,6 +377,22 @@ l'évaluation). Un lot **sans fichiers** ne contient que du texte tapé.
 extraction a suggérés pour les lots non tagués (badge *classifié par l'IA*)
 : suggestion seule, vous pouvez tout décocher et enregistrer.
 
+**Le découpage par rôle (2026-12-24).** Quand une **même feuille** porte
+plusieurs rôles — le cas classique : une feuille de compréhension qui
+contient à la fois **l'article** (document) et **l'énoncé de la tâche**
+(consigne : ce qu'il faut faire, les indications et conseils de
+production, y compris les questions posées) — l'IA ne se contente plus
+d'extraire un bloc de texte unique : elle **découpe le texte en segments
+étiquetés par rôle**, et chaque segment est routé **seulement** vers son
+bloc de prompt (le bloc « document source » ne reçoit plus l'énoncé, et
+vice-versa). Pour vérifier ce découpage, regardez le **👁 du job
+d'extraction** (vue Tâches) ou le bloc « Lecture du document » du détail
+du sujet : le texte extrait s'affiche **par segment teinté** — 📚
+*Document* (bleu) · ✏️ *Consigne* (ambre) · 📋 *Repères* (violet) — avec
+l'indication « Comment l'IA a découpé le texte par rôle ». Si le texte
+ne se découpe pas proprement, l'IA ne le force pas : le texte entier est
+routé dans chaque bloc déclaré, et un avertissement le signale.
+
 ### 9.2 Les élèves
 
 

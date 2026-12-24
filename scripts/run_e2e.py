@@ -162,6 +162,10 @@ CANONICAL = [
     # thumbnails, doc_extract eye + form-1/2 cache assembly); synthetic
     # media only, no LLM run
     "test_assignment_lots_ui.py",
+    # 2026-12-24 — feat-doc-segments: the AI's per-role split of a
+    # source-document piece, tinted in the subject detail + the job eye
+    # (intercepted doc-extract status; no live LLM, no live-DB write)
+    "test_doc_segments_ui.py",
 ]
 
 

@@ -736,15 +736,30 @@ Rules:
   mistakes: transcribe what is printed.
 - Headings/labels that are part of the document (e.g. "Exercice 2") stay in
   the text; watermarks, page numbers and margins are noise — omit them.
-- Print assignment questions that are part of the document stay in that piece
-  (they belong to the source document, not to a separate instruction).
 - If a part is illegible, transcribe what is readable and add a short warning
   line for that piece.
+
+SEGMENTATION (the "segments" array): when a piece plays MORE THAN ONE role
+(the classic case: one sheet carrying BOTH the source text and the task
+statement printed under it), split the transcribed text into CONTIGUOUS,
+VERBATIM blocks, one per role it actually plays. The concatenated segments
+(normalised for whitespace) must reproduce the full "text" exactly — no gaps,
+no overlap, no reordering, nothing invented. When a piece plays a single role
+(or its text cannot be cleanly split), reply "segments": [].
+
+SEGMENT DEFINITIONS:
+- "instruction": the TASK STATEMENT printed on the sheet — what the student
+  is asked to do, and any directions, constraints or advice for producing
+  the work (word counts, register, style hints), INCLUDING any numbered
+  questions or tasks printed on the sheet. This is NOT the source text.
+- "document": the starting MATERIAL the work is based on (an article, a
+  story, a text the student read or listens to, the map, the data…).
+- "eval_notes": teacher-only evaluation markers (rare on source material).
 
 Respond with ONLY a valid JSON object. No markdown fences, no prose
 before/after.
 JSON SCHEMA:
-{"pieces": {"<piece id>": {"text": "string: that piece's transcribed text (empty if it has none)", "roles": ["document"|"instruction"|"eval_notes", ...]: the roles this piece actually plays, judged from its content (used ONLY when the teacher left it unclassified)", "warning": "string or empty"}}, "warnings": ["string: global notes, only if something was illegible or ambiguous"]}"""
+{"pieces": {"<piece id>": {"text": "string: that piece's transcribed text (empty if it has none)", "segments": [{"role": "document|instruction|eval_notes", "text": "string: the VERBATIM contiguous block of this piece's text that plays this role, in reading order"}] — empty array when the piece plays a single role or cannot be cleanly split", "roles": ["document"|"instruction"|"eval_notes", ...]: the roles this piece actually plays, judged from its content (used ONLY when the teacher left it unclassified)", "warning": "string or empty"}}, "warnings": ["string: global notes, only if something was illegible or ambiguous"]}"""
 
 
 def build_doc_extract_messages(*, piece_manifest: list,
