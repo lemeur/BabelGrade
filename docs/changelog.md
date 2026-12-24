@@ -8,6 +8,43 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-24 — Fix : photo de lot → lightbox (↻/✂) + label multi-rôles (`23b4240`, branch `fix/lot-photo-lightbox-label`)
+
+Deux régressions rapportées par tibo sur le nouvel éditeur « lots » du sujet
+(Phase 2.5, `feat-assignment-lots`, PR #18) :
+
+1. **Crop/rotate perdus sur les photos de lot.** Avant les lots, les vignettes
+   mfield de l'éditeur de sujet ouvraient la lightbox (`↻` pivoter 90° / `✂`
+   recadrer) — l'autorité d'orientation (cf. feature « Photo orientation » : le
+   backend ne fait que cuire le tag EXIF caméra au upload, l'humain est
+   l'autorité). Les nouvelles vignettes de lot (`.al-thumb`) n'avaient **aucun**
+   câblage lightbox → plus de recadrage ni de retournement sur une photo déposée
+   dans un lot. **Fix :** les photos de lot **en attente** (non uploadées)
+   portent `data-lb` (leur index dans la liste des photos en attente du lot) ;
+   un clic sur l'image ouvre la lightbox via une nouvelle source
+   `asgnLotLbSrc(lot)` dont `setFiles` ré-écrit le File pivoté/recadré sur
+   l'entrée du lot (ré-paint, l'URL object est invalidée pour ré-encoder le
+   nouveau file). Les mêmes badges `↻` / `✂` que les vignettes de copie de
+   l'évaluateur signalent l'état édité (`.rot-badge`/`.crop-badge` sur
+   `.alot .al-thumb`, `cursor:zoom-in`). Les photos **stockées** (fichiers
+   serveur) restent en lecture seule — comportement d'avant les lots (seule la
+   sélection en attente était éditable dans la lightbox). **Zéro clé i18n
+   nouvelle** (réutilise `an.lbRot90`/`an.lbCrop` + `asg.role*`).
+2. **Label d'en-tête de lot = rôle principal uniquement.** Une photo cochée
+   document + consigne affichait « classé comme Document » mais pas « Consigne »,
+   alors que les 2 cases étaient bien cochées — le label dérivait de
+   `asgnLotsPrimary(roles)` (premier rôle seul). Les `roles[]` étaient toujours
+   corrects : c'était un bug d'affichage. **Fix :** nouveau
+   `asgnLotRoleList(lot)` qui liste **chaque** rôle coché (ordre document +
+   consigne + repères d'éval), affiché dans le label `.al-primary` (et `title`).
+
+Tests : `test_assignment_lots_ui.py` étendu (33→38 checks) — hook lightbox sur
+les photos de lot en attente, clic→ouverture (2/2), rotation→badge ↻ qui
+ré-paint la vignette, mode recadrage qui s'ouvre sur la photo de lot ; + check
+section-3 que le label d'en-tête liste TOUS les rôles cochés à la ré-édition.
+38/38 verts live ; `test_photo_lightbox_crop` + `test_copy_photos_reorder`
+inchangés/verts (la lightbox n'est pas cassée).
+
 ## 2026-12-24 — E2E : 7 suites durcies contre la live-DB + le drift post-split (`c325cdd`, branch `feat-assignment-lots`)
 
 Depuis `322b423` (grille de note /20 portée au sujet), `make e2e` portait 7
