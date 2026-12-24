@@ -8,6 +8,51 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-24 — E2E : 7 suites durcies contre la live-DB + le drift post-split (`c325cdd`, branch `feat-assignment-lots`)
+
+Depuis `322b423` (grille de note /20 portée au sujet), `make e2e` portait 7
+échecs « préexistants ». Ce commit les rend 7/7 verts (vérifiés live, DB v8)
+en durcissant les 6 suites de live-DB et en **réécrivant la comparaison de
+`test_report_split_equivalence.py`** :
+
+- **p0 / ui_language** — le sujet durci `id=48` a dispari de la live-DB →
+  l'option est lue dynamiquement depuis `#assignment.options` (silence de
+  `s1.value='48'` = no-op si l'option n'existe pas).
+- **p3 / ux_desktop** — la grille pill de note-suggest (`322b423`) a inséré
+  une colonne à l'index 3 du tableau sujets → les index `DEPUIS`/`PRODUCTIONS`
+  (4/5) décalés d'un cran (6/5… 4→5, 5→6).
+- **p5** — le type filter construit ses options depuis les `kind` des sujets
+  en cache → un DB sans sujet oral n'offre pas l'option `oral` (timeout). La
+  suite seed désormais un sujet **écrit** ET un **oral**. Le titre durci
+  `Speaking` n'existe plus → lu dynamiquement depuis l'API (une seule source
+  de vérité DOM/API).
+- **ux_mobile** — la métrique W10 mesurait les *layout-boxes* des éléments,
+  mais `.att-table` est plus large que le viewport **par design** (scroll
+  interne `.tbl-wrap{overflow-x:auto}`) → mesure désormais sur
+  `documentElement.scrollWidth - clientWidth`.
+- **report_split (la suite qui comptait)** — la comparaison brute `innerHTML`
+  est **définitivement rouge** : 3 features post-split ont volontairement
+  changé le DOM du rapport que le monolithe pinné (`0e95565^`) ne peut pas
+  contenir :
+  * `40b5464` : cellule points interactive (`.att-pts-cell` + `.att-pts-warn`)
+    vs `<b class=att-pts>` statique ;
+  * `44a83b3` : footer validé = bouton `#att-save` « Save again » (toujours)
+    vs bouton (non validé) + pill verte « validée · note » (validé) ;
+  * `cb683b9` + migration v5 : bloc `.n20-sug` + options des selects `.n20-*`
+    (chargées en async) + classe **« Seconde »** ajoutée post-split et devenue
+    l'option par défaut (visé `A2 / B1` vs `B1 / B2`).
+
+  Nouveau **sérialiseur DOM canonique** (`JS_SERIALIZE`) qui neutralise
+  UNIQUEMENT ce drift volontaire : indentation/`data-*`, cellule points →
+  `td[att-pts-cell PTS:N]` (la **valeur** reste comparée), `#att-save`/pill
+  validée → un marker commun, bloc `n20-sug` + options async → retirés, div
+  `att-unmapped` (masquée par design depuis le 2026-12-20) → tag seul.
+  **PITFALL DURABLE** : tout changement volontaire FUTURE du DOM du rapport
+  DOIT synchroniser ce sérialiseur (sinon la suite retombe rouge) — le contrat
+  est documenté en tête de module. Tout le reste du DOM reste comparé byte à
+  byte (une régression réelle — critère/niveau/preuve manquant — échoue
+  toujours, le sérialiseur est un no-op pour ça).
+
 ## 2026-12-23 — Phase 2.5 · Lot B : zone « Lots » de l'éditeur (remplace les 3 mfields + les pièces) + 4 bugs (branch `feat-assignment-lots`)
 
 Le modèle « lots » (Lot A, `5eb7bea`) est rendu visible : l'éditeur sujet a
