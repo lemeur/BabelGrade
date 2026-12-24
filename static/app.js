@@ -2668,6 +2668,15 @@ function asgnLotsPrimary(roles){
   return 'document';
 }
 const AL_ROLE_KEY={document:'asg.roleDoc',instruction:'asg.roleInstr',eval_notes:'asg.roleEval'};
+/* the lot's ticked roles as a readable list (document first, then
+   instruction, then eval notes) — the card head label shows ALL of them,
+   not only the primary one (the primary role is what a NEW file is filed
+   under; the label is the list of what the teacher ticked). */
+function asgnLotRoleList(lot){
+  return ['document','instruction','eval_notes']
+    .filter(r=>(lot.roles||[]).includes(r))
+    .map(r=>t(AL_ROLE_KEY[r])).join(' + ');
+}
 /* fresh editor state (the "Nouveau sujet" path). */
 function asgnLotsReset(){
   ASGN_LOTS=[];_AL_SEQ=1;_ALOT_PICK=-1;
@@ -2718,6 +2727,36 @@ function _alotThumbUrl(f){
   if(!u){u=URL.createObjectURL(f.file);_ALOT_URLS.set(f._u,u);}
   return u;
 }
+/* the lightbox source for a lot's PENDING photos (the ones just dropped,
+   not yet uploaded). The lightbox ROTATES / CROPS these before submit —
+   that is the orientation authority (the backend only bakes the camera's
+   EXIF tag at upload; it never re-rotates the pixels). It operates on the
+   raw File objects; setFiles writes the edited File back onto the lot entry
+   (and drops the cached object URL so the thumbnail re-encodes the new
+   file + shows the ↻ / ✂ badge). Stored photos (server files) are NOT
+   lightbox-editable here — re-add + edit to change them, which matches the
+   pre-lots behaviour (only the pending selection was lightbox-able). */
+function asgnLotLbSrc(lot){
+  const pend=()=>lot.files.map((f,i)=>(!f.stored&&f.kind==='photo')?i:-1)
+    .filter(i=>i>=0);
+  return {
+    getFiles:()=>{const m=pend();return m.map(i=>lot.files[i].file);},
+    setFiles:a=>{
+      const m=pend();
+      a.forEach((f,k)=>{
+        const li=m[k];if(li<0)return;
+        const e=lot.files[li];
+        if(e.file!==f){
+          const old=_ALOT_URLS.get(e._u);
+          if(old)URL.revokeObjectURL(old);
+          _ALOT_URLS.delete(e._u);   /* next render re-encodes the new file */
+          e.file=f;
+        }
+      });
+      asgnLotsRepaint();
+    },
+  };
+}
 function asgnLotsRender(){
   const host=$('#asg-lots');if(!host)return;
   if(!ASGN_LOTS.length){
@@ -2739,18 +2778,28 @@ function asgnLotCard(lot,li){
            .map(k=>({photo:'📷',pdf:'📄',audio:'🎧'})[k]+counts[k]).join(' ')
         +`</span>`
       :`<span class="al-count muted">${esc(t('asg.lotNoFiles'))}</span>`,
-    hasRoles?`<span class="al-primary">${esc(t('asg.lotPrimary'))} ${esc(t(AL_ROLE_KEY[primary]))}</span>`:'',
+    hasRoles?`<span class="al-primary" title="${esc(asgnLotRoleList(lot))}">${esc(t('asg.lotPrimary'))} ${esc(asgnLotRoleList(lot))}</span>`:'',
     lot.auto_classified&&hasRoles
       ?`<span class="al-badge" title="${esc(t('asg.autoclass'))}">${esc(t('asg.autoclass'))}</span>`:'',
     `<span class="al-norole warn">${esc(t('asg.noRoleWarn'))}</span>`,
     `<button class="btn ghost sm al-del" data-act="del-lot" title="${esc(t('asg.lotRemove'))}">✕</button>`
   ];
-  /* photos first (ordered), then the pdf / audio chips */
+  /* photos first (ordered), then the pdf / audio chips. PENDING photos carry
+     data-lb (their index in the lot's pending-photo list) so a click on the
+     image opens the lightbox (rotate / crop before submit); the ↻ / ✂ badges
+     make it visible that the file differs from the original pick. Stored
+     photos are read-only thumbnails (server files — the pre-lots behaviour). */
+  const pendIdx=lot.files.filter(f=>!f.stored&&f.kind==='photo');
   const thumbs=lot.files.filter(f=>f.kind==='photo').map(f=>{
     const idx=lot.files.indexOf(f);
     const name=f.stored?f.name:f.file.name;
+    const pending=!f.stored;
+    const lb=pending?pendIdx.indexOf(f):-1;
     return `<div class="al-thumb" title="${esc(name)}">
-      <img src="${_alotThumbUrl(f)}" alt="${idx+1}"><span class="al-idx">${idx+1}</span>
+      <img src="${_alotThumbUrl(f)}" alt="${idx+1}"${pending?` data-lb="${lb}"`:''}>
+      <span class="al-idx">${idx+1}</span>
+      ${(f.file&&f.file._rot)?`<span class="rot-badge" title="${esc(t('an.lbRot90'))}">↻</span>`:''}
+      ${(f.file&&f.file._crop)?`<span class="crop-badge" title="${esc(t('an.lbCrop'))}">✂</span>`:''}
       <button data-act="del-file" data-fi="${idx}" title="${esc(t('asg.lotFileRemove'))}">×</button>
       <button class="mv" data-act="prev-file" data-fi="${idx}" title="${esc(t('an.phPrev'))}" ${idx===0?'disabled':''}>‹</button>
       <button class="mv" data-act="next-file" data-fi="${idx}" title="${esc(t('an.phNext'))}" ${idx===lot.files.length-1?'disabled':''}>›</button></div>`;
@@ -2926,6 +2975,16 @@ function asgnLotsSavePayload(editingId){
   inpA.accept='audio/*,video/mp4';inpA.className='hide';
   wrap.appendChild(inpP);wrap.appendChild(inpF);wrap.appendChild(inpA);
   wrap.addEventListener('click',e=>{
+    /* click on a PENDING photo's image → the lightbox (rotate / crop before
+       submit; the ×/‹/› buttons are <button>s, never the <img>, so they
+       keep their own handlers). */
+    const lbImg=e.target.closest('.al-thumb img[data-lb]');
+    if(lbImg){
+      const card=e.target.closest('.alot');if(!card)return;
+      const lot=ASGN_LOTS[+card.dataset.alot];
+      if(lot)lbOpen(asgnLotLbSrc(lot),+lbImg.dataset.lb);
+      return;
+    }
     const card=e.target.closest('.alot');if(!card)return;
     const li=+card.dataset.alot;const lot=ASGN_LOTS[li];if(!lot)return;
     const b=e.target.closest('[data-act]');if(!b||b.disabled)return;

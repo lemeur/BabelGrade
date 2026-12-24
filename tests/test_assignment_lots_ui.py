@@ -86,6 +86,8 @@ def lots_dom(pg):
                         .filter(x => x.checked).map(x => x.dataset.role),
                 rr: (() => { const r = c.querySelector('[data-rr]');
                              return r ? r.checked : null; })(),
+                label: c.querySelector('.al-primary') ?
+                       c.querySelector('.al-primary').textContent.trim() : '',
                 thumbs: c.querySelectorAll('.al-thumb').length,
                 thumbSrcs: [...c.querySelectorAll('.al-thumb img')]
                         .map(i => i.getAttribute('src')),
@@ -165,6 +167,49 @@ def main():
               d1["cards"][0]["thumbs"] == 2, str(d1["cards"][0]))
         check("2. lot 1 shows 1 photo thumbnail",
               d1["cards"][1]["thumbs"] == 1, str(d1["cards"][1]))
+        # ---- lightbox: a PENDING lot photo can be rotated / cropped ------
+        # Regression: the new lot thumbnails had NO lightbox wiring (the
+        # pre-lots mfield thumbs opened it), so crop/rotate were lost.
+        lb0 = pg.evaluate("""() => {
+            const c = document.querySelector(".alot[data-alot='0']");
+            const img = c ? c.querySelector(".al-thumb img") : null;
+            return {hasLb: !!(img && img.dataset.lb !== undefined),
+                    nPending: c ? c.querySelectorAll(".al-thumb img[data-lb]").length : 0};
+        }""")
+        check("2. lot 0 pending photos carry the lightbox hook (data-lb)",
+              lb0["hasLb"] and lb0["nPending"] == 2, str(lb0))
+        # click the first thumbnail image -> the lightbox opens
+        pg.click("#asg-lots .alot[data-alot='0'] .al-thumb img[data-lb]")
+        pg.wait_for_selector("#lightbox.show", timeout=8000)
+        lbopen = pg.evaluate("""() => ({
+            shown: !!document.querySelector("#lightbox.show"),
+            count: (document.querySelector("#lb-count")||{}).textContent || '',
+        })""")
+        check("2. clicking a lot thumbnail opens the lightbox (2/2)",
+              lbopen["shown"] and "/ 2" in lbopen["count"], str(lbopen))
+        # rotate 90° -> the file is edited in place, thumbnail re-paints
+        # with the ↻ badge (the rotated File is what gets uploaded).
+        pg.click("#lb-rot")
+        pg.wait_for_selector(".alot[data-alot='0'] .rot-badge", timeout=8000)
+        rotdom = pg.evaluate("""() => {
+            const c = document.querySelector(".alot[data-alot='0']");
+            return {rot: c ? c.querySelectorAll(".rot-badge").length : 0,
+                    crop: c ? c.querySelectorAll(".crop-badge").length : 0};
+        }""")
+        check("2. rotate in the lightbox -> ↻ badge on the lot thumbnail",
+              rotdom["rot"] == 1 and rotdom["crop"] == 0, str(rotdom))
+        # the lightbox is still usable (crop affordance present, not crashed)
+        pg.click("#lb-cropbtn")
+        pg.wait_for_selector("#lb-croplay.show", timeout=8000)
+        cropok = pg.evaluate("""() => ({
+            frame: !!document.querySelector("#lb-crop-frame"),
+            auto: !!document.querySelector("#lb-crop-auto:not(.hide)"),
+        })""")
+        check("2. crop mode opens over the lot photo (frame + Auto)",
+              cropok["frame"] and cropok["auto"], str(cropok))
+        # close the lightbox (the rotated file stays staged for the save)
+        pg.click("#lb-close")
+        pg.wait_for_selector("#lightbox.show", state="hidden", timeout=8000)
         # tick roles: lot 0 = document + eval_notes + re-read; lot 1 = instruction.
         # One checkbox per action: the change handler REPAINTS the lot card,
         # so a batched in-page loop would keep dispatching on detached nodes.
@@ -228,6 +273,12 @@ def main():
         check("3. roles + re-read pre-filled on the document lot",
               c0["roles"] == ["document", "eval_notes"] and c0["rr"] is True,
               str(c0))
+        # Tibo's repro: photo ticked document + another role -> on re-edit the
+        # label must list EVERY ticked role, not only the primary one.
+        check("3. label lists ALL ticked roles (not just the primary)",
+              c0["label"].startswith("classé comme") and
+              "Document" in c0["label"] and "Repères d’éval." in c0["label"],
+              c0["label"])
         check("3. typed text pre-filled in the textarea",
               "LOT-DOC-TEXT" in c0["text"], c0["text"][:80])
 
