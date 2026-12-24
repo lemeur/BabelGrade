@@ -63,12 +63,70 @@ def _parse_pieces_annotation(raw: str) -> list | None:
         raise HTTPException(422, "pieces must be a JSON array")
     return data
 
+
+def _merge_text_fields(base: str, extra: str) -> str:
+    """Join a typed-text base (the legacy form field / pdf text-layer) with
+    the lot-typed text for the same block. Empty base -> just the lot text;
+    empty lot text -> just the base; both -> joined once with a blank line
+    (a base already containing the lot text is not duplicated). Never loses
+    typed material on the lots transition."""
+    base = (base or "").strip()
+    extra = (extra or "").strip()
+    if not base:
+        return extra
+    if not extra:
+        return base
+    if extra in base:
+        return base
+    return (base + "\n\n" + extra).strip()
+
+
+def _parse_lots_annotation(raw: str) -> list | None:
+    """The `lots` multipart field -> the validated lot ANNOTATION list
+    (a list of ``{id, roles, re_read, auto_classified, text,
+    files:[{ref}]}`` where each file ``ref`` is the deterministic
+    legacy-column id ``dph0``/``iph0``/``dpdf``/…). Phase 2.5 (2026-12-23):
+    the editor groups its files into LOTS and ships only this annotation
+    (the files themselves go under the same fixed multipart parts, grouped
+    by the lot's primary role). An empty value returns None (the lots stay
+    derived at read time, no annotation written). 422 on broken JSON."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except Exception:
+        raise HTTPException(422, "lots must be a JSON array")
+    if not isinstance(data, list):
+        raise HTTPException(422, "lots must be a JSON array")
+    return data
+
+
+def _materialize_lots_fields(eff: dict, lots_raw: str) -> tuple[str | None, str | None]:
+    """The `lots` field -> (lots_json, pieces_json) materialised against the
+    effective file columns. Both stay in sync: lots_json is the editor's
+    source of truth, pieces_json is its flat per-file projection so the
+    legacy piece read paths (dataio export, eval-notes) see the same
+    material. Returns (None, None) when the field is empty/absent."""
+    from . import lots as _lots
+    if not (lots_raw or "").strip():
+        return None, None
+    ann = _parse_lots_annotation(lots_raw)
+    if ann is None:
+        return None, None
+    materialised = _lots.materialize_lots(eff, ann)
+    lots_json = json.dumps(materialised, ensure_ascii=False)
+    pieces_json = json.dumps(_lots.lots_to_pieces(materialised), ensure_ascii=False)
+    return lots_json, pieces_json
+
 @router.get("/api/assignments")
 def list_assignments_endpoint():
     from . import pieces as _pieces
+    from . import lots as _lots
     out = db.list_assignments()
     for row in out:
         row["pieces"] = _pieces.pieces_from_assignment(row)
+        row["lots"] = _lots.lots_from_assignment(row)
     return out
 
 @router.get("/api/assignments/{assignment_id}")
@@ -77,7 +135,9 @@ def get_assignment_endpoint(assignment_id: int):
     if not t:
         raise HTTPException(404, "Assignment not found")
     from . import pieces as _pieces
+    from . import lots as _lots
     t["pieces"] = _pieces.pieces_from_assignment(t)
+    t["lots"] = _lots.lots_from_assignment(t)
     return t
 
 @router.get("/api/assignments/{assignment_id}/stats")
@@ -170,6 +230,36 @@ def assignment_stats_ai_delete(assignment_id: int):
         deleted = cur.rowcount
     return {"deleted": deleted}
 
+def _kept_photo_names(stored: list | None, keep_raw: str) -> list | None:
+    """Phase 2.5 lots editor (2026-12-23): the `keep_*_photos` fields carry
+    the JSON list of STORED photo names the editor wants to keep (in the
+    desired order) when new photos are uploaded to that role — the lots UI
+    shows the stored thumbnails and appends new ones. Only names actually in
+    the stored column are honoured (a name that no longer exists, e.g. after
+    a previous replace-save, is dropped so the extraction never reads a
+    missing file). Returns None when the field is absent/empty (the classic
+    replace/keep semantics apply)."""
+    if not (keep_raw or "").strip():
+        return None
+    try:
+        data = json.loads(keep_raw)
+    except Exception:
+        return None
+    if not isinstance(data, list):
+        return None
+    stored = stored or []
+    allowed = set(stored)
+    out = [str(n).strip() for n in data if isinstance(n, (str, int))
+           and str(n).strip() in allowed]
+    seen: set = set()
+    dedup = []
+    for n in out:
+        if n not in seen:
+            seen.add(n)
+            dedup.append(n)
+    return dedup
+
+
 @router.post("/api/assignments")
 async def create_assignment(name: str = Form(...),
                       description: str = Form(""),
@@ -188,7 +278,8 @@ async def create_assignment(name: str = Form(...),
                       eval_notes: str = Form(""),
                       eval_notes_pdf: UploadFile | None = None,
                       eval_notes_photos: List[UploadFile] = Form([]),
-                      pieces: str = Form("")):
+                      pieces: str = Form(""),
+                      lots: str = Form("")):
     """Create an assignment: instruction + source document (text/audio/PDF/photos)
     + target level + optional evaluation instructions.
 
@@ -254,6 +345,36 @@ async def create_assignment(name: str = Form(...),
              "eval_notes_pdf_name": en_pdf_name,
              "eval_notes_photo_names": en_photo_names},
             json.dumps(ann, ensure_ascii=False))
+    # Phase 2.5 lots: the editor groups its files into LOTS (one drop-zone,
+    # an "add lot" button, a list of tagged lots). The files ship under the
+    # same fixed parts (grouped by the lot's primary role); the `lots`
+    # field carries the grouping + roles + re_read + auto_classified and is
+    # materialised into lots_json (source of truth) + pieces_json (flat
+    # projection, kept in sync for the legacy read paths). A lot's typed
+    # text feeds its primary role's text column (merged with any base form
+    # text / pdf text-layer — the doc_extract job reads the columns).
+    lots_json = None
+    if (lots or "").strip():
+        lots_json, pj = _materialize_lots_fields(
+            {"doc_view_mode": "text",
+             "instruction_pdf_name": instr_pdf_name,
+             "instruction_photo_names": instr_photo_names,
+             "document_pdf_name": doc_pdf_name,
+             "document_pdf_page_names": doc_pdf_page_names,
+             "document_photo_names": doc_photo_names,
+             "document_audio_name": doc_audio_name,
+             "eval_notes_pdf_name": en_pdf_name,
+             "eval_notes_photo_names": en_photo_names},
+            lots)
+        if pj:
+            pieces_json = pj  # the lots win: sync the flat projection
+        from . import lots as _lots
+        lt = _lots.lots_to_text_columns(
+            json.loads(lots_json)) if lots_json else {}
+        if lt:
+            instruction = _merge_text_fields(instruction, lt.get("instruction", ""))
+            doc_text = _merge_text_fields(doc_text, lt.get("document_text", ""))
+            en_text = _merge_text_fields(en_text, lt.get("eval_notes", ""))
     assignment_id = db.create_assignment(
         name=(name or "").strip() or "Untitled assignment",
         description=description,
@@ -274,6 +395,7 @@ async def create_assignment(name: str = Form(...),
         eval_notes_pdf_name=en_pdf_name or None,
         eval_notes_photo_names=en_photo_names or None,
         pieces_json=pieces_json,
+        lots_json=lots_json,
     )
     # doc-extract-cache (2026-12-21): when the source document is photos /
     # a scanned PDF, cache its text ONCE so the evaluations read text
@@ -281,10 +403,12 @@ async def create_assignment(name: str = Form(...),
     # documents. Never raises (the assignment save must not fail on it).
     jobs.chain_doc_extract(assignment_id)
     from . import pieces as _pieces
+    from . import lots as _lots
     created = db.get_assignment(assignment_id)
     if not created:
         raise HTTPException(404, "Assignment not found")
     created["pieces"] = _pieces.pieces_from_assignment(created)
+    created["lots"] = _lots.lots_from_assignment(created)
     return created
 
 @router.put("/api/assignments/{assignment_id}")
@@ -312,7 +436,11 @@ async def update_assignment_endpoint(assignment_id: int,
                                rm_doc_photos: bool = Form(False),
                                rm_eval_pdf: bool = Form(False),
                                rm_eval_photos: bool = Form(False),
-                               pieces: str = Form("")):
+                               pieces: str = Form(""),
+                               lots: str = Form(""),
+                               keep_doc_photos: str = Form(""),
+                               keep_instr_photos: str = Form(""),
+                               keep_eval_photos: str = Form("")):
     """Update an assignment's text fields and/or its attached files (multipart).
 
     Semantics per file slot: upload a file = REPLACE the current one
@@ -320,6 +448,13 @@ async def update_assignment_endpoint(assignment_id: int,
     references it); send the matching rm_* flag = REMOVE the current
     file; send neither = keep the current file as-is. Text-only edits
     work the same way (no file parts at all).
+
+    Phase 2.5 (2026-12-23, lots editor): the lots UI keeps the stored
+    photos while ADDING new ones to a lot — the client ships `keep_*_photos`
+    (JSON list of the stored names to keep, in the desired order) together
+    with the new uploads; the effective column becomes kept + new (append
+    instead of replace). A keep list alone (no new uploads) reorders /
+    trims the stored photos. Only names actually stored are honoured.
     """
     assignment = db.get_assignment(assignment_id)
     if not assignment:
@@ -353,7 +488,17 @@ async def update_assignment_endpoint(assignment_id: int,
     if instruction_photos:
         _urls, instr_photo_names = await _read_image_uploads(
             list(instruction_photos))
-        fields["instruction_photo_names"] = instr_photo_names
+        kept = _kept_photo_names(
+            assignment.get("instruction_photo_names"),
+            keep_instr_photos)
+        fields["instruction_photo_names"] = \
+            (kept + instr_photo_names) if kept else instr_photo_names
+    elif keep_instr_photos:
+        kept = _kept_photo_names(
+            assignment.get("instruction_photo_names"),
+            keep_instr_photos)
+        if kept is not None:
+            fields["instruction_photo_names"] = kept or None
     elif rm_instr_photos:
         fields["instruction_photo_names"] = None
     # -- source-document files (audio > pdf > photos, mirrors create)
@@ -369,7 +514,10 @@ async def update_assignment_endpoint(assignment_id: int,
         fields["document_pdf_page_names"] = doc_pdf_page_names or None
     elif doc_photos:
         _urls, doc_photo_names = await _read_image_uploads(list(doc_photos))
-        fields["document_photo_names"] = doc_photo_names
+        kept = _kept_photo_names(
+            assignment.get("document_photo_names"), keep_doc_photos)
+        fields["document_photo_names"] = \
+            (kept + doc_photo_names) if kept else doc_photo_names
     if rm_doc_pdf:
         fields["document_pdf_name"] = None
         fields["document_pdf_page_names"] = None
@@ -377,6 +525,17 @@ async def update_assignment_endpoint(assignment_id: int,
         fields["document_audio_name"] = None
     if rm_doc_photos:
         fields["document_photo_names"] = None
+    elif keep_doc_photos and not doc_photos:
+        # no new photos this save: the keep list alone reorders / trims the
+        # stored doc photos (the lots editor's thumbnail × / drag-drop).
+        # Guarded on `not doc_photos` because when a new photo IS uploaded the
+        # `elif doc_photos:` branch above already built `kept + new` — this
+        # trailing branch must NOT clobber it back to `kept` (which would
+        # silently drop the new upload from the column + the lots refs).
+        kept = _kept_photo_names(
+            assignment.get("document_photo_names"), keep_doc_photos)
+        if kept is not None:
+            fields["document_photo_names"] = kept or None
     # -- evaluation-instructions PDF
     if eval_notes_pdf and eval_notes_pdf.filename:
         en_pdf_text, en_pdf_name, _u, _pn = await _extract_pdf(
@@ -388,27 +547,57 @@ async def update_assignment_endpoint(assignment_id: int,
     elif rm_eval_pdf:
         fields["eval_notes_pdf_name"] = None
     # -- evaluation-instructions photos (independent slot: upload replaces,
-    #    rm removes, neither keeps)
+    #    rm removes, neither keeps; Phase 2.5: keep_*_photos appends instead)
     if eval_notes_photos:
         _urls, en_photo_names = await _read_image_uploads(
             list(eval_notes_photos))
-        fields["eval_notes_photo_names"] = en_photo_names
+        kept = _kept_photo_names(
+            assignment.get("eval_notes_photo_names"),
+            keep_eval_photos)
+        fields["eval_notes_photo_names"] = \
+            (kept + en_photo_names) if kept else en_photo_names
+    elif keep_eval_photos:
+        kept = _kept_photo_names(
+            assignment.get("eval_notes_photo_names"),
+            keep_eval_photos)
+        if kept is not None:
+            fields["eval_notes_photo_names"] = kept or None
     elif rm_eval_photos:
         fields["eval_notes_photo_names"] = None
     # Phase 2 pieces: the client's role/re-read annotation is materialised
     # against the EFFECTIVE file columns (current row + this save's changes)
     # so the stored pieces_json carries the real server-generated names.
     # Empty annotation = keep the column as-is.
+    eff = {k: assignment.get(k) for k in (
+        "doc_view_mode", "instruction_pdf_name",
+        "instruction_photo_names", "document_pdf_name",
+        "document_pdf_page_names", "document_photo_names",
+        "document_audio_name", "eval_notes_pdf_name",
+        "eval_notes_photo_names", "pieces_json")}
+    eff.update({k: v for k, v in fields.items() if k in eff})
     ann = _parse_pieces_annotation(pieces)
-    if ann is not None:
+    if (lots or "").strip():
+        # Phase 2.5 lots (the editor's source of truth): materialise
+        # lots_json + the synced pieces_json against the effective file
+        # columns. The lot typed texts feed their primary role's physical
+        # text column (the editor round-trips the existing column text
+        # through the lot fields, so the merge is deduped — a base already
+        # containing the lot text is not duplicated).
+        lots_json, pj = _materialize_lots_fields(eff, lots)
+        if lots_json:
+            fields["lots_json"] = lots_json
+            if pj:
+                fields["pieces_json"] = pj
+            from . import lots as _lots
+            lt = _lots.lots_to_text_columns(json.loads(lots_json))
+            for col, key in (("instruction", "instruction"),
+                             ("document_text", "document_text"),
+                             ("eval_notes", "eval_notes")):
+                if lt.get(key):
+                    fields[col] = _merge_text_fields(
+                        fields.get(col, ""), lt[key])
+    elif ann is not None:
         from . import pieces as _pieces
-        eff = {k: assignment.get(k) for k in (
-            "doc_view_mode", "instruction_pdf_name",
-            "instruction_photo_names", "document_pdf_name",
-            "document_pdf_page_names", "document_photo_names",
-            "document_audio_name", "eval_notes_pdf_name",
-            "eval_notes_photo_names", "pieces_json")}
-        eff.update({k: v for k, v in fields.items() if k in eff})
         fields["pieces_json"] = _pieces.materialize_pieces_json(
             eff, json.dumps(ann, ensure_ascii=False))
     db.update_assignment(assignment_id, **fields)
@@ -417,10 +606,12 @@ async def update_assignment_endpoint(assignment_id: int,
     # fingerprint still matches, or when there is no image material).
     jobs.chain_doc_extract(assignment_id)
     from . import pieces as _pieces
+    from . import lots as _lots
     updated = db.get_assignment(assignment_id)
     if not updated:
         raise HTTPException(404, "Assignment not found")
     updated["pieces"] = _pieces.pieces_from_assignment(updated)
+    updated["lots"] = _lots.lots_from_assignment(updated)
     return updated
 
 @router.delete("/api/assignments/{assignment_id}")

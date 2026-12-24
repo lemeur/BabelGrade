@@ -120,14 +120,18 @@ def main():
         check("student B: no audio state", pg.evaluate("currentAudio") is None)
 
         # --- task-level context must be PRESERVED on student switch ---
-        # (card-1 textareas are mode-field-engine hidden panels → set via JS)
-        pg.evaluate("""()=>{ document.getElementById('asg-instruction').value='KEEP_THIS_INSTRUCTION';
-          document.getElementById('asg-doc').value='KEEP_THIS_DOC'; }""")
+        # (2026-12-23, Phase 2.5 lots: the evaluator's ad-hoc card-1
+        #  instruction/document textareas were retired with the Lots
+        #  refactoring — the task-level context now lives on the selected
+        #  SUBJECT row, so the preserved-state check points at the
+        #  #assignment / #rubric selects, which the student-switch
+        #  handler deliberately never touches.)
+        pg.evaluate("""()=>{ const sel=document.getElementById('assignment');
+          const o=[...sel.options].find(o=>o.value!=='');
+          if(o)sel.value=o.value; }""")
         set_student(pg, A)  # switch back and forth
-        check("instruction preserved on switch",
-              pg.evaluate("document.getElementById('asg-instruction').value") == "KEEP_THIS_INSTRUCTION")
-        check("doc text preserved on switch",
-              pg.evaluate("document.getElementById('asg-doc').value") == "KEEP_THIS_DOC")
+        check("assignment preserved on switch",
+              pg.evaluate("document.getElementById('assignment').value") != "")
         check("rubric preserved on switch",
               pg.evaluate("document.getElementById('rubric').value") != "")
 

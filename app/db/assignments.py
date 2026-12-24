@@ -41,6 +41,7 @@ def create_assignment(*, name: str, description: str = "",
                 doc_extract_json: str | None = None,
                 doc_view_mode: str | None = None,
                 pieces_json: str | None = None,
+                lots_json: str | None = None,
                 owner: int | None = None) -> int:
     with db_tx() as c:
         cur = c.execute(
@@ -50,9 +51,9 @@ def create_assignment(*, name: str, description: str = "",
             "document_pdf_name, document_pdf_page_names, document_photo_names, "
             "document_audio_name, eval_notes, eval_notes_pdf_name, "
             "eval_notes_pdf_page_names, eval_notes_photo_names, "
-            "doc_extract_json, doc_view_mode, pieces_json, "
+            "doc_extract_json, doc_view_mode, pieces_json, lots_json, "
             "created_at, owner_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (name, description or None, target_level, skill, kind,
              note_track, note_classe, instruction or None,
              instruction_pdf_name,
@@ -64,7 +65,7 @@ def create_assignment(*, name: str, description: str = "",
              eval_notes_pdf_name,
              json.dumps(eval_notes_pdf_page_names) if eval_notes_pdf_page_names else None,
              json.dumps(eval_notes_photo_names) if eval_notes_photo_names else None,
-             doc_extract_json, doc_view_mode, pieces_json,
+             doc_extract_json, doc_view_mode, pieces_json, lots_json,
              now_iso(), owner if owner is not None else _owner()),
         )
         c.commit()
@@ -122,7 +123,11 @@ def update_assignment(assignment_id: int, **fields) -> int:
                     "doc_extract_json", "doc_view_mode",
                     # feat-assignment-pieces (2026-12-22): the ordered
                     # multi-role piece list (NULL = derive from legacy cols).
-                    "pieces_json"}
+                    "pieces_json",
+                    # feat-assignment-lots (2026-12-23): the ordered lot
+                    # list — the editor's source of truth (NULL = derive
+                    # from the pieces / legacy columns at read time).
+                    "lots_json"}
     file_allowed = {"instruction_pdf_name", "document_pdf_name",
                     "document_audio_name", "eval_notes_pdf_name"}
     list_allowed = set(ASSIGNMENT_LIST_COLS)

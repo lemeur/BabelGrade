@@ -177,11 +177,13 @@ with sync_playwright() as pw:
       const row=document.querySelector('#assignments tbody tr');
       if(!row)return {rows:0};
       const cells=[...row.querySelectorAll('td')];
-      // DEPUIS = 6th cell (index 5); check computed white-space
-      const depuis=cells[5];
+      // DEPUIS = 7th cell (index 6) — the note-suggest grid pill (2026-12-21)
+      // was inserted at index 3, shifting the resource / productions / date
+      // columns each by one. PRODUCTIONS = index 5.
+      const depuis=cells[6];
       const ws=depuis?getComputedStyle(depuis).whiteSpace:null;
-      // PRODUCTIONS = 5th cell (index 4): the subslink button
-      const subs=cells[4]?cells[4].querySelector('.subslink'):null;
+      // PRODUCTIONS = index 5: the subslink button
+      const subs=cells[5]?cells[5].querySelector('.subslink'):null;
       const subsOverflow=subs?getComputedStyle(subs).overflow:null;
       // resource badges
       const badges=[...row.querySelectorAll('.res-badge')].map(b=>b.textContent.trim());

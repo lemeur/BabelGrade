@@ -1031,26 +1031,24 @@
       </div>
       <div class="muted" style="flex:1;align-self:flex-end;font-size:12px" data-i18n="assignments.noteGridNote"></div>
     </div>
-    <div class="row" style="margin-top:10px">
-      <div style="flex:1"><div class="mfield" id="asgmf-instr"></div></div>
-      <div style="flex:1">
-        <div class="mfield" id="asgmf-doc"></div>
-        <div class="muted" style="margin-top:4px" data-i18n="assignments.docMutex"></div>
-      </div>
-    </div>
-    <div class="row" style="margin-top:10px">
-      <div style="flex:2"><div class="mfield" id="asgmf-eval"></div></div>
-      <div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:8px">
-        <button class="btn" id="asg-add" style="align-self:flex-end" data-i18n="assignments.addBtn">Save assignment</button>
-      </div>
-    </div>
-    <div class="row" style="margin-top:10px">
-      <div style="flex:1">
-        <div id="asg-pieces-wrap" class="hide">
-          <div style="font-weight:600" data-i18n="asg.pieces">Subject pieces</div>
-          <div class="muted" style="font-size:.8em;margin:3px 0 6px" data-i18n="asg.piecesHint">Tick what each attached file contains — the AI extraction routes the text into the matching prompt block.</div>
-          <div id="asg-pieces"></div>
+    <div class="row" style="margin-top:10px;align-items:flex-start;gap:14px">
+      <div style="flex:1;min-width:0">
+        <!-- Phase 2.5 (2026-12-23, lots): ONE material zone replaces the old
+             three file mfields + the pieces annotation section. Each LOT is a
+             batch of files (ordered photos and/or a PDF and/or an audio)
+             and/or typed text, tagged with its roles. The #asg-lots host is
+             filled by asgnLotsRepaint() in app.js. -->
+        <div id="asg-lots-wrap">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px">
+            <div style="font-weight:600" data-i18n="asg.lots">Subject material</div>
+            <button class="btn sm ghost" id="asg-lots-add" style="margin-left:auto" data-i18n="asg.lotAdd">+ Add a lot</button>
+          </div>
+          <div class="muted" style="font-size:.8em;margin:3px 0 6px" data-i18n="asg.lotsHint">Drop a batch of sheets (photos, PDF, audio) or typed text, then tag what it is — the AI routes each lot's text to the matching prompt block.</div>
+          <div id="asg-lots"></div>
         </div>
+      </div>
+      <div style="flex:0 0 auto;display:flex;flex-direction:column;justify-content:flex-end;gap:8px">
+        <button class="btn" id="asg-add" data-i18n="assignments.addBtn">Save assignment</button>
       </div>
     </div>
   </div>

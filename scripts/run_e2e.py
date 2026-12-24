@@ -157,10 +157,11 @@ CANONICAL = [
     # 📄 links, not <img> thumbnails; eval-notes photos/pages in the list)
     # — added to CANONICAL 2026-12-22 (was missing: `make e2e` exit-3 drift)
     "test_p21_subject_detail_attachments.py",
-    # 2026-12-22 — Phase 2 lot B: the subject editor's PIECES section
-    # (per-file role routing + re-read toggle, annotation save/pre-fill,
-    # removed text|photos view radio); synthetic media only, no LLM run
-    "test_assignment_pieces_ui.py",
+    # 2026-12-23 — Phase 2.5 lot B: the lots editor (ONE material zone,
+    # lot tags + ordered photos + typed text, keep-append saves, stored
+    # thumbnails, doc_extract eye + form-1/2 cache assembly); synthetic
+    # media only, no LLM run
+    "test_assignment_lots_ui.py",
 ]
 
 

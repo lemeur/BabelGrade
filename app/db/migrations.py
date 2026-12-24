@@ -212,6 +212,35 @@ def _apply_v7(conn: "sqlite3.Connection | _eng.PGConn") -> None:
         conn.execute("ALTER TABLE assignments ADD COLUMN pieces_json TEXT")
 
 
+def _apply_v8(conn: "sqlite3.Connection | _eng.PGConn") -> None:
+    """Assignment lots (2026-12-23, feat-assignment-lots).
+
+    The Phase-2 piece model (one piece = one file, roles per piece) is the
+    prompt-routing unit, but the teacher's mental model is LOTS: "I drop a
+    batch of sheets, I tag the batch" (document / instruction / repères),
+    one drop-zone with an "add lot" button and a list of the lots with their
+    tags; a lot may also carry typed text; the photos within a lot are
+    ordered.
+
+    - `lots_json`: the ordered lot list, one JSON column on `assignments`.
+      Shape:
+      [{"id": "l1", "roles": ["document"], "re_read": false,
+        "auto_classified": false, "text": "",
+        "files": [{"ref": "dph0", "kind": "photo", "name": "pg-…jpg"}]}, …]
+      where each file's `ref` is the deterministic legacy-column id the
+      piece model uses (dph0 / iph0 / dpdf / …) and `name` is the real
+      server-stored filename. NULL until the teacher first saves via the
+      lots UI — then the lots are DERIVED from the pieces / legacy columns
+      at read time (no destructive rewrite; see app/lots.lots_from_assignment).
+      Additive (ADD COLUMN) — safe without a hard snapshot; a fresh DB
+      already has the column from the CREATE TABLE DDL, so this apply is a
+      no-op there and only stamps the registry row.
+    """
+    cols = _d.table_columns(conn, "assignments", _eng.IS_SQLITE)
+    if "lots_json" not in cols:
+        conn.execute("ALTER TABLE assignments ADD COLUMN lots_json TEXT")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline-2026-12-05", _apply_v1),
     Migration(2, "batch-eval-submissions-classroom-and-match", _apply_v2),
@@ -220,6 +249,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(5, "assignments-note-suggest-grid", _apply_v5),
     Migration(6, "assignments-doc-extract-cache", _apply_v6),
     Migration(7, "assignments-pieces-json", _apply_v7),
+    Migration(8, "assignments-lots-json", _apply_v8),
     # M003+ : chaque future migration = une entrée ici (apply idempotent
     # et convergent, même transaction que la ligne de registre).
     # Marquer `destructive=True` tout rebuild/rewrite de données.

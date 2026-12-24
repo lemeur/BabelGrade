@@ -154,7 +154,12 @@ def main():
         # subject so the run carries an assignment_id and the guards proceed to
         # the real AI request. The #assignment select is always visible now, so
         # set the value + dispatch change by JS (select_option needs visible).
-        pg.evaluate("""() => { const s=document.getElementById('assignment'); s.value='48'; s.dispatchEvent(new Event('change',{bubbles:true})); }""")
+        # The subject id is picked DYNAMICALLY from the options (the old
+        # hard-coded '48' died with a live-DB cleanup → silent no-op → the
+        # #run guard stayed blocked → Playwright click timeout).
+        pg.evaluate("""() => { const s=document.getElementById('assignment');
+            const o=[...s.options].find(o=>o.value!==''); s.value=o.value;
+            s.dispatchEvent(new Event('change',{bubbles:true})); }""")
         pg.wait_for_timeout(400)
         # the copy field defaults to photo mode (2026-11-23); #written-text
         # lives in its text panel — switch to text mode so fill can reach it

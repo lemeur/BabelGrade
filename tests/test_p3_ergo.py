@@ -117,7 +117,7 @@ with sync_playwright() as pw:
         resLabels: badges.map(x => x.textContent.trim()),
         resTitles: badges.map(x => x.title),
         rawEnTexts: rawEn.map(x => x.textContent.trim()),
-        bareMuted: bareRow ? bareRow.querySelector('td:nth-child(4)').textContent.trim() : null
+        bareMuted: bareRow ? bareRow.querySelector('td:nth-child(5)').textContent.trim() : null
       };
     }""")
     check("desktop: res subject row has badges", st and st["nRows"] >= 2 and len(st["resLabels"]) == 2, st)
@@ -170,7 +170,7 @@ with sync_playwright() as pw:
       const row = [...document.querySelectorAll('#assignments tbody tr')].find(r => r.textContent.includes('P3 res subject'));
       const bareRow = [...document.querySelectorAll('#assignments tbody tr')].find(r => r.textContent.includes('P3 bare subject'));
       return {labels: row ? [...row.querySelectorAll('.res-badge')].map(x => x.textContent.trim()) : [],
-              bareMuted: bareRow ? bareRow.querySelector('td:nth-child(4)').textContent.trim() : null};
+              bareMuted: bareRow ? bareRow.querySelector('td:nth-child(5)').textContent.trim() : null};
     }""")
     check("lang switch: badges re-localized to EN (Instruction + Evaluation instructions)",
           st and any("Instruction" in lb for lb in st["labels"])
