@@ -9,6 +9,51 @@ l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## RELEASE v0.7.0 (2026-12-25, tag `v0.7.0`)
+
+Release mineure = le contenu des PR #8–#20, au-dessus de la v0.6.0
+(2026-12-19).
+
+**Pièces multi-rôle & lots de sujets (PR #16–#19, phases 2 / 2.5)** — un
+sujet porte des **pièces** (document / consigne / repères) avec rôle
+déclaré par pièce ; zone « **Lots** » de l'éditeur sujet (remplace les
+3 mfields + les pièces, évaluer par lot) ; lightbox ↻/✂ restaurée sur
+les photos de lot en attente + label multi-rôles. Migrations v7
+`pieces_json` et v8 `lots_json`. 7 suites E2E durcies contre la live-DB
++ le drift post-split (`report_split` = sérialiseur DOM canonique).
+
+**Segments de rôle dans l'extraction du document (PR #20)** — pour une
+pièce multi-rôles, le LLM découpe le texte en **segments contigus
+verbatim** (un par rôle ; concaténation = texte complet, sinon partition
+jetée + warning) ; routage par rôle = fin de la double injection ;
+segments teintés dans la UI (📚 Document bleu / ✏️ Consigne ambre /
+📋 Repères violet) ; 1 clé i18n ×4. Règle métier : la consigne =
+l'énoncé de la tâche (pas « les questions posées »).
+
+**Cache d'extraction du document source (PR #13–#15)** — extraction
+1-pass du document source (PDF / texte / photos) mise en cache sur le
+sujet (`doc_extract_json`, migration v6) ; les questions imprimées
+éjectées des évaluations ; l'insight classe lit le cache en mode photos.
+
+**Note indicative /20 (PR #11)** — note /20 indicative depuis le score
+B.O. + grille de note portée au sujet (LVA/LVB × Seconde/Première/
+Terminale, migration v5).
+
+**Points par critère ajustables (PR #10)** — l'enseignant ajuste les
+points de chaque critère de l'attestation, validation temps réel avec
+warnings inline (hors-plage = orange foncé, i18n ×4) ; le changement de
+niveau réinitialise aux scores officiels.
+
+**Fixes UI/UX** — ouverture du menu radial plus rapide et simultanée
+(PR #9) ; filtre élèves replié + cartes mobiles des Tâches (PR #8) ;
+bouton « Annoter » restauré dans la vue détail historique ; fiche sujet :
+PDF en liens 📄 + photos de consignes dans Files ; 4 clés i18n mortes
+retirées (note-suggest).
+
+**CI/CD** — image GHCR multi-arch `v0.7.0` publiée automatiquement au
+tag (préfixe `v` conservé : `ghcr.io/lemeur/babelgrade:v0.7.0`). Bundle
+testé propre port 8191 (healthy, schema v8, migrations [1..8]).
+
 ## 2026-12-24 — Feature : segments de rôle dans l'extraction du document source (`feat-doc-segments`)
 
 Signalement tibo : pour un sujet dont le document source est **une photo
