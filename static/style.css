@@ -734,6 +734,24 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
   font-family:inherit;border:1px solid var(--line,#e5e0d5);border-radius:6px;
   padding:5px 7px;background:#fff}
 .alot .al-hint{font-size:11px;margin-top:2px}
+/* feat-doc-segments: the AI's per-role split of a source-document piece.
+   One tinted card per segment (document blue / instruction amber / eval
+   slate) so the teacher sees exactly which part of the extracted text is
+   routed to which prompt block. */
+.docx-segs{margin:6px 0}
+.docx-seg{border:1px solid var(--line,#e5e0d5);border-left:3px solid #94a3b8;
+  border-radius:8px;padding:7px 9px;margin:6px 0;background:#fff}
+.docx-seg .docx-seg-tag{display:inline-block;font-size:11px;font-weight:700;
+  letter-spacing:.02em;padding:1px 7px;border-radius:999px;margin-bottom:4px;
+  color:#fff;background:#64748b}
+.docx-seg[data-role=document]{border-left-color:#2563eb}
+.docx-seg[data-role=document] .docx-seg-tag{background:#2563eb}
+.docx-seg[data-role=instruction]{border-left-color:#d97706}
+.docx-seg[data-role=instruction] .docx-seg-tag{background:#d97706}
+.docx-seg[data-role=eval_notes]{border-left-color:#7c3aed}
+.docx-seg[data-role=eval_notes] .docx-seg-tag{background:#7c3aed}
+.docx-seg pre{white-space:pre-wrap;margin:0;padding:0;font-size:.85em;
+  font-family:inherit;color:var(--ink,#1c1917)}
 @media (max-width:760px){
   .alot .al-rr{margin-left:0}
 }

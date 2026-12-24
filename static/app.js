@@ -2266,8 +2266,43 @@ function docxCacheText(cache){
   const txt=String(cache.text||'').trim();
   const inst=String(cache.instruction||'').trim();
   /* form-1 fold (Phase 1): the whole-document `text` had the instruction
-     stripped; re-prefix it when the cache carried a separate one. */
+     stripped; re-prefix it when the stored instruction was separate. */
   return (inst&&txt&&txt.indexOf(inst)===-1)?inst+'\n\n'+txt:(txt||inst);
+}
+/* feat-doc-segments (2026-12-24): the AI's per-role split of a
+   source-document piece (cache.form===2, pieces[pid].segments =
+   [{role,text}]). Rendered as tinted cards — 📚 document (blue) / ✏️
+   consigne (amber) / 📋 repères (violet) — so the teacher sees exactly
+   which part of the extracted text is routed to which prompt block.
+   Pieces WITHOUT segments (single-role, legacy cache, or the split failed
+   validation) render one neutral full-text card. Returns null when the
+   cache carries no form-2 pieces at all (the caller falls back to the
+   plain full-text block, the pre-segments look). */
+const DX_SEG_ICON={document:'📚',instruction:'✏️',eval_notes:'📋'};
+function docxSegmentsHtml(cache){
+  if(!cache||typeof cache!=='object'||cache.form!==2)return null;
+  const pc=cache.pieces||{};
+  const ids=(Array.isArray(cache.sources)&&cache.sources.length)
+    ?cache.sources:Object.keys(pc);
+  let any=false;
+  const cards=[];
+  for(const id of ids){
+    const e=pc[id];
+    if(!e||typeof e!=='object')continue;
+    const segs=Array.isArray(e.segments)
+      ?e.segments.filter(s=>s&&s.role&&String(s.text||'').trim()):[];
+    if(!segs.length){
+      const txt=String(e.text||'').trim();
+      if(txt)cards.push(`<div class="docx-seg"><span class="docx-seg-tag">${esc(t('td.docxShow'))}</span><pre>${esc(txt)}</pre></div>`);
+      continue;
+    }
+    any=true;
+    for(const s of segs){
+      cards.push(`<div class="docx-seg" data-role="${esc(s.role)}"><span class="docx-seg-tag">${DX_SEG_ICON[s.role]||''} ${esc(t(AL_ROLE_KEY[s.role]||'')||esc(s.role))}</span><pre>${esc(String(s.text||'').trim())}</pre></div>`);
+    }
+  }
+  if(!any)return null;
+  return `<div class="docx-segs"><div class="muted" style="font-size:.85em">${esc(t('td.docxSegments'))}</div>${cards.join('')}</div>`;
 }
 function asgnDocxWire(x){
   const asgnId=String(x.id);
@@ -2279,7 +2314,9 @@ function asgnDocxWire(x){
   const paintToggle=()=>{
     if(!togBtn)return;
     togBtn.textContent=(_docxOpen?'▾ ':'▸ ')+esc(t('td.docxShow'));
-    if(_docxOpen&&txtEl.textContent)txtEl.classList.remove('hide');
+    /* feat-doc-segments: the content is innerHTML (tinted role cards) when
+       the extraction split a piece — test the node content, not the text. */
+    if(_docxOpen&&(txtEl.innerHTML||'').trim())txtEl.classList.remove('hide');
     else txtEl.classList.add('hide');
   };
   if(togBtn)togBtn.onclick=()=>{_docxOpen=!_docxOpen;paintToggle();};
@@ -2299,7 +2336,12 @@ function asgnDocxWire(x){
     if(cache&&(cache.warnings||[]).length)
       stateEl.textContent+=' '+esc(t('td.docxWarn'))+esc(cache.warnings.join(' · '));
     if(ctext){
-      txtEl.textContent=ctext;
+      /* feat-doc-segments: when the extraction split a multi-role piece,
+         show the TINTED role segments (what goes into which prompt block);
+         otherwise the plain full transcription, as before. */
+      const segHtml=docxSegmentsHtml(cache);
+      if(segHtml)txtEl.innerHTML=segHtml;
+      else txtEl.textContent=ctext;
     }
     /* fix-doc-extract-questions (2026-12-22): the extracted-text preview
        starts collapsed — see the toggle wiring above (a poll re-paint must
@@ -5370,11 +5412,16 @@ function docxViewerHtml(aid,stateEl,txtEl,cache,running){
   else line=t('td.docxNone');
   const warn=(cache&&(cache.warnings||[]).length)
     ?`<div class="muted" style="font-size:.85em;margin:4px 0">⚠ ${esc(cache.warnings.join(' · '))}</div>`:'';
+  /* feat-doc-segments: the 👁 shows the same tinted role split as the
+     subject detail (which part of the extracted text goes into which
+     prompt block); the full transcription stays the neutral fallback. */
+  const body=(()=>{const s=docxSegmentsHtml(cache);
+    return s||`<pre style="white-space:pre-wrap;margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:8px;max-height:320px;overflow:auto;font-size:13px">${esc(ctext||'—')}</pre>`;})();
   return `<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0">
     <div class="muted" style="font-size:.85em;margin-bottom:6px">${esc(line)}</div>${warn}
     <details style="margin-top:6px" ${ctext?'open':''}>
       <summary style="cursor:pointer;font-weight:600">${esc(t('td.docxShow'))}</summary>
-      <pre style="white-space:pre-wrap;margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:8px;max-height:320px;overflow:auto;font-size:13px">${esc(ctext||'—')}</pre>
+      ${body}
     </details>
   </div>`;
 }

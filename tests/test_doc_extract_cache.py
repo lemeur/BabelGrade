@@ -302,6 +302,77 @@ with TestClient(app, raise_server_exceptions=True) as c1:
     check("8. previous cache kept on failure",
           a2.get("doc_extract_json") is not None)
 
+    # ------------------- 8b. runner validates the role partition
+    # feat-doc-segments: a VALID split (concatenation == full text) is
+    # stored in the cache; a BROKEN split (a gap in the middle) is dropped
+    # + a warning, and the cache holds no segments for the piece.
+    def run_extract_with(reply_pieces, assignment_id):
+        import app.llm_client as _lc
+        real = _lc.chat
+        payload = {"pieces": reply_pieces, "warnings": []}
+        _lc.chat = lambda *a, **k: {"content": json.dumps(payload),
+                                    "usage": {}, "raw": {},
+                                    "truncated": False}
+        try:
+            with db.db_tx() as c:
+                jid = c.execute(
+                    "INSERT INTO jobs (kind,status,payload_json,"
+                    "created_at,owner_id) "
+                    "VALUES ('doc_extract','queued','{}','2026-01-01',1)"
+                ).lastrowid
+                c.commit()
+            asyncio.run(app_jobs._run_doc_extract(
+                jid, app_jobs._new_stream(jid),
+                {"assignment_id": assignment_id}))
+        finally:
+            _lc.chat = real
+        return jid
+    # its own subject (2 photos -> derived pieces dph0/dph1), so the main
+    # subject's cache (sections 9-10) stays untouched
+    r = c1.post("/api/assignments", data={"name": "segments run"},
+                files=[("doc_photos", ("sg1.jpg", fake_photo("seg-8b-1.jpg"),
+                                       "image/jpeg")),
+                       ("doc_photos", ("sg2.jpg", fake_photo("seg-8b-2.jpg"),
+                                       "image/jpeg"))])
+    asg_seg8 = r.json()
+    full = ("TASK STATEMENT A\nARTICLE TEXT B\nTASK STATEMENT C"
+            "\nARTICLE TEXT D")
+    good = {"dph0": {"text": full,
+                     "segments": [{"role": "instruction",
+                                   "text": "TASK STATEMENT A\n"
+                                           "ARTICLE TEXT B"},
+                                  {"role": "document",
+                                   "text": "TASK STATEMENT C\n"
+                                           "ARTICLE TEXT D"}],
+                     "roles": ["document", "instruction"], "warning": ""},
+             "dph1": {"text": "PIECE TWO TEXT", "segments": [],
+                      "roles": [], "warning": ""}}
+    j_good = run_extract_with(good, asg_seg8["id"])
+    a_g = db.get_assignment(asg_seg8["id"])
+    cache_g = json.loads(a_g["doc_extract_json"])
+    check("8b. valid partition stored in the cache (segments kept)",
+          j_good is not None
+          and cache_g["pieces"]["dph0"].get("segments", [])
+          == good["dph0"]["segments"]
+          and "segments" not in cache_g["pieces"]["dph1"],
+          str(cache_g.get("pieces", {}).get("dph0"))[:160])
+    bad = dict(good, dph0={"text": full,
+                           "segments": [{"role": "instruction",
+                                         "text": "TASK STATEMENT A"},
+                                        {"role": "document",
+                                         "text": "ARTICLE TEXT D"}],
+                           "roles": ["document", "instruction"],
+                           "warning": ""})
+    run_extract_with(bad, asg_seg8["id"])
+    a_b = db.get_assignment(asg_seg8["id"])
+    cache_b = json.loads(a_b["doc_extract_json"])
+    check("8b. broken partition DROPPED (no segments in cache)",
+          "segments" not in cache_b["pieces"]["dph0"],
+          str(cache_b.get("pieces", {}).get("dph0"))[:160])
+    check("8b. broken partition -> cache warning",
+          any("does not add up" in w for w in cache_b["warnings"]),
+          str(cache_b.get("warnings")))
+
     # ------------------- 9. class-insight prompt reads the cache
     from app import assess
     a = db.get_assignment(asg_id)
@@ -422,6 +493,66 @@ with TestClient(app, raise_server_exceptions=True) as c1:
     check("11. GET assignment exposes the derived pieces list",
           r.status_code == 200 and isinstance(r.json().get("pieces"), list),
           str(r.json().get("pieces"))[:120])
+
+    # -------- 11b. feat-doc-segments: a validated split routes PER ROLE
+    # The same multi-role piece now carries segments whose concatenation
+    # reproduces the full text: each prompt block gets ONLY its role's
+    # verbatim segment — no more full-text duplication across blocks.
+    from app import pieces as pieces_mod
+    sheet_instr = "SHEET TASK — answer the three questions in 100 words."
+    sheet_doc = "SHEET ARTICLE — Once upon a time, in a far kingdom…"
+    seg_cache = {"form": 2,
+                 "pieces": {"p11a": {"text": sheet_instr + "\n" + sheet_doc,
+                                     "segments": [
+                                         {"role": "instruction",
+                                          "text": sheet_instr},
+                                         {"role": "document",
+                                          "text": sheet_doc}]},
+                            "p11b": {"text": "FORM2 NOTES TEXT"}},
+                 "material_fp": 1, "warnings": [],
+                 "extracted_at": "now", "model": "mock"}
+    a_seg = dict(a_form2, doc_extract_json=json.dumps(seg_cache))
+    check("11b. piece_segments() reads the validated split",
+          pieces_mod.piece_segments(seg_cache, "p11a")
+          == [{"role": "instruction", "text": sheet_instr},
+              {"role": "document", "text": sheet_doc}]
+          and pieces_mod.piece_segments(seg_cache, "p11b") == [])
+    check("11b. piece_segments() ignores form-1 / unknown shapes",
+          pieces_mod.piece_segments(cache_blob, "doc-1.jpg") == []
+          and pieces_mod.piece_segments(None, "p11a") == [])
+    ctx_s = media._assignment_context_from_assignment(a_seg)
+    check("11b. document block carries ONLY the document segment",
+          sheet_doc in ctx_s["document_text"]
+          and sheet_instr not in ctx_s["document_text"],
+          ctx_s["document_text"][:120])
+    check("11b. instruction block carries ONLY the instruction segment",
+          sheet_instr in ctx_s["instruction"]
+          and sheet_doc not in ctx_s["instruction"],
+          ctx_s["instruction"][:120])
+    # the typed base of a block is still layered on top of its segments
+    a_seg_typed = dict(a_seg, instruction="TYPED CONSIGNE BASE")
+    ctx_t = media._assignment_context_from_assignment(a_seg_typed)
+    check("11b. typed instruction base + segment coexist",
+          "TYPED CONSIGNE BASE" in ctx_t["instruction"]
+          and sheet_instr in ctx_t["instruction"]
+          and sheet_doc not in ctx_t["instruction"])
+    # a split MISSING one declared role falls back to the full text
+    # for that role (+ a warning), never a hole.
+    seg_missing = {"form": 2,
+                   "pieces": {"p11a": {"text": sheet_instr + "\n" + sheet_doc,
+                                       "segments": [
+                                           {"role": "instruction",
+                                            "text": sheet_instr}]},
+                              "p11b": {"text": "FORM2 NOTES TEXT"}},
+                   "material_fp": 1, "warnings": [],
+                   "extracted_at": "now", "model": "mock"}
+    ctx_m = media._assignment_context_from_assignment(
+        dict(a_form2, doc_extract_json=json.dumps(seg_missing)))
+    check("11b. missing segment -> full text in that role (+ warning)",
+          sheet_doc in ctx_m["document_text"]
+          and any("no matching" in w for w in
+                  ctx_m["doc_extract_warnings"]),
+          str(ctx_m["doc_extract_warnings"]))
 
     # ------------------- 12. Phase 2 lot B — the client ANNOTATION contract
     # The editor ships {id, roles, re_read} per piece id (it cannot know the
