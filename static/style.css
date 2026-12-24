@@ -705,6 +705,17 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 .alot .al-thumb button.mv{top:auto;bottom:2px}
 .alot .al-thumb button[data-act=prev-file]{left:2px}
 .alot .al-thumb button[data-act=next-file]{right:2px}
+/* pending (not yet uploaded) lot photos: click the image → lightbox
+   (rotate / crop before submit). The same ↻ / ✂ badges as the evaluator's
+   copy-photo thumbs make the edited state visible (the lot thumbnail is a
+   56px box, not a .mthumb, so the .mfield-scoped rules don't reach it). */
+.alot .al-thumb img[data-lb]{cursor:zoom-in}
+.alot .al-thumb .rot-badge{position:absolute;bottom:2px;left:50%;
+  transform:translateX(-50%);background:var(--acc);color:#fff;font-size:10px;
+  font-weight:700;padding:0 4px;border-radius:4px;pointer-events:none;z-index:1}
+.alot .al-thumb .crop-badge{position:absolute;top:2px;left:50%;
+  transform:translateX(-50%);background:#f59e0b;color:#fff;font-size:10px;
+  font-weight:700;padding:0 4px;border-radius:4px;pointer-events:none;z-index:1}
 .alot .al-file{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--ink);
   border:1px solid var(--line,#e5e0d5);border-radius:6px;padding:4px 8px;max-width:100%;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
