@@ -343,35 +343,39 @@ cible.
   est sélectionné automatiquement et vous restez dans le formulaire.
 - Le **📊** ouvre les résultats du sujet (§ 8.2).
 
-#### 9.1.1 Les pièces : quoi de quoi, et vers quel bloc
+#### 9.1.1 Les lots : quoi de quoi, et vers quel bloc
 
-Un sujet peut porter **plusieurs fichiers joints** (photos du document,
-photos de la consigne, PDF, audio, repères…). Dans l'éditeur, chaque
-fichier est listé comme une **pièce** (bloc ambre, sous les champs de
-fichiers), avec :
+Un sujet peut porter **plusieurs lots de fichiers** (photos du document,
+photos de la consigne, PDF, audio, repères…). Dans l'éditeur, une **zone
+unique** « Matériel du sujet » regroupe tout : on dépose des **lots**
+(+ *Ajouter un lot*), chaque lot contenant :
 
-- des **cases de rôle** — *Document*, *Consigne*, *Repères* (plusieurs
-  possibles) : elles disent à BabelGrade **dans quel bloc du prompt**
+- des **photos ordonnées** (vignettes numérotées, réordonnables ‹ ›),
+  un **PDF** et/ou un **audio** (un seul par bloc) ;
+- du **texte tapé**, qui rejoint le bloc tagué ci-dessus ;
+- des **tags de rôle** — *Document*, *Consigne*, *Repères* (plusieurs
+  possibles) : ils disent à BabelGrade **dans quel bloc du prompt**
   mettre le texte extrait par l'IA (le bloc « document source », le bloc
   « consigne de l'énoncé » ou les « repères d'évaluation ») ;
-- le toggle **Relire l'original** (photos et PDF seulement) : à chaque
-  évaluation, l'**image brute** est ajoutée au prompt **en plus** du texte
-  extrait — utile quand la qualité de la main ou la mise en page compte
-  (la class-insight n'a pas de canal image : elle ne lit que le texte).
+- le toggle **Relire l'original** : à chaque évaluation, l'**image brute**
+  est ajoutée au prompt **en plus** du texte extrait — utile quand la
+  qualité de la main ou la mise en page compte (la class-insight n'a pas
+  de canal image : elle ne lit que le texte).
 
-![Éditeur sujet — pièces](assets/ug-assignment-pieces-annot.png)
+![Éditeur sujet — lots](assets/ug-assignment-lots-annot.png)
 
-**Légende** — 1. *Pièces du sujet* (un bloc par fichier joint) · 2. Cases de
-rôle *Document · Consigne · Repères* (multi-coche) · 3. *Aucun rôle coché* →
-le fichier n'alimentera pas le prompt · 4. *Relire l'original* : l'image
-brute remplace le texte extrait dans le prompt d'évaluation.
+**Légende** — 1. *Matériel du sujet* (un lot par batch de feuilles) · 2. Tags
+de rôle *Document · Consigne · Repères* (multi-coche) · 3. *Aucun rôle coché*
+→ le lot n'alimentera pas le prompt · 4. *Relire l'original* : l'image brute
+remplace le texte extrait dans le prompt d'évaluation.
 
-Si une pièce n'a **aucun rôle coché**, elle est signalée (warning ambre) et
-ne participe **pas** au prompt — c'est le comportement voulu (un fichier
-joint pour mémoire, sans rôle dans l'évaluation). À l'ouverture d'un sujet,
-BabelGrade peut **pré-cocher** les rôles que son extraction a suggérés pour
-les pièces non classées (badge *classifié par l'IA*) : suggestion seule,
-vous pouvez tout décocher et enregistrer.
+Si un lot a des fichiers mais **aucun rôle coché**, il est signalé (warning
+ambre, bordure pointillée) et ne participe **pas** au prompt — c'est le
+comportement voulu (un lot déposé pour mémoire, sans rôle dans
+l'évaluation). Un lot **sans fichiers** ne contient que du texte tapé.
+À l'ouverture d'un sujet, BabelGrade peut **pré-cocher** les rôles que son
+extraction a suggérés pour les lots non tagués (badge *classifié par l'IA*)
+: suggestion seule, vous pouvez tout décocher et enregistrer.
 
 ### 9.2 Les élèves
 

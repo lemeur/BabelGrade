@@ -730,12 +730,16 @@ def main():
                  {k: (labels[k], boxes[k - 1], "left") for k in range(1, 5) if boxes[k - 1]})
         shots_log.append(("assignments", "Sujets"))
 
-        # ---- 10b. assignment editor — pieces section (Phase 2 lot B,
+        # ---- 10b. assignment editor — LOTS zone (Phase 2.5 lot B,
         #      userguide §9.1). SYNTHETIC fixture: one probe assignment with
         #      1 doc photo + 1 instruction photo, created via the API and
         #      deleted after the shot (no real student material, rule of
-        #      content). The editor's amber pieces blocks are shown with
-        #      their role checkboxes + the re-read toggle.
+        #      content). Created WITHOUT the lots annotation → the backend
+        #      derives the lots at read time: lot 0 = the doc photo
+        #      (role document, ref dph0), lot 1 = the instruction photo
+        #      (role instruction, ref iph0). The shot shows the lot cards
+        #      with their role tags, the "no role" warning on lot 1 and
+        #      the re-read toggle on lot 0.
         # build two tiny synthetic page images in-page (PIL not needed here:
         # we draw on a canvas and grab the PNG bytes)
         fixture = pg.evaluate("""async () => {
@@ -775,41 +779,43 @@ def main():
             }""", fixture["id"])
             pg.wait_for_selector("#assignment-edit-overlay:not(.hide)", timeout=8000)
             pg.wait_for_timeout(900)
-            # dph0: tick document + eval_notes + re-read (the multi-role case)
-            # iph0: UNCHECK its derived instruction role → unclassified → the
-            # amber "no role" warning shows (badge 3 targets it in the legend)
+            # lot 0: the derived document role stays; add eval_notes +
+            #            re-read (the multi-role + re-read case)
+            # lot 1: UNCHECK its derived instruction role → unclassified →
+            #            the "no role" warning shows (badge 3 targets it)
             pg.evaluate("""() => {
-                const d = document.querySelector(".apiece[data-apiece='dph0']");
-                if (d) ['document','eval_notes'].forEach(r => {
-                    const c = d.querySelector(`[data-ap-role='${r}']`);
+                const d = document.querySelector(".alot[data-alot='0']");
+                if (d) {
+                    const c = d.querySelector("[data-role='eval_notes']");
                     if (c && !c.checked) { c.checked = true;
-                        c.dispatchEvent(new Event('change', {bubbles:true})); } });
-                if (d) { const rr = d.querySelector('[data-ap-rr]');
+                        c.dispatchEvent(new Event('change', {bubbles:true})); }
+                    const rr = d.querySelector("[data-rr]");
                     if (rr && !rr.checked) { rr.checked = true;
-                        rr.dispatchEvent(new Event('change', {bubbles:true})); } }
-                const i = document.querySelector(".apiece[data-apiece='iph0']");
-                if (i) i.querySelectorAll('[data-ap-role]').forEach(c => {
+                        rr.dispatchEvent(new Event('change', {bubbles:true})); }
+                }
+                const i = document.querySelector(".alot[data-alot='1']");
+                if (i) i.querySelectorAll("[data-role]").forEach(c => {
                     if (c.checked) { c.checked = false;
                         c.dispatchEvent(new Event('change', {bubbles:true})); } });
             }""")
             pg.wait_for_timeout(300)
-            pg.evaluate("() => { const e = document.getElementById('asg-pieces-wrap'); "
+            pg.evaluate("() => { const e = document.getElementById('asg-lots-wrap'); "
                         "if (e) e.scrollIntoView({block:'start'}); }")
             pg.wait_for_timeout(300)
-            path, w, h = shoot(pg, "assignment-pieces", 1280, 900)
+            path, w, h = shoot(pg, "assignment-lots", 1280, 900)
             boxes = get_boxes(pg, [
-                "(() => { const e = document.querySelector('#asg-pieces-wrap > div:first-child'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
-                "(() => { const e = document.querySelector('.apiece[data-apiece=\"dph0\"]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
-                "(() => { const e = document.querySelector('.apiece[data-apiece=\"iph0\"] .ap-norole'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
-                "(() => { const e = document.querySelector('.apiece[data-apiece=\"dph0\"] [data-ap-rr]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+                "(() => { const e = document.querySelector('#asg-lots-wrap > div:first-child'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+                "(() => { const e = document.querySelector('.alot[data-alot=\"0\"]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+                "(() => { const e = document.querySelector('.alot[data-alot=\"1\"] .al-norole'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+                "(() => { const e = document.querySelector('.alot[data-alot=\"0\"] [data-rr]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
             ])
-            labels = {1: "Pièces du sujet (un bloc par fichier joint)",
+            labels = {1: "Matériel du sujet (un lot par batch de feuilles)",
                       2: "Cases de rôle : Document · Consigne · Repères (multi-coche)",
-                      3: "Aucun rôle coché → le fichier n'alimentera pas le prompt",
+                      3: "Aucun rôle coché → le lot n'alimentera pas le prompt",
                       4: "Relire l'original : l'image brute remplace le texte extrait"}
-            annotate("assignment-pieces", [(path, w, h)],
+            annotate("assignment-lots", [(path, w, h)],
                      {k: (labels[k], boxes[k - 1], "left") for k in range(1, 5) if boxes[k - 1]})
-            shots_log.append(("assignment-pieces", "Éditeur sujet — pièces"))
+            shots_log.append(("assignment-lots", "Éditeur sujet — lots"))
             pg.evaluate("closeAssignmentEditor()")
             pg.wait_for_timeout(300)
             # teardown: cancel the probe's doc_extract job(s), delete the

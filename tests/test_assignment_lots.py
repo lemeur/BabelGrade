@@ -343,6 +343,53 @@ with TestClient(app, raise_server_exceptions=True) as c1:
           not (r.json().get("suggested_roles")),
           str(r.json().get("suggested_roles")))
 
+    # ---------------- 10. keep_*_photos + new upload: append, never drop
+    #   (2026-12-23, Bug 4 "édition = champs vides, pas de vignette"): the
+    #   lots editor keeps the stored photos while ADDING new ones — the client
+    #   ships keep_doc_photos (stored names, desired order) together with the
+    #   new upload. Effective column must be kept + new (append), and the lots
+    #   annotation's refs (positional dph0..dphN after the merge) must resolve
+    #   to ALL of them. Regression: a trailing `elif keep_doc_photos:` branch
+    #   used to clobber the column back to `kept` alone, silently dropping the
+    #   new photo from the column AND from lots_json (its ref dphN vanished).
+    row = c1.get(f"/api/assignments/{aid}").json()
+    stored_doc = row["document_photo_names"] or []
+    keep_doc = json.dumps(stored_doc)
+    lots_ann = json.dumps([
+        {"id": "l1", "roles": ["document"], "re_read": False,
+         "auto_classified": False, "text": "",
+         "files": [{"ref": "dph0"}, {"ref": "dph1"}, {"ref": "dph2"}]},
+        {"id": "l2", "roles": ["instruction"], "re_read": False,
+         "auto_classified": False, "text": "", "files": [{"ref": "iph0"}]}])
+    r = c1.put(f"/api/assignments/{aid}",
+               data={"name": "Lots A keep", "description": "",
+                     "target_level": "B1", "instruction": "", "doc_text": "",
+                     "eval_notes": "", "keep_doc_photos": keep_doc,
+                     "lots": lots_ann},
+               files=[("doc_photos",
+                       ("new.jpg", BytesIO(fake_photo_bytes()), "image/jpeg"))])
+    check("10. PUT keep_* + new photo -> 200", r.status_code == 200,
+          r.text[:300])
+    doc_after = r.json()["document_photo_names"]
+    check("10. column is kept + new (append, stored names retained)",
+          doc_after[:len(stored_doc)] == stored_doc
+          and len(doc_after) == len(stored_doc) + 1,
+          f"stored={stored_doc} after={doc_after}")
+    doc_refs = [f["ref"] for lt in r.json()["lots"]
+                if "document" in lt["roles"] for f in lt["files"]]
+    check("10. lots refs cover all stored + new photos",
+          doc_refs == ["dph0", "dph1", "dph2"], str(doc_refs))
+    check("10. every lot file resolved to a real stored name",
+          all(f["name"] for lt in r.json()["lots"] for f in lt["files"]),
+          str(r.json()["lots"]))
+    # keep list ALONE (no new upload) reorders / trims the stored photos
+    r = c1.put(f"/api/assignments/{aid}",
+               data={"keep_doc_photos": json.dumps([doc_after[1]])})
+    check("10b. keep-only PUT -> 200", r.status_code == 200, r.text[:300])
+    doc_trim = r.json()["document_photo_names"]
+    check("10b. keep-only trims the column to the kept names",
+          doc_trim == [doc_after[1]], str(doc_trim))
+
 # ------------------------------------------------------- summary
 n_ok = sum(1 for _, ok in RESULTS if ok)
 print(f"\n== test_assignment_lots: {n_ok}/{len(RESULTS)} passed ==")

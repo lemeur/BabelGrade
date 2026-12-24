@@ -8,6 +8,92 @@ publié sur le site GitHub Pages (`scripts/build_site.py` ne l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-23 — Phase 2.5 · Lot B : zone « Lots » de l'éditeur (remplace les 3 mfields + les pièces) + 4 bugs (branch `feat-assignment-lots`)
+
+Le modèle « lots » (Lot A, `5eb7bea`) est rendu visible : l'éditeur sujet a
+désormais **une seule zone « Matériel du sujet »** qui remplace les trois
+champs de fichiers (`#asgmf-instr/-doc/-eval`) ET la section « Pièces » du
+Lot B. Chaque **lot** = un batch de feuilles (photos **ordonnées**, un PDF
+et/ou un audio) et/ou du **texte tapé**, tagué avec ses rôles
+(`Document` / `Consigne` / `Repères`, multi-coche) + le toggle **« Relire
+l'original »**. Le mental-model du prof (« je dépose un lot de feuilles et
+je le tag ») remplace le routing fichier-par-fichier.
+
+- **Refonte UI (bug 1 du plan)** : `static/index.html` — les 3 mfields + la
+  section `#asg-pieces-wrap` sont retirés, remplacés par `#asg-lots-wrap` /
+  `#asg-lots` (zone de dépôt unique + bouton `+ Ajouter un lot` + liste des
+  lots). `static/app.js` : l'état `ASGN_LOTS` (liste de lots : fichiers
+  `File` + tags + texte + re_read) remplace `ASGN_PIECES` + les 3 mfields ;
+  `asgnLotsRepaint()` / `asgnLotCard()` (vignettes numérotées ‹ › pour les
+  photos ordonnées, chips pour PDF/audio, textarea texte tapé),
+  `asgnLotsSavePayload()` (groupement par rôle primaire + refs positionnels
+  `dph0`/`iph0`/`dpdf`/`dau`/… + `keep_*_photos` pour l'append). i18n :
+  12 clés `asg.lot*` ×4, 15 clés mortes retirées (`assignments.doc*` /
+  `instr*` / `eval*`, `ph.asgn*`, `asg.pieces*`).
+- **Bug 4 « édition = champs vides, pas de vignette »** : les lots existants
+  s'affichent en **vignettes** `/api/files/<name>` (photos stockées), avec
+  leurs tags + le texte tapé pré-remplis. Les photos stockées sont
+  **conservées** au save (la client envoie `keep_*_photos` = noms stockés en
+  ordre, le serveur **append** les nouveaux uploads au lieu de les remplacer
+  — `routes_assignments._kept_photo_names` + le branch keep-only qui
+  réordonne/taille la colonne). Un fichier retiré de l'éditeur taille la
+  colonne.
+- **Bug 3 « Test2 non traité + extraction partielle »** : `asgnDocxWire` ne
+  lisait que `cache.text` (form 1) ; le cache de Test2 est en **form 2**
+  (`cache.pieces`) → `cache.text` vide → « non traité ». Nouveau
+  `docxCacheText(cache)` assemble la transcription depuis **les deux
+  formes** (form 2 : joint les pièces de `cache.pieces` dans l'ordre de
+  `cache.sources` ; form 1 : repli du `instruction` préfix). Testé in-page
+  (4 shapes).
+- **Bug 2 « ▶ de la tâche lecture qui ne fait rien »** : dans la vue
+  Tâches, le bouton `▶` d'un job `doc_extract` **fini** ouvrait
+  `followJob` → `renderReport` (façonné pour un rapport d'analyse, pas une
+  transcription) → rien. Remplacé par un **œil 👁** (`data-jdocx`,
+  `docxAct()` + `openDocxJob()` + `docxViewerHtml()`) qui lit le cache
+  (form 1 ou 2) et montre l'état + le contenu de la transcription — sans
+  ouvrir de SSE (le job est fini). Le job **en cours** garde le bouton
+  « Suivre » + l'annulation ET propose l'œil.
+- **Fixes de bord** : (1) le toggle re-read n'était **jamais persisté** —
+  le handler change testait `dataset.rr!==''` alors que `<input data-rr>`
+  est un attribut-marqueur sans valeur (`dataset.rr===""`) → `hasAttribute
+  ('data-rr')`. (2) Le save d'édition ne `await loadAssignments()` PAS avant
+  `closeAssignmentEditor()` → un re-open de l'éditeur juste après lisait la
+  liste `ASSIGNMENTS` **stale** (la ligne avant le keep-append) ; le re-open
+  pré-remplissait donc l'ancien état. Le create path faisait déjà
+  `await loadAssignments()`.
+- **Tests** : `tests/test_assignment_lots.py` (backend, 57 checks, in-process,
+  CI) + **`tests/test_assignment_lots_ui.py`** (live Playwright, 33 checks,
+  **remplace** `test_assignment_pieces_ui.py` qui testait le DOM `pieces`
+  retiré) — refonte UI, création via UI (2 lots photos+texte+tags),
+  materialisation backend (refs `dph0`/`dph1`/`iph0` + noms `pg-…`), keep-
+  append/trim, Bug 4 (vignettes stockées + pré-remplissage), Bug 3
+  (`docxCacheText` form 1/2), Bug 2 (`docxAct` œil), i18n. CANONICAL
+  lock-step `run_e2e.py` (63→63). `make e2e` verte.
+- **Docs** : userguide §9.1.1 « Les lots » (remplace « Les pièces ») +
+  capture `ug-assignment-lots` (remplace `ug-assignment-pieces`),
+  `scripts/ug_capture.py` ré-punkté sur le DOM `lots`.
+
+## 2026-12-23 — Phase 2.5 · Lot A : backend du modèle « lots » (branch `feat-assignment-lots`)
+
+Le backend de Phase 2.5 stocke les lots dans la colonne `assignments.lots_json`
+(migration v8, additive — `schema_spec` + DDL + allow-lists create/update),
+avec `app/lots.py` : `normalize_lot` / `parse_lots_json` / `lots_to_pieces`
+(platification : chaque fichier du lot i → pièce `{id:"<lot_id>__f<j>"}`,
+le texte du lot → pièce `__t`, ids stables pour le fingerprint doc_extract +
+le cache form-2) / `pieces_to_lots` / `lots_from_assignment` (lots_json →
+regroupement pieces_json → dérivation legacy) / `materialize_lots` (refs →
+noms servés) / `lots_to_text_columns` / `lots_fingerprint`.
+`pieces.pieces_from_assignment` préfère `lots_json` quand présente (rétro-
+compatible à 100 %). Routes : le champ Form `lots` sur POST/PUT matérialise
+`lots_json` + garde `pieces_json` en sync ; le texte tapé du lot est fusionné
+dans la colonne physique de son rôle primaire (dedupe-safe) ; `lots` exposé
+dans list/get/create/update ; le chemin legacy `pieces` (v7) intact.
+Tests : `tests/test_assignment_lots.py` (57 checks in-process, ajouté à la CI
+: create/update via lots, dérivation plate, remplissage colonnes, rétro-compat
+pièces/legacy, extraction form-2 via les ids de lots) + `test_doc_extract_cache
+.py` (version de schéma 7 → 8 + colonne `lots_json`). Design =
+`docs/plan-lots.md`.
+
 ## 2026-12-22 — Phase 2 · Lot B : section « Pièces » de l'éditeur + retrait radio text|photos (branch `feat-assignment-pieces-ui`)
 
 Le Lot B rend visible le modèle de pièces livré au Lot A : dans l'éditeur

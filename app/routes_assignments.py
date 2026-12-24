@@ -230,6 +230,36 @@ def assignment_stats_ai_delete(assignment_id: int):
         deleted = cur.rowcount
     return {"deleted": deleted}
 
+def _kept_photo_names(stored: list | None, keep_raw: str) -> list | None:
+    """Phase 2.5 lots editor (2026-12-23): the `keep_*_photos` fields carry
+    the JSON list of STORED photo names the editor wants to keep (in the
+    desired order) when new photos are uploaded to that role — the lots UI
+    shows the stored thumbnails and appends new ones. Only names actually in
+    the stored column are honoured (a name that no longer exists, e.g. after
+    a previous replace-save, is dropped so the extraction never reads a
+    missing file). Returns None when the field is absent/empty (the classic
+    replace/keep semantics apply)."""
+    if not (keep_raw or "").strip():
+        return None
+    try:
+        data = json.loads(keep_raw)
+    except Exception:
+        return None
+    if not isinstance(data, list):
+        return None
+    stored = stored or []
+    allowed = set(stored)
+    out = [str(n).strip() for n in data if isinstance(n, (str, int))
+           and str(n).strip() in allowed]
+    seen: set = set()
+    dedup = []
+    for n in out:
+        if n not in seen:
+            seen.add(n)
+            dedup.append(n)
+    return dedup
+
+
 @router.post("/api/assignments")
 async def create_assignment(name: str = Form(...),
                       description: str = Form(""),
@@ -407,7 +437,10 @@ async def update_assignment_endpoint(assignment_id: int,
                                rm_eval_pdf: bool = Form(False),
                                rm_eval_photos: bool = Form(False),
                                pieces: str = Form(""),
-                               lots: str = Form("")):
+                               lots: str = Form(""),
+                               keep_doc_photos: str = Form(""),
+                               keep_instr_photos: str = Form(""),
+                               keep_eval_photos: str = Form("")):
     """Update an assignment's text fields and/or its attached files (multipart).
 
     Semantics per file slot: upload a file = REPLACE the current one
@@ -415,6 +448,13 @@ async def update_assignment_endpoint(assignment_id: int,
     references it); send the matching rm_* flag = REMOVE the current
     file; send neither = keep the current file as-is. Text-only edits
     work the same way (no file parts at all).
+
+    Phase 2.5 (2026-12-23, lots editor): the lots UI keeps the stored
+    photos while ADDING new ones to a lot — the client ships `keep_*_photos`
+    (JSON list of the stored names to keep, in the desired order) together
+    with the new uploads; the effective column becomes kept + new (append
+    instead of replace). A keep list alone (no new uploads) reorders /
+    trims the stored photos. Only names actually stored are honoured.
     """
     assignment = db.get_assignment(assignment_id)
     if not assignment:
@@ -448,7 +488,17 @@ async def update_assignment_endpoint(assignment_id: int,
     if instruction_photos:
         _urls, instr_photo_names = await _read_image_uploads(
             list(instruction_photos))
-        fields["instruction_photo_names"] = instr_photo_names
+        kept = _kept_photo_names(
+            assignment.get("instruction_photo_names"),
+            keep_instr_photos)
+        fields["instruction_photo_names"] = \
+            (kept + instr_photo_names) if kept else instr_photo_names
+    elif keep_instr_photos:
+        kept = _kept_photo_names(
+            assignment.get("instruction_photo_names"),
+            keep_instr_photos)
+        if kept is not None:
+            fields["instruction_photo_names"] = kept or None
     elif rm_instr_photos:
         fields["instruction_photo_names"] = None
     # -- source-document files (audio > pdf > photos, mirrors create)
@@ -464,7 +514,10 @@ async def update_assignment_endpoint(assignment_id: int,
         fields["document_pdf_page_names"] = doc_pdf_page_names or None
     elif doc_photos:
         _urls, doc_photo_names = await _read_image_uploads(list(doc_photos))
-        fields["document_photo_names"] = doc_photo_names
+        kept = _kept_photo_names(
+            assignment.get("document_photo_names"), keep_doc_photos)
+        fields["document_photo_names"] = \
+            (kept + doc_photo_names) if kept else doc_photo_names
     if rm_doc_pdf:
         fields["document_pdf_name"] = None
         fields["document_pdf_page_names"] = None
@@ -472,6 +525,17 @@ async def update_assignment_endpoint(assignment_id: int,
         fields["document_audio_name"] = None
     if rm_doc_photos:
         fields["document_photo_names"] = None
+    elif keep_doc_photos and not doc_photos:
+        # no new photos this save: the keep list alone reorders / trims the
+        # stored doc photos (the lots editor's thumbnail × / drag-drop).
+        # Guarded on `not doc_photos` because when a new photo IS uploaded the
+        # `elif doc_photos:` branch above already built `kept + new` — this
+        # trailing branch must NOT clobber it back to `kept` (which would
+        # silently drop the new upload from the column + the lots refs).
+        kept = _kept_photo_names(
+            assignment.get("document_photo_names"), keep_doc_photos)
+        if kept is not None:
+            fields["document_photo_names"] = kept or None
     # -- evaluation-instructions PDF
     if eval_notes_pdf and eval_notes_pdf.filename:
         en_pdf_text, en_pdf_name, _u, _pn = await _extract_pdf(
@@ -483,11 +547,21 @@ async def update_assignment_endpoint(assignment_id: int,
     elif rm_eval_pdf:
         fields["eval_notes_pdf_name"] = None
     # -- evaluation-instructions photos (independent slot: upload replaces,
-    #    rm removes, neither keeps)
+    #    rm removes, neither keeps; Phase 2.5: keep_*_photos appends instead)
     if eval_notes_photos:
         _urls, en_photo_names = await _read_image_uploads(
             list(eval_notes_photos))
-        fields["eval_notes_photo_names"] = en_photo_names
+        kept = _kept_photo_names(
+            assignment.get("eval_notes_photo_names"),
+            keep_eval_photos)
+        fields["eval_notes_photo_names"] = \
+            (kept + en_photo_names) if kept else en_photo_names
+    elif keep_eval_photos:
+        kept = _kept_photo_names(
+            assignment.get("eval_notes_photo_names"),
+            keep_eval_photos)
+        if kept is not None:
+            fields["eval_notes_photo_names"] = kept or None
     elif rm_eval_photos:
         fields["eval_notes_photo_names"] = None
     # Phase 2 pieces: the client's role/re-read annotation is materialised

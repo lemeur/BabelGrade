@@ -2246,6 +2246,29 @@ function renderAssignmentDetail(x){
    Polls the read-only status endpoint while an extraction is
    queued/running; re-renders the state when it lands. */
 let _docxPoll=null,_docxPollFor='',_docxOpen=false;
+/* Bug 3 (2026-12-23, Test2 "non traité"): the source-document cache is
+   normally FORM 2 (per-piece `cache.pieces`, the Phase-2 rewrite) but a
+   legacy subject can carry a FORM 1 single `cache.text`. This assembles the
+   human-readable transcription from EITHER shape (form 2 joins the pieces'
+   text in source order; form 1 folds the stored instruction, mirroring
+   pieces.piece_text()). Empty when nothing is cached. */
+function docxCacheText(cache){
+  if(!cache||typeof cache!=='object')return '';
+  if(cache.form===2){
+    const pc=cache.pieces||{};
+    const ids=(Array.isArray(cache.sources)&&cache.sources.length)
+      ?cache.sources:Object.keys(pc);
+    return ids.map(id=>{
+      const e=pc[id];
+      return (e&&typeof e==='object')?String(e.text||'').trim():'';
+    }).filter(Boolean).join('\n\n');
+  }
+  const txt=String(cache.text||'').trim();
+  const inst=String(cache.instruction||'').trim();
+  /* form-1 fold (Phase 1): the whole-document `text` had the instruction
+     stripped; re-prefix it when the cache carried a separate one. */
+  return (inst&&txt&&txt.indexOf(inst)===-1)?inst+'\n\n'+txt:(txt||inst);
+}
 function asgnDocxWire(x){
   const asgnId=String(x.id);
   const stateEl=$('#asgd-docx-state'),txtEl=$('#asgd-docx-text');
@@ -2266,16 +2289,17 @@ function asgnDocxWire(x){
     catch(e){stateEl.textContent='…';return;}
     const cache=st.cache||null;
     const running=st.running_job||null;
+    const ctext=docxCacheText(cache);  /* form 1 OR form 2 (Bug 3) */
     let line='';
     if(running)line=t('td.docxRunning');
-    else if(cache&&(cache.text||'').trim())line=t('td.docxReady');
+    else if(ctext)line=t('td.docxReady');
     else line=t('td.docxNone');
     stateEl.textContent=line;
     stateEl.style.color=running?'var(--warn,#d97706)':'inherit';
     if(cache&&(cache.warnings||[]).length)
       stateEl.textContent+=' '+esc(t('td.docxWarn'))+esc(cache.warnings.join(' · '));
-    if(cache&&(cache.text||'').trim()){
-      txtEl.textContent=cache.text;
+    if(ctext){
+      txtEl.textContent=ctext;
     }
     /* fix-doc-extract-questions (2026-12-22): the extracted-text preview
        starts collapsed — see the toggle wiring above (a poll re-paint must
@@ -2551,8 +2575,6 @@ function closeAssignmentDetail(){asgnDocxStopPoll();$('#assignment-detail-overla
    and the "Edit" button inside the details modal */
 function openAssignmentEditor(id){
   const ov=$('#assignment-edit-overlay');
-  const setv=(sel,val)=>{const el=$(sel);if(el)el.value=val;};
-  let instr='',doc='',evaln='';
   if(id!=null){
     const x=ASSIGNMENTS.find(z=>String(z.id)===String(id));
     if(!x)return;
@@ -2563,13 +2585,16 @@ function openAssignmentEditor(id){
     ASG_TYPEVAL.kind=x.kind||'';
     ASG_TYPEVAL.note_track=x.note_track||'';
     ASG_TYPEVAL.note_classe=x.note_classe||'';
-    instr=x.instruction||'';doc=x.document_text||'';evaln=x.eval_notes||'';
-    resetAssignmentFileUI();assignmentFileboxesFromAssignment(x);
-    /* Phase 2 lot B: pre-fill the pieces annotation from the stored pieces
-       (edit mode), paint the amber blocks, and let the extractor's
-       suggested roles pre-fill any piece the teacher left unclassified. */
-    asgnPiecesFromAssignment(x);asgnPiecesRepaint();
-    asgnPiecesApplySuggestions(x.id);
+    /* Phase 2.5 lots: pre-fill the lots editor from the subject's lots (or
+       the derived fallback), paint the lot cards with the stored
+       thumbnails (Bug 4), and let the extractor's suggested roles pre-fill
+       any lot the teacher left untagged. The lot typed text owns the block
+       text end-to-end (the legacy base columns are round-tripped through
+       the derived lots at read time, so nothing is lost on the first
+       lots save). */
+    asgnLotsFromAssignment(x);
+    asgnLotsRepaint();
+    asgnLotsApplySuggestions(x.id);
     $('#asg-edit-note').classList.remove('hide');
     $('#asg-add').textContent=t('assignments.editBtn');
     $('#asg-edit-title').textContent=t('assignments.editTitle');
@@ -2578,15 +2603,12 @@ function openAssignmentEditor(id){
     $('#asg-name').value='';$('#asg-target').value='';
     ASG_TYPEVAL.skill='';ASG_TYPEVAL.kind='';
     ASG_TYPEVAL.note_track='';ASG_TYPEVAL.note_classe='';
-    resetAssignmentFileUI();
-    ASGN_PIECES={};asgnPiecesRepaint();
+    asgnLotsReset();
+    asgnLotsRepaint();
     $('#asg-edit-note').classList.add('hide');
     $('#asg-add').textContent=t('assignments.addBtn');
     $('#asg-edit-title').textContent=t('assignments.add');
   }
-  /* the mode-field engine created #asg-instruction/#asg-doc/#asg-eval inside
-     resetAssignmentFileUI() (via renderEvalMField) — set the text now. */
-  setv('#asg-instruction',instr);setv('#asg-doc',doc);setv('#asg-eval',evaln);
   syncLvlCarousels();paintTypePills();
   if(TDB){closeAssignmentDetail();}
   ov.classList.remove('hide');
@@ -2610,253 +2632,423 @@ document.addEventListener('keydown',e=>{
    list, selects it in #assignment and calls goEvaluate() — i.e. it lands
    exactly where the old auto-create used to. */
 
-/* assignments view: add / update
-   Point 15 (2026-10-04): in edit mode the fileboxes are NOT locked — each box
-   shows the task's CURRENT file (if any) with a × to remove it; dropping a
-   new file replaces it. asgnFiles.cur = stored filenames (edit mode only),
-   asgnFiles.rm = boxes whose current file was removed by ×. */
-const asgnFiles={instrPdf:null,instrPhotos:[],docPdf:null,docAudio:null,docPhotos:[],evalPdf:null,
-  cur:{instrPdf:'',instrPhotos:[],docPdf:'',docAudio:'',docPhotos:[],evalPdf:''},rm:{}};
-const TBOX_MAP={  // box id -> (asgnFiles store, multipart part, rm flag)
-  'asgbox-instr-pdf':['instrPdf','instruction_pdf','rm_instr_pdf'],
-  'asgbox-instr-photos':['instrPhotos','instruction_photos','rm_instr_photos'],
-  'asgbox-doc-pdf':['docPdf','doc_pdf','rm_doc_pdf'],
-  'asgbox-doc-audio':['docAudio','doc_audio','rm_doc_audio'],
-  'asgbox-doc-photos':['docPhotos','doc_photos','rm_doc_photos'],
-  'asgbox-eval-pdf':['evalPdf','eval_notes_pdf','rm_eval_pdf']
-};
-/* NOTE: the old .filebox UI (paintAssignmentFileBox) was replaced by the
-   mode-field engine panels (2026-10-11); the box ids above are kept ONLY as
-   stable keys for asgnFiles.rm + the rm_* multipart flags. */
-function paintAssignmentFileCur(){
-  /* the mode-field engine panels paint their own "current file" state
-     (mPhotoPanel / mSinglePanel read asgnFiles.cur) — re-render in place. */
-  if(typeof renderEvalMField==='function')renderEvalMField();
-}
-function resetAssignmentFileUI(){
-  Object.entries(asgnFiles).forEach(([k])=>{
-    if(k==='cur'||k==='rm')return;
-    asgnFiles[k]=k.endsWith('Pdf')||k==='docAudio'?null:[];
-  });
-  asgnFiles.cur={instrPdf:'',instrPhotos:[],docPdf:'',docAudio:'',docPhotos:[],evalPdf:''};
-  asgnFiles.rm={};
-  ['asg-instruction','asg-doc','asg-eval'].forEach(id=>{const el=$('#'+id);if(el)el.value='';});
-  if(typeof renderEvalMField==='function')renderEvalMField();
-}
-/* point 15: paint each task box's CURRENT file (edit mode) from the task row */
-function assignmentFileboxesFromAssignment(x){
-  asgnFiles.cur={instrPdf:x.instruction_pdf_name||'',
-    instrPhotos:x.instruction_photo_names||[],
-    docPdf:x.document_pdf_name||'',
-    docAudio:x.document_audio_name||'',
-    docPhotos:x.document_photo_names||[],
-    evalPdf:x.eval_notes_pdf_name||''};
-  asgnFiles.rm={};
-  paintAssignmentFileCur();
-}
+/* ---------------- Phase 2.5 lots editor (2026-12-23, lot B) ---------------
+   ONE material zone replaces the three file mfields + the pieces annotation
+   section: each LOT is a batch of files (ordered photos and/or a PDF and/or
+   an audio) and/or typed text, tagged with its roles. The teacher's mental
+   model is LOTS ("I drop a batch of sheets and tag the batch"); the backend
+   keeps the classic flat per-file piece list (the prompt / cache / media
+   pipeline is untouched — lots_to_pieces flattens below the editor).
 
-/* ---------------- Phase 2 pieces section (2026-12-22, lot B) ----------------
-   The three mfield rows above (instruction / document / evaluation) are the
-   FILE STORAGE; this section is the ROLE ANNOTATION. Each attached file is
-   listed as a "piece" with role checkboxes (document / instruction /
-   eval_notes, multi-select) + a "re-read the original" toggle. The editor
-   cannot know the server-generated pg-… names, so on save it ships only the
-   ANNOTATION (id + roles + re_read) keyed by the deterministic legacy-column
-   ids (iph0 / dph0 / dpdf / …); the backend materialises it against the
-   effective file columns (which carry the real names). The ids are the same
-   ones the backend's derive_pieces() uses, so they line up. */
-let ASGN_PIECES={};  // piece id -> {roles:[], re_read:bool, auto_classified:bool}
-/* the editor's EFFECTIVE file state (what the save will materialise against):
-   a slot's pending upload wins over the stored name, and the rm flag removes
-   the stored file. Returns the piece ids in the backend's derive order. */
-function asgnEffectivePieces(){
-  const out=[];
-  const eff=(pending,rmKey,curKey)=>{
-    if(pending&&pending.length)return pending.slice();
-    if(asgnFiles.rm[rmKey])return [];
-    return (asgnFiles.cur[curKey]||[]).slice();
-  };
-  const single=(pending,rmKey,curKey,id)=>{
-    if(pending)return [id];
-    if(!asgnFiles.rm[rmKey]&&asgnFiles.cur[curKey])return [id];
-    return [];
-  };
-  const docPhotos=eff(asgnFiles.docPhotos,'asgbox-doc-photos','docPhotos');
-  docPhotos.forEach((f,i)=>out.push({id:'dph'+i,kind:'photo',label:f.name||('doc '+(i+1)),rr:true}));
-  single(asgnFiles.docPdf,'asgbox-doc-pdf','docPdf','dpdf').forEach(id=>
-    out.push({id,kind:'pdf',label:asgnFiles.docPdf?asgnFiles.docPdf.name:asgnFiles.cur.docPdf,rr:true}));
-  single(asgnFiles.docAudio,'asgbox-doc-audio','docAudio','dau').forEach(id=>
-    out.push({id,kind:'audio',label:asgnFiles.docAudio?asgnFiles.docAudio.name:asgnFiles.cur.docAudio,rr:false}));
-  const instrPhotos=eff(asgnFiles.instrPhotos,'asgbox-instr-photos','instrPhotos');
-  instrPhotos.forEach((f,i)=>out.push({id:'iph'+i,kind:'photo',label:f.name||('instr '+(i+1)),rr:false}));
-  single(asgnFiles.instrPdf,'asgbox-instr-pdf','instrPdf','ipdf').forEach(id=>
-    out.push({id,kind:'pdf',label:asgnFiles.instrPdf?asgnFiles.instrPdf.name:asgnFiles.cur.instrPdf,rr:false}));
-  single(asgnFiles.evalPdf,'asgbox-eval-pdf','evalPdf','epdf').forEach(id=>
-    out.push({id,kind:'pdf',label:asgnFiles.evalPdf?asgnFiles.evalPdf.name:asgnFiles.cur.evalPdf,rr:false}));
-  return out;
+   State: ASGN_LOTS — an ordered list of lots:
+     {id, roles:[], re_read, auto_classified, text, files:[...]}
+   A file entry:
+     {kind, _u, stored:true, name, ref}        a stored file (edit mode)
+     {kind, _u, stored:false, file:File}       a pending upload
+   Stored files render as thumbnails from /api/files/<name> (Bug 4);
+   pending ones from object URLs. On save the client ships the NEW files
+   under the fixed multipart parts grouped by the lot's PRIMARY role, the
+   keep_*_photos lists (stored names to keep, in the desired order — the
+   server APPENDS the new ones instead of replacing) and the `lots`
+   annotation, which the backend materialises into lots_json + the synced
+   pieces_json. File refs are the deterministic positional ids (dph0 /
+   iph0 / dpdf / dau / …) so the doc_extract material fingerprint + the
+   form-2 per-piece cache stay stable across cosmetic saves.
+   ------------------------------------------------------------------------ */
+let ASGN_LOTS=[];       // editor lot state (see the header above)
+let _AL_SEQ=0;          // client lot-id counter (continues the stored ids)
+let _ALOT_PICK=-1;      // the lot index the shared file inputs target
+let _ALOT_PICK_KIND=''; // 'photo' | 'pdf' | 'audio' (the input just clicked)
+const _ALOT_URLS=new Map();  // pending-photo _u -> object URL (reused across repaints)
+function _alotUid(){return 'u'+Date.now().toString(36)+Math.floor(Math.random()*1e9).toString(36);}
+/* the lot's primary role: first of [document, instruction, eval_notes] in
+   roles (untagged material is filed as document — matches the backend). */
+function asgnLotsPrimary(roles){
+  for(const r of ['document','instruction','eval_notes'])if((roles||[]).includes(r))return r;
+  return 'document';
 }
-/* pre-fill ASGN_PIECES from the stored pieces (edit mode) — the annotation
-   the teacher already saved; new files start unclassified. */
-function asgnPiecesFromAssignment(x){
-  ASGN_PIECES={};
-  (x.pieces||[]).forEach(p=>{ASGN_PIECES[p.id]={roles:JSON.parse(JSON.stringify(p.roles||[])),
-    re_read:!!p.re_read,auto_classified:!!p.auto_classified};});
+const AL_ROLE_KEY={document:'asg.roleDoc',instruction:'asg.roleInstr',eval_notes:'asg.roleEval'};
+/* fresh editor state (the "Nouveau sujet" path). */
+function asgnLotsReset(){
+  ASGN_LOTS=[];_AL_SEQ=1;_ALOT_PICK=-1;
+  for(const [u,url] of _ALOT_URLS){URL.revokeObjectURL(url);_ALOT_URLS.delete(u);}
 }
-function asgnPieceState(id){
-  if(!ASGN_PIECES[id])ASGN_PIECES[id]={roles:[],re_read:false,auto_classified:false};
-  return ASGN_PIECES[id];
-}
-/* render the pieces section (one amber block per piece). Called after any
-   mfield file change + at editor open + on language switch. */
-function renderAsgnPieces(){
-  const wrap=$('#asg-pieces-wrap'),host=$('#asg-pieces');
-  if(!wrap||!host)return;
-  const eff=asgnEffectivePieces();
-  /* typed text is NOT a piece: the teacher's typed instruction / document /
-     eval_notes stay in their own columns (the editor's three textareas) and
-     are the typed base of each prompt block — only the attached FILES are
-     listed here for role routing (backend docstring: a typed document must
-     not be duplicated as a kind=text piece). */
-  wrap.classList.toggle('hide',eff.length===0);
-  host.innerHTML='';
-  if(!eff.length)return;
-  const icon={photo:'📷',pdf:'📄',audio:'🎧'};
-  const roleKey={document:'asg.roleDoc',instruction:'asg.roleInstr',eval_notes:'asg.roleEval'};
-  const pieceRow=(id,kind,label)=>{
-    const st=asgnPieceState(id);
-    const canRR=kind==='photo'||kind==='pdf';
-    const row=document.createElement('div');
-    row.className='apiece'+(st.roles.length?'':' apiece-empty');
-    row.dataset.apiece=id;
-    row.innerHTML=`<div class="ap-head"><span class="ap-icon">${icon[kind]||'·'}</span>
-      <span class="ap-name" title="${esc(label)}">${esc(label)}</span>
-      ${(st.auto_classified&&st.roles.length)?`<span class="ap-badge" title="${esc(t('asg.autoclass'))}">${esc(t('asg.autoclass'))}</span>`:''}</div>
-      <div class="ap-body">
-        <label class="ap-role"><input type="checkbox" data-ap-role="document"> ${esc(t(roleKey.document))}</label>
-        <label class="ap-role"><input type="checkbox" data-ap-role="instruction"> ${esc(t(roleKey.instruction))}</label>
-        <label class="ap-role"><input type="checkbox" data-ap-role="eval_notes"> ${esc(t(roleKey.eval_notes))}</label>
-        ${canRR?`<label class="ap-rr" title="${esc(t('asg.rereadHint'))}"><input type="checkbox" data-ap-rr> ${esc(t('asg.reread'))}</label>`:''}
-        <span class="ap-norole warn">${esc(t('asg.noRoleWarn'))}</span>
-      </div>`;
-    row.querySelectorAll('[data-ap-role]').forEach(cb=>{
-      cb.checked=st.roles.includes(cb.dataset.apRole);
-      cb.onchange=()=>{st.roles=[...row.querySelectorAll('[data-ap-role]:checked')].map(c=>c.dataset.apRole);
-        st.auto_classified=false;
-        /* the .apiece-empty class drives the "no role" warning visibility
-           (CSS) — unchecking the last role shows it, re-ticking hides it. */
-        row.classList.toggle('apiece-empty',st.roles.length===0);};
+/* pre-fill the lots from the subject row (edit mode). x.lots is always
+   present on the GET row (stored lots_json, or DERIVED from pieces/legacy
+   columns when the subject was never saved via the lots UI). */
+function asgnLotsFromAssignment(x){
+  ASGN_LOTS=(x.lots||[]).map(lot=>({
+    id:lot.id||('l'+(ASGN_LOTS.length+1)),
+    roles:JSON.parse(JSON.stringify(lot.roles||[])),
+    re_read:!!lot.re_read,auto_classified:!!lot.auto_classified,
+    text:(typeof lot.text==='string')?lot.text:'',
+    files:(lot.files||[]).map(f=>({kind:f.kind,_u:_alotUid(),stored:true,
+                                   name:f.name||'',ref:f.ref||''}))
+  }));
+  _AL_SEQ=Math.max(1,...ASGN_LOTS.map(l=>{
+    const m=/^l(\d+)$/.exec(l.id);return m?+m[1]:0;
+  }))+1;
+  for(const [u,url] of _ALOT_URLS){URL.revokeObjectURL(url);_ALOT_URLS.delete(u);}
+  /* legacy round-trip: when the subject was never saved via the lots UI
+     (no lots_json) its lots are DERIVED with empty text while the typed
+     material lives in the block columns — seed the first lot of each role
+     with the column text so the teacher sees it (and keeps it). The save
+     merge dedupes, so re-saving unchanged text is a no-op. */
+  if(!x.lots_json){
+    const base={document:x.document_text||'',instruction:x.instruction||'',
+                eval_notes:x.eval_notes||''};
+    ['document','instruction','eval_notes'].forEach(r=>{
+      if(!base[r])return;
+      const lot=ASGN_LOTS.find(l=>asgnLotsPrimary(l.roles)===r);
+      if(lot)lot.text=(lot.text?lot.text+'\n\n':'')+base[r];
     });
-    const rr=row.querySelector('[data-ap-rr]');
-    if(rr){rr.checked=st.re_read;rr.onchange=()=>{st.re_read=rr.checked;};}
-    host.appendChild(row);
-  };
-  eff.forEach(p=>pieceRow(p.id,p.kind,p.label));
+  }
 }
-/* the annotation to ship on save: [{id, roles, re_read, auto_classified}]. */
-function asgnPiecesAnnotation(){
-  return asgnEffectivePieces().map(p=>{
-    const st=ASGN_PIECES[p.id]||{roles:[],re_read:false,auto_classified:false};
-    return {id:p.id,roles:st.roles.slice(),re_read:!!st.re_read,
-      auto_classified:!!st.auto_classified};
-  });
+/* repaint the lot cards (safe no-op when the editor DOM is not built). */
+function asgnLotsRepaint(){
+  const alive=new Set(ASGN_LOTS.flatMap(l=>l.files.map(f=>f._u)));
+  for(const [u,url] of _ALOT_URLS){
+    if(!alive.has(u)){URL.revokeObjectURL(url);_ALOT_URLS.delete(u);}
+  }
+  asgnLotsRender();
 }
-/* repaint the amber blocks (safe no-op when the editor DOM is not built). */
-function asgnPiecesRepaint(){if(typeof renderAsgnPieces==='function')renderAsgnPieces();}
-/* re-render the pieces section whenever an mfield file state changes: the
-   mode-field engine mutates asgnFiles (pending arrays / rm flags) and
-   repaints its OWN panels (thumbs / status lines) inside the three STATIC
-   mfield hosts — a childList MutationObserver on those hosts catches every
-   drop / change / remove without touching the engine. The host elements
-   themselves are never replaced (only their innerHTML), so observing them
-   once at load is enough for the whole app lifetime. */
-(function asgnPiecesWatch(){
-  if(!('MutationObserver' in window))return;
-  const mo=new MutationObserver(()=>{
-    if(!$('#assignment-edit-overlay')||
-       $('#assignment-edit-overlay').classList.contains('hide'))return;
-    asgnPiecesRepaint();});
-  ['#asgmf-instr','#asgmf-doc','#asgmf-eval'].forEach(s=>{
-    const h=$(s);if(h)mo.observe(h,{childList:true,subtree:true});});
-})();
-/* Phase 2 auto-classification: when the teacher opens a subject that
-   carries extractable image material but still has UNCLASSIFIED pieces
-   (no role ticked) and the doc_extract job left a suggested-roles report,
-   pre-fill those checkboxes and flag the piece "classified by the AI"
-   (advisory — the teacher can untick; the badge stays until they touch
-   it). Fetched lazily from the status endpoint (the job's result is not
-   part of the assignment row). */
-async function asgnPiecesApplySuggestions(asgnId){
+function _alotThumbUrl(f){
+  if(f.stored)return '/api/files/'+encodeURIComponent(f.name);
+  let u=_ALOT_URLS.get(f._u);
+  if(!u){u=URL.createObjectURL(f.file);_ALOT_URLS.set(f._u,u);}
+  return u;
+}
+function asgnLotsRender(){
+  const host=$('#asg-lots');if(!host)return;
+  if(!ASGN_LOTS.length){
+    host.innerHTML=`<div class="alot-none muted">${esc(t('asg.lotEmpty'))}</div>`;
+    return;
+  }
+  host.innerHTML=ASGN_LOTS.map(asgnLotCard).join('');
+}
+function asgnLotCard(lot,li){
+  const hasFiles=lot.files.length>0;
+  const hasRoles=lot.roles.length>0;
+  const primary=asgnLotsPrimary(lot.roles);
+  const counts={};lot.files.forEach(f=>{counts[f.kind]=(counts[f.kind]||0)+1;});
+  const head=[
+    `<span class="al-icon">${counts.photo?'📷':counts.pdf?'📄':counts.audio?'🎧':'·'}</span>`,
+    hasFiles
+      ?`<span class="al-count" title="${esc(lot.files.map(f=>f.name||f.file.name).join(', '))}">`
+        +['photo','pdf','audio'].filter(k=>counts[k])
+           .map(k=>({photo:'📷',pdf:'📄',audio:'🎧'})[k]+counts[k]).join(' ')
+        +`</span>`
+      :`<span class="al-count muted">${esc(t('asg.lotNoFiles'))}</span>`,
+    hasRoles?`<span class="al-primary">${esc(t('asg.lotPrimary'))} ${esc(t(AL_ROLE_KEY[primary]))}</span>`:'',
+    lot.auto_classified&&hasRoles
+      ?`<span class="al-badge" title="${esc(t('asg.autoclass'))}">${esc(t('asg.autoclass'))}</span>`:'',
+    `<span class="al-norole warn">${esc(t('asg.noRoleWarn'))}</span>`,
+    `<button class="btn ghost sm al-del" data-act="del-lot" title="${esc(t('asg.lotRemove'))}">✕</button>`
+  ];
+  /* photos first (ordered), then the pdf / audio chips */
+  const thumbs=lot.files.filter(f=>f.kind==='photo').map(f=>{
+    const idx=lot.files.indexOf(f);
+    const name=f.stored?f.name:f.file.name;
+    return `<div class="al-thumb" title="${esc(name)}">
+      <img src="${_alotThumbUrl(f)}" alt="${idx+1}"><span class="al-idx">${idx+1}</span>
+      <button data-act="del-file" data-fi="${idx}" title="${esc(t('asg.lotFileRemove'))}">×</button>
+      <button class="mv" data-act="prev-file" data-fi="${idx}" title="${esc(t('an.phPrev'))}" ${idx===0?'disabled':''}>‹</button>
+      <button class="mv" data-act="next-file" data-fi="${idx}" title="${esc(t('an.phNext'))}" ${idx===lot.files.length-1?'disabled':''}>›</button></div>`;
+  }).join('');
+  const chips=lot.files.filter(f=>f.kind!=='photo').map(f=>{
+    const idx=lot.files.indexOf(f);
+    const name=f.stored?f.name:f.file.name;
+    return `<div class="al-file" title="${esc(name)}">${f.kind==='pdf'?'📄':'🎧'} ${esc(name)}
+      <button data-act="del-file" data-fi="${idx}" title="${esc(t('asg.lotFileRemove'))}">×</button></div>`;
+  }).join('');
+  const adds=[
+    `<button class="btn sm ghost" data-act="add-photo" title="${esc(t('asg.lotDrop'))}">📷 ${esc(t('asg.lotDrop'))}</button>`,
+    `<button class="btn sm ghost" data-act="add-pdf">📄 ${esc(t('asg.lotPdf'))}</button>`,
+    primary==='document'
+      ?`<button class="btn sm ghost" data-act="add-audio">🎧 ${esc(t('asg.lotAudio'))}</button>`
+      :`<button class="btn sm ghost" data-act="add-audio" disabled title="${esc(t('asg.lotAudioDoc'))}">🎧 ${esc(t('asg.lotAudio'))}</button>`
+  ];
+  const tags=['document','instruction','eval_notes'].map(r=>
+    `<label class="al-role"><input type="checkbox" data-role="${r}" ${lot.roles.includes(r)?'checked':''}> ${esc(t(AL_ROLE_KEY[r]))}</label>`
+  ).join('')
+    +`<label class="al-rr" title="${esc(t('asg.rereadHint'))}"><input type="checkbox" data-rr ${lot.re_read?'checked':''}> ${esc(t('asg.reread'))}</label>`;
+  return `<div class="alot${(!hasRoles&&hasFiles)?' alot-empty':''}" data-alot="${li}">
+    <div class="al-head">${head.join('')}</div>
+    <div class="al-files">${thumbs}${chips}<div class="al-adds">${adds.join('')}</div></div>
+    <div class="al-tags">${tags}</div>
+    <div class="al-text">
+      <textarea data-act="text" rows="2" placeholder="${esc(t('asg.lotText'))}">${esc(lot.text)}</textarea>
+      <div class="muted al-hint">${esc(t('asg.lotTextHint'))}</div>
+    </div></div>`;
+}
+/* add a blank lot to the editor */
+function asgnLotsAddLot(){
+  ASGN_LOTS.push({id:'l'+_AL_SEQ++,roles:[],re_read:false,auto_classified:false,
+                  text:'',files:[]});
+  asgnLotsRepaint();
+}
+/* Phase 2 auto-classification: when the teacher opens a subject whose lots
+   are still UNTAGGED and the doc_extract job left a suggested-roles report,
+   pre-fill the lot's role checkboxes + flag it "classified by the AI"
+   (advisory — the teacher can untick; the badge stays until they touch it).
+   suggested_roles is keyed by the flat piece ref (dph0 / iph0 / …); each lot
+   file carries that ref, so the lot inherits the union of its files' roles.
+   Fetched lazily from the status endpoint (the job's result is not part of
+   the assignment row). */
+async function asgnLotsApplySuggestions(asgnId){
   let st;
   try{st=await api('/api/assignments/'+asgnId+'/doc-extract');}
   catch(e){return;}
   const sr=st.suggested_roles||{};
+  const refLot={};
+  ASGN_LOTS.forEach(l=>l.files.forEach(f=>{if(f.ref)refLot[f.ref]=l;}));
   let changed=false;
   Object.keys(sr).forEach(pid=>{
-    const stt=ASGN_PIECES[pid];
-    if(!stt||stt.roles.length)return;  /* teacher already routed it */
-    stt.roles=(sr[pid]||[]).slice();
-    stt.auto_classified=true;
+    const lot=refLot[pid];
+    if(!lot||lot.roles.length)return;  /* teacher already routed it */
+    const add=(sr[pid]||[]).filter(r=>!lot.roles.includes(r));
+    if(!add.length)return;
+    lot.roles=lot.roles.concat(add);
+    lot.auto_classified=true;
     changed=true;
   });
-  if(changed)asgnPiecesRepaint();
+  if(changed)asgnLotsRepaint();
 }
+/* build the save payload from the editor state:
+   - NEW files under the fixed parts, grouped by the lot's PRIMARY role;
+   - keep_*_photos = the STORED photo names the editor still shows, in the
+     desired order (the server appends the new uploads; a keep list alone
+     reorders / trims the stored column);
+   - the `lots` annotation (grouping + roles + re_read + auto_classified +
+     text + positional file refs) the backend materialises into lots_json +
+     pieces_json. On update an explicit [] clears the annotation. */
+function asgnLotsSavePayload(editingId){
+  /* WHERE A FILE LIVES:
+     - a STORED file stays in its original column (the keep_*_photos lists
+       only reorder / trim within a column — a stored photo cannot move to
+       another block). Its positional ref is derived from the ORIGINAL ref
+       the row gave it (dph0 / iph0 / dpdf / dau / …). The lot's role tags
+       still re-route it in the prompt (the flat piece's roles = the lot's
+       roles), so untagging/re-tagging a lot keeps working.
+     - a NEW file is filed in the lot's PRIMARY role (the one checkbox the
+       teacher thinks of when dropping a batch).
+     The server's effective column = kept (keep-list order) + new uploads,
+     so the positional refs assign the stored files first (editor order =
+     keep-list order), then the fresh ones — dph0..dphN line up. */
+  const plan={document:{stored:[],fresh:[],pdf:null,audio:null},
+              instruction:{stored:[],fresh:[],pdf:null},
+              eval_notes:{stored:[],fresh:[],pdf:null}};
+  const COL_OF_REF={dph:'document',iph:'instruction',eph:'eval_notes',
+                    dpdf:'document',ipdf:'instruction',epdf:'eval_notes',
+                    dau:'document'};
+  const refCol=ref=>{for(const p in COL_OF_REF){if(ref.startsWith(p))return COL_OF_REF[p];}return null;};
+  let dupPdf=false,audioDropped=false;
+  const rm={rm_doc_pdf:false,rm_doc_audio:false,rm_instr_pdf:false,rm_eval_pdf:false};
+  ASGN_LOTS.forEach(lot=>{
+    const pr=asgnLotsPrimary(lot.roles);
+    lot.files.forEach(f=>{
+      if(f.stored){
+        const c=refCol(f.ref);
+        if(!c)return;                       /* foreign ref — do not ship */
+        if(f.kind==='photo'){plan[c].stored.push(f);}
+        else if(f.kind==='pdf'){plan[c].pdf=f;}
+        else if(f.kind==='audio'){plan.document.audio=f;}
+      }else if(f.kind==='photo'){
+        plan[pr].fresh.push(f);
+      }else if(f.kind==='pdf'){
+        if(plan[pr].pdf)dupPdf=true;        /* one PDF per block — keep first */
+        else plan[pr].pdf=f;
+      }else if(f.kind==='audio'){
+        /* the audio column is document-only (it is transcribed into the
+           document text): route it to the document block; a single slot,
+           so a second audio (or one filed under another block) is dropped
+           with a warning. */
+        if(pr==='document'&&!plan.document.audio){plan.document.audio=f;}
+        else audioDropped=true;
+      }
+    });
+  });
+  /* positional refs: stored (editor order = keep-list order) then fresh. */
+  const PREFIX={document:'dph',instruction:'iph',eval_notes:'eph'};
+  const PDFREF={document:'dpdf',instruction:'ipdf',eval_notes:'epdf'};
+  const refs={};const usedRefs=new Set();
+  ['document','instruction','eval_notes'].forEach(r=>{
+    let i=0;
+    plan[r].stored.forEach(f=>{refs[f._u]=PREFIX[r]+(i++);usedRefs.add(refs[f._u]);});
+    plan[r].fresh.forEach(f=>{refs[f._u]=PREFIX[r]+(i++);usedRefs.add(refs[f._u]);});
+    if(plan[r].pdf){refs[plan[r].pdf._u]=PDFREF[r];usedRefs.add(PDFREF[r]);}
+  });
+  if(plan.document.audio){refs[plan.document.audio._u]='dau';usedRefs.add('dau');}
+  /* a stored pdf/audio that no longer has a ref was dropped by the editor
+     (or replaced by a new upload of the same block) -> ship its rm_* flag
+     so the server removes the orphaned file. Photos need no rm flag: a
+     stored photo absent from the keep list is trimmed by the server. */
+  const row=(editingId!=null)
+    ?ASSIGNMENTS.find(z=>String(z.id)===String(editingId)):null;
+  if(row){
+    if(row.document_pdf_name&&!usedRefs.has('dpdf'))rm.rm_doc_pdf=true;
+    if(row.instruction_pdf_name&&!usedRefs.has('ipdf'))rm.rm_instr_pdf=true;
+    if(row.eval_notes_pdf_name&&!usedRefs.has('epdf'))rm.rm_eval_pdf=true;
+    if(row.document_audio_name&&!usedRefs.has('dau'))rm.rm_doc_audio=true;
+  }
+  const lotsAnn=ASGN_LOTS.map(lot=>({
+    id:lot.id,roles:lot.roles.slice(),re_read:!!lot.re_read,
+    auto_classified:!!lot.auto_classified,text:lot.text||'',
+    files:lot.files.filter(f=>refs[f._u]).map(f=>({ref:refs[f._u]}))
+  }));
+  const parts={
+    doc_photos:plan.document.fresh.map(f=>f.file),
+    instruction_photos:plan.instruction.fresh.map(f=>f.file),
+    eval_notes_photos:plan.eval_notes.fresh.map(f=>f.file),
+    doc_pdf:plan.document.pdf&&!plan.document.pdf.stored?plan.document.pdf.file:null,
+    instruction_pdf:plan.instruction.pdf&&!plan.instruction.pdf.stored?plan.instruction.pdf.file:null,
+    eval_notes_pdf:plan.eval_notes.pdf&&!plan.eval_notes.pdf.stored?plan.eval_notes.pdf.file:null,
+    doc_audio:plan.document.audio&&!plan.document.audio.stored?plan.document.audio.file:null,
+    keep_doc_photos:JSON.stringify(plan.document.stored.map(f=>f.name)),
+    keep_instr_photos:JSON.stringify(plan.instruction.stored.map(f=>f.name)),
+    keep_eval_photos:JSON.stringify(plan.eval_notes.stored.map(f=>f.name)),
+    rm};
+  if(dupPdf)toast(t('asg.lotPdfDup'),4000);
+  if(audioDropped)toast(t('asg.lotAudioDoc'),4000);
+  return {lotsAnn,parts};
+}
+/* one-time wiring of the lots zone: delegated click / change / input on
+   #asg-lots-wrap + the shared file inputs + the "add lot" button. */
+(function asgnLotsWire(){
+  const wrap=$('#asg-lots-wrap');if(!wrap)return;
+  /* the shared file inputs are created here (hidden) so the card buttons
+     never need per-lot DOM ids. */
+  const inpP=document.createElement('input');inpP.type='file';
+  inpP.accept='image/*';inpP.multiple=true;inpP.className='hide';
+  const inpF=document.createElement('input');inpF.type='file';
+  inpF.accept='application/pdf,.pdf';inpF.className='hide';
+  const inpA=document.createElement('input');inpA.type='file';
+  inpA.accept='audio/*,video/mp4';inpA.className='hide';
+  wrap.appendChild(inpP);wrap.appendChild(inpF);wrap.appendChild(inpA);
+  wrap.addEventListener('click',e=>{
+    const card=e.target.closest('.alot');if(!card)return;
+    const li=+card.dataset.alot;const lot=ASGN_LOTS[li];if(!lot)return;
+    const b=e.target.closest('[data-act]');if(!b||b.disabled)return;
+    const fi=b.dataset.fi!=null?+b.dataset.fi:null;
+    switch(b.dataset.act){
+      case 'del-lot':ASGN_LOTS.splice(li,1);asgnLotsRepaint();break;
+      case 'del-file':lot.files.splice(fi,1);asgnLotsRepaint();break;
+      case 'prev-file':{
+        const a=lot.files.splice(fi,1);
+        lot.files.splice(fi-1,0,a[0]);asgnLotsRepaint();break;}
+      case 'next-file':{
+        const a=lot.files.splice(fi,1);
+        lot.files.splice(fi+1,0,a[0]);asgnLotsRepaint();break;}
+      case 'add-photo':_ALOT_PICK=li;_ALOT_PICK_KIND='photo';inpP.click();break;
+      case 'add-pdf':_ALOT_PICK=li;_ALOT_PICK_KIND='pdf';inpF.click();break;
+      case 'add-audio':_ALOT_PICK=li;_ALOT_PICK_KIND='audio';inpA.click();break;
+    }
+  });
+  wrap.addEventListener('change',e=>{
+    const card=e.target.closest('.alot');if(!card)return;
+    const lot=ASGN_LOTS[+card.dataset.alot];if(!lot)return;
+    if(e.target.dataset.role){
+      lot.roles=[...card.querySelectorAll('[data-role]:checked')]
+        .map(c=>c.dataset.role);
+      lot.auto_classified=false;
+      asgnLotsRepaint();
+    }else if(e.target.hasAttribute('data-rr')){
+      lot.re_read=e.target.checked;
+      asgnLotsRepaint();
+    }
+  });
+  wrap.addEventListener('input',e=>{
+    if(e.target.dataset.act!=='text')return;
+    const card=e.target.closest('.alot');if(!card)return;
+    const lot=ASGN_LOTS[+card.dataset.alot];
+    if(lot)lot.text=e.target.value;   /* state only — no repaint per keystroke */
+  });
+  const onPick=(inp,kind)=>{
+    inp.onchange=()=>{
+      const lot=ASGN_LOTS[_ALOT_PICK];
+      if(!lot){inp.value='';return;}
+      let files=[...inp.files];
+      if(kind==='photo')files=files.filter(f=>
+        /^(image\/(png|jpe?g|webp|gif|bmp|tiff?|heic))$/i.test(f.type));
+      else if(kind==='pdf')files=files.filter(f=>
+        f.type==='application/pdf'||/\.pdf$/i.test(f.name));
+      else files=files.filter(f=>/^(audio|video)\//.test(f.type));
+      if(!files.length){inp.value='';return;}
+      if(kind!=='photo'){
+        /* one pdf / one audio per lot: a new one REPLACES the existing one */
+        lot.files=lot.files.filter(f=>f.kind!==kind);
+        files=files.slice(0,1);
+      }
+      files.forEach(f=>lot.files.push({kind,_u:_alotUid(),stored:false,file:f}));
+      inp.value='';
+      asgnLotsRepaint();
+    };
+  };
+  onPick(inpP,'photo');onPick(inpF,'pdf');onPick(inpA,'audio');
+  const addBtn=$('#asg-lots-add');
+  if(addBtn)addBtn.addEventListener('click',asgnLotsAddLot);
+})();
+
 $('#asg-add').onclick=async()=>{
-  const name=$('#asg-name').value.trim();
-  if(!name)return;
+  const nm=$('#asg-name').value.trim();
+  if(!nm)return;
   const editingId=asgnEditId;
-  const val=id=>{const el=$('#'+id);return el?el.value.trim():'';};
-  const fields={name,
-    description:'',
+  const fields={name:nm,description:'',
     target_level:$('#asg-target').value||'',
     skill:ASG_TYPEVAL.skill||'',
     kind:ASG_TYPEVAL.kind||'',
     note_track:ASG_TYPEVAL.note_track||'',
     note_classe:ASG_TYPEVAL.note_classe||'',
-    instruction:val('asg-instruction'),
-    doc_text:val('asg-doc'),
-    eval_notes:val('asg-eval')};
+    /* the block text is owned by the lots (the old three textareas are gone);
+       the lot typed texts are merged into the columns server-side. */
+    instruction:'',doc_text:'',eval_notes:''};
+  const {lotsAnn,parts}=asgnLotsSavePayload(editingId);
+  const appendParts=fd=>{
+    if(parts.doc_pdf)fd.append('doc_pdf',parts.doc_pdf);
+    parts.doc_photos.forEach(f=>fd.append('doc_photos',f));
+    if(parts.doc_audio)fd.append('doc_audio',parts.doc_audio);
+    if(parts.instruction_pdf)fd.append('instruction_pdf',parts.instruction_pdf);
+    parts.instruction_photos.forEach(f=>fd.append('instruction_photos',f));
+    if(parts.eval_notes_pdf)fd.append('eval_notes_pdf',parts.eval_notes_pdf);
+    parts.eval_notes_photos.forEach(f=>fd.append('eval_notes_photos',f));
+  };
   try{
     if(asgnEditId){
       const fd=new FormData();
       Object.entries(fields).forEach(([k,v])=>fd.append(k,v));
-      Object.entries(TBOX_MAP).forEach(([id,[,part,rm]])=>{
-        const store=TBOX_MAP[id][0];
-        const pending=asgnFiles[store];
-        const hasPending=pending&&(Array.isArray(pending)?pending.length:!!pending);
-        if(hasPending)(Array.isArray(pending)?pending:[pending]).forEach(f=>fd.append(part,f));
-        else if(asgnFiles.rm[id]&&!hasPending)fd.append(rm,'true');  // × pressed, no new file
-      });
-      /* Phase 2 lot B: ship the pieces ROLE ANNOTATION (id + roles +
-         re_read + auto_classified, keyed by the deterministic ids the
-         server derives from the file columns) — the backend materialises
-         it against the effective file columns to recover the real names. */
-      fd.append('pieces',JSON.stringify(asgnPiecesAnnotation()));
+      appendParts(fd);
+      /* Phase 2.5 lots: keep_*_photos (the stored photos still shown, in
+         the desired order — the server APPENDS the new uploads), the lots
+         annotation (materialised into lots_json + the synced pieces_json),
+         and rm_* for the stored pdf/audio no longer referenced. */
+      fd.append('keep_doc_photos',parts.keep_doc_photos);
+      fd.append('keep_instr_photos',parts.keep_instr_photos);
+      fd.append('keep_eval_photos',parts.keep_eval_photos);
+      if(parts.rm.rm_doc_pdf)fd.append('rm_doc_pdf','true');
+      if(parts.rm.rm_doc_audio)fd.append('rm_doc_audio','true');
+      if(parts.rm.rm_instr_pdf)fd.append('rm_instr_pdf','true');
+      if(parts.rm.rm_eval_pdf)fd.append('rm_eval_pdf','true');
+      fd.append('lots',JSON.stringify(lotsAnn));
       await api('/api/assignments/'+asgnEditId,{method:'PUT',body:fd});
       asgnEditId=null;$('#asg-add').textContent=t('assignments.addBtn');
+      asgnLotsReset();
       $('#asg-name').value='';$('#asg-target').value='';
       ASG_TYPEVAL.skill='';ASG_TYPEVAL.kind='';
       ASG_TYPEVAL.note_track='';ASG_TYPEVAL.note_classe='';
-      ['asg-instruction','asg-doc','asg-eval'].forEach(id=>{const el=$('#'+id);if(el)el.value='';});
-      resetAssignmentFileUI();$('#asg-edit-note').classList.add('hide');
+      $('#asg-edit-note').classList.add('hide');
       toast('✓');
     }else{
       const fd=new FormData();
       Object.entries(fields).forEach(([k,v])=>fd.append(k,v));
-      if(asgnFiles.instrPdf)fd.append('instruction_pdf',asgnFiles.instrPdf);
-      asgnFiles.instrPhotos.forEach(f=>fd.append('instruction_photos',f));
-      if(asgnFiles.docPdf)fd.append('doc_pdf',asgnFiles.docPdf);
-      if(asgnFiles.docAudio)fd.append('doc_audio',asgnFiles.docAudio);
-      asgnFiles.docPhotos.forEach(f=>fd.append('doc_photos',f));
-      if(asgnFiles.evalPdf)fd.append('eval_notes_pdf',asgnFiles.evalPdf);
-      /* Phase 2 lot B: ship the pieces ROLE ANNOTATION (the backend
-         materialises it against this save's file columns). */
-      fd.append('pieces',JSON.stringify(asgnPiecesAnnotation()));
+      appendParts(fd);
+      /* Phase 2.5 lots: ship the lots annotation (the backend materialises
+         it against this save's file columns). */
+      fd.append('lots',JSON.stringify(lotsAnn));
       const x=await api('/api/assignments',{method:'POST',body:fd});
+      asgnLotsReset();
       $('#asg-name').value='';$('#asg-target').value='';
       ASG_TYPEVAL.skill='';ASG_TYPEVAL.kind='';
       ASG_TYPEVAL.note_track='';ASG_TYPEVAL.note_classe='';
-      ['asg-instruction','asg-doc','asg-eval'].forEach(id=>{const el=$('#'+id);if(el)el.value='';});
-      resetAssignmentFileUI();
       /* await the list refresh BEFORE pointing #assignment at the new row:
          loadAssignments rebuilds the select's options, so setting .value on
          the stale (pre-create) option set silently no-ops. */
@@ -2866,7 +3058,11 @@ $('#asg-add').onclick=async()=>{
       goEvaluate();
       return;
     }
-    loadAssignments();loadHistory();closeAssignmentEditor();
+    /* await the list refresh BEFORE closing: openAssignmentEditor reads the
+       in-memory ASSIGNMENTS array, so a re-open of the editor right after an
+       edit-save would otherwise pre-fill from the STALE row (e.g. the photo
+       column before this save's keep-append landed). */
+    await loadAssignments();loadHistory();closeAssignmentEditor();
     /* the evaluator may still have the edited assignment selected: re-sync it
        so a changed channel/type re-points the rubric + card 3 panel. */
     if(editingId&&$('#assignment').value===String(editingId))syncAssignmentForm();
@@ -3567,62 +3763,6 @@ document.addEventListener('click',e=>{
 /* "Nouveau sujet" editor fields (assignment-edit modal). Same engine, same
    state store (asgnFiles) + rm flags as the old fileboxes: a new file
    REPLACES the stored one, × REMOVE marks rm_<slot> (edit mode only). */
-function renderEvalMField(){
-  const rm=m=>{if(m==='photo')asgnFiles.rm['asgbox-instr-photos']=true;
-    else if(m==='pdf')asgnFiles.rm['asgbox-instr-pdf']=true;
-    else if(m==='text')asgnFiles.rm['asgbox-instr-pdf']=false;};
-  renderMField($('#asgmf-instr'),{
-    id:'asginstr',labelKey:'assignments.instruction',modes:['photo','pdf','text'],
-    textId:'asg-instruction',phKey:'ph.asgnInstr',
-    photoInput:'asg-instr-photos',photoLabel:'assignments.instrPhotos',
-    pdfInput:'asg-instr-pdf',pdfLabel:'assignments.instrPdf',
-    getPhotos:()=>asgnFiles.instrPhotos,setPhotos:a=>asgnFiles.instrPhotos=a,
-    getPDF:()=>asgnFiles.instrPdf,setPDF:f=>asgnFiles.instrPdf=f,
-    curCount:()=>asgnFiles.cur.instrPhotos.length,
-    curName:()=>asgnFiles.cur.instrPdf,
-    onClear:rm,
-  });
-  const rmD=m=>{if(m==='photo')asgnFiles.rm['asgbox-doc-photos']=true;
-    else if(m==='pdf')asgnFiles.rm['asgbox-doc-pdf']=true;
-    else if(m==='audio')asgnFiles.rm['asgbox-doc-audio']=true;};
-  renderMField($('#asgmf-doc'),{
-    id:'asgdoc',labelKey:'assignments.doc',modes:['photo','pdf','audio','text'],
-    textId:'asg-doc',phKey:'ph.asgnDoc',
-    photoInput:'asg-doc-photos',photoLabel:'assignments.docPhotos',
-    pdfInput:'asg-doc-pdf',pdfLabel:'assignments.docPdf',
-    audioInput:'asg-doc-audio',audioLabel:'assignments.docAudio',
-    getPhotos:()=>asgnFiles.docPhotos,setPhotos:a=>asgnFiles.docPhotos=a,
-    getPDF:()=>asgnFiles.docPdf,setPDF:f=>asgnFiles.docPdf=f,
-    getAudio:()=>asgnFiles.docAudio,setAudio:f=>asgnFiles.docAudio=f,
-    curCount:()=>asgnFiles.cur.docPhotos.length,
-    curName:()=>asgnFiles.cur.docPdf||asgnFiles.cur.docAudio,
-    onClear:rmD,
-  });
-  renderMField($('#asgmf-eval'),{
-    id:'asgeval',labelKey:'assignments.eval',modes:['pdf','text'],
-    textId:'asg-eval',phKey:'ph.asgnEval',
-    /* (2026-10-11 fix) no `prefill` here: on first render #asg-eval does not
-       exist yet (the engine creates it below) — reading its .value crashed
-       the whole boot (applyI18n→refreshMFields→renderEvalMField, unhandled
-       rejection). The value is preserved across re-renders by renderMField's
-       _lastText capture instead. */
-    pdfInput:'asg-eval-pdf',pdfLabel:'assignments.evalPdf',
-    getPDF:()=>asgnFiles.evalPdf,setPDF:f=>asgnFiles.evalPdf=f,
-    curName:()=>asgnFiles.cur.evalPdf,
-    onClear:m=>{if(m==='pdf')asgnFiles.rm['asgbox-eval-pdf']=true;},
-  });
-  /* the engine's textarea inputs need to exist before first paint */
-  ['asg-instruction','asg-doc','asg-eval'].forEach(id=>{
-    if(!$('#'+id)){
-      const ta=document.createElement('textarea');ta.id=id;ta.rows=3;
-      ta.style.cssText='width:100%;box-sizing:border-box';
-      const host=$(id==='asg-instruction'?'#asgmf-instr':id==='asg-doc'?'#asgmf-doc':'#asgmf-eval');
-      if(host)host.appendChild(ta);
-    }
-  });
-}
-
-
 /* multi-page photo upload (written copies) — card 3 "student work" is now a
    mode-field engine panel (2026-11-23): the photo dropzone + thumbs + status
    are built by mPhotoPanel against the shared `currenasgnFiles` global, so the
@@ -3683,7 +3823,6 @@ $('#student').addEventListener('change',function(){
    independent fields — both can be rendered at once, so call BOTH. */
 function refreshMFields(){
   if(typeof renderAdhocMFields==='function')renderAdhocMFields();
-  if(typeof renderEvalMField==='function')renderEvalMField();
 }
 
 
@@ -5160,6 +5299,83 @@ async function loadJobsLLM(){
   }
   await fillModels();
 }
+function docExtractAid(j){
+  const p=j.payload||{};
+  return (p&&p.assignment_id!=null)?p.assignment_id:null;
+}
+function docxViewerHtml(aid,stateEl,txtEl,cache,running){
+  const ctext=docxCacheText(cache);
+  let line='';
+  if(running)line=t('td.docxRunning');
+  else if(ctext)line=t('td.docxReady');
+  else line=t('td.docxNone');
+  const warn=(cache&&(cache.warnings||[]).length)
+    ?`<div class="muted" style="font-size:.85em;margin:4px 0">⚠ ${esc(cache.warnings.join(' · '))}</div>`:'';
+  return `<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0">
+    <div class="muted" style="font-size:.85em;margin-bottom:6px">${esc(line)}</div>${warn}
+    <details style="margin-top:6px" ${ctext?'open':''}>
+      <summary style="cursor:pointer;font-weight:600">${esc(t('td.docxShow'))}</summary>
+      <pre style="white-space:pre-wrap;margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:8px;max-height:320px;overflow:auto;font-size:13px">${esc(ctext||'—')}</pre>
+    </details>
+  </div>`;
+}
+/* Bug 2 (2026-12-23): the ▶ of a FINISHED doc_extract job "did nothing"
+   (followJob rendered an analysis-style report for a plain transcription).
+   It is now an EYE: it opens the follow card with the job's static meta and
+   shows the cache STATE + the transcription content (GET /doc-extract,
+   form 1 or 2). No SSE is opened — the job is finished; the transcription
+   is what the teacher wants, not a live stream. The close button on the
+   card still works (closeJobFollow). */
+function docxMetaLine(jobId){
+  const j=(JOBS.list||[]).find(z=>z.id===jobId)||{};
+  const parts=[];
+  parts.push(`#${jobId} · ${esc(t('jobs.k.'+(j.kind||'doc_extract'))||j.kind||'doc_extract')}`);
+  if(j.status)parts.push(jobStatusPill(j.status,null));
+  if(j.created_at)parts.push(`${esc(t('jobs.queuedAt'))} ${jobTimeHMS(j.created_at)}`);
+  if(j.started_at)parts.push(`${esc(t('jobs.started'))} ${jobTimeHMS(j.started_at)}`);
+  if(j.finished_at)parts.push(`${esc(t('jobs.finished'))} ${jobTimeHMS(j.finished_at)}`);
+  if(j.elapsed_s!=null)parts.push(`${fmtClock(j.elapsed_s)} ${esc(t('jobs.elapsed'))}`);
+  if(j.error)parts.push(`<span style="color:var(--err)">${esc(j.error.slice(0,140))}</span>`);
+  return parts.join(' · ');
+}
+async function openDocxJob(jobId,aid){
+  const card=$('#job-follow');
+  card.classList.remove('hide');
+  const stale=$('#job-follow-docx');if(stale)stale.remove();
+  $('#job-follow-report').innerHTML='';
+  $('#job-follow-phases').innerHTML='';
+  $('#job-follow-stream').textContent='';$('#job-follow-stream').classList.add('hide');
+  $('#job-follow-foot').classList.add('hide');
+  $('#job-follow-meta').innerHTML=docxMetaLine(jobId);
+  const anchor=$('#job-follow-report');
+  const box=document.createElement('div');
+  box.id='job-follow-docx';
+  box.innerHTML=`<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0">
+    <div class="muted" style="font-size:.85em;margin-bottom:6px">…</div>
+    <details style="margin-top:6px"><summary style="cursor:pointer;font-weight:600">${esc(t('td.docxShow'))}</summary></details>
+  </div>`;
+  if(anchor&&anchor.parentElement)anchor.parentElement.insertBefore(box,anchor);
+  else card.appendChild(box);
+  card.scrollIntoView({behavior:'smooth',block:'start'});
+  let st=null;
+  try{st=await api('/api/assignments/'+aid+'/doc-extract');}catch(e){}
+  if($('#job-follow-docx')===null)return;   /* card was closed meanwhile */
+  $('#job-follow-docx').innerHTML=docxViewerHtml(aid,null,null,
+    st?st.cache:null,st?st.running_job:null);
+}
+function docxAct(j,active){
+  /* Bug 2: finished source-document reads get an EYE (state + transcription)
+     instead of the inert ▶; an in-flight one keeps the live "Suivre" button
+     and ALSO offers the eye. The eye reads the cache for the job's subject. */
+  if(j.kind!=='doc_extract')return null;
+  const aid=docExtractAid(j);
+  if(aid==null)return null;
+  const eye=`<button class="btn ghost sm" data-jdocx="${j.id}" data-aid="${aid}" title="${esc(t('td.docxShow'))}">👁</button>`;
+  return active
+    ?`<button class="btn sm" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">${esc(t('jobs.open'))}</button>
+       <button class="btn ghost sm" data-jcancel="${j.id}" title="${esc(t('jobs.cancel'))}">✕</button>${eye}`
+    :`${eye}`+(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:'');
+}
 function renderJobs(){
   const c=JOBS.counts||{};
   $('#jobs-counts').innerHTML=`⏳ ${c.queued||0} · ▶ ${c.running||0} · ✓ ${c.done||0}${c.error?' · ✕ '+c.error:''}`;
@@ -5182,11 +5398,12 @@ function renderJobs(){
       <td class="muted" style="font-size:12.5px">${jobWhen(j.created_at)}</td>
       <td style="font-variant-numeric:tabular-nums">${jobDur(j)}</td>
       <td class="muted" style="font-size:12.5px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.error||'') + (j.retry_count>0?' (retry '+j.retry_count+'/2)':'')}">${(j.retry_count>0?'⟳'+j.retry_count+' ':'') + (esc((j.error||'').slice(0,140)) || '—')}</td>
-      <td style="white-space:nowrap">${active
+      <td style="white-space:nowrap">${docxAct(j,active)
+        ||(active
         ?`<button class="btn sm" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">${esc(t('jobs.open'))}</button>
           <button class="btn ghost sm" data-jcancel="${j.id}" title="${esc(t('jobs.cancel'))}">✕</button>`
         :`<button class="btn sm ghost" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">▶</button>`
-          +(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:'')}</td>
+          +(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:''))}</td>
     </tr>`;}).join('');
   /* mobile: stacked cards (1 job = 1 card), same data-* contract as the rows
      so the delegated click handler works on both — mirrors #asg-cards (2026-12-20, tibo) */
@@ -5194,11 +5411,12 @@ function renderJobs(){
     const sub=(j.submission_title||j.submission_kind||'')+(j.student_name?' · '+esc(j.student_name):'');
     const phase=j.phase?t('jobs.phase.'+j.phase)||j.phase:'';
     const active=j.status==='queued'||j.status==='running';
-    const acts=active
+    const acts=docxAct(j,active)
+      ||(active
       ?`<button class="btn sm" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">${esc(t('jobs.open'))}</button>
           <button class="btn ghost sm" data-jcancel="${j.id}" title="${esc(t('jobs.cancel'))}">✕</button>`
       :`<button class="btn sm ghost" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">▶</button>`
-        +(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:'');
+        +(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:''));
     return `
     <div class="hcard" style="${active?'background:var(--acc-soft)':''}">
       <div class="hcard-top">
@@ -5257,6 +5475,8 @@ function followJob(jobId, opts={}){
   $('#job-follow').classList.remove('hide');
   const jf=JOBS.follow={jobId,createdAt:null,startedAt:null,finishedAt:null,
     elapsed:null,kind:null,analysisId:null,status:null,queuePos:null};
+  const stale=$('#job-follow-docx');   /* a previous doc_extract eye */
+  if(stale)stale.remove();
   const phases=$('#job-follow-phases');phases.innerHTML='';
   const box=$('#job-follow-stream');box.textContent='';box.classList.add('hide');
   $('#job-follow-report').innerHTML='';
@@ -5314,8 +5534,32 @@ function followJob(jobId, opts={}){
             if(report&&ev==='done'){
               JOBS.lastReport=report;
               box.classList.add('hide');
-              renderReport(report,'#job-follow-report');
-              loadHistory();
+              if(jf.kind==='doc_extract'){
+                /* Bug 2: a finished source-document read is NOT an analysis
+                   report — don't run renderReport; the follow card shows the
+                   doc-extract viewer (injected by openDocxJob / re-painted
+                   here for the live "Suivre" case). */
+                const aid=(report&&report.assignment_id!=null)?report.assignment_id
+                  :((jf.payload&&jf.payload.assignment_id)||null);
+                if(aid!=null&&$('#job-follow-docx')===null){
+                  const anchor=$('#job-follow-report');
+                  const b=document.createElement('div');
+                  b.id='job-follow-docx';
+                  b.innerHTML=docxViewerHtml(aid,null,null,null,null);
+                  if(anchor&&anchor.parentElement)
+                    anchor.parentElement.insertBefore(b,anchor);
+                  else $('#job-follow').appendChild(b);
+                  api('/api/assignments/'+aid+'/doc-extract').then(st2=>{
+                    const el=$('#job-follow-docx');
+                    if(el)el.innerHTML=docxViewerHtml(aid,null,null,
+                      st2.cache,null);
+                  }).catch(()=>{});
+                }
+                loadJobs();
+              }else{
+                renderReport(report,'#job-follow-report');
+                loadHistory();
+              }
             }
             else{
               box.classList.add('hide');
@@ -5398,6 +5642,8 @@ $('#job-follow-close').addEventListener('click',closeJobFollow);
    cards in #job-cards share the same data-* handlers — same move as the
    assignments/students views did for #asg-cards / #st-cards (2026-12-20) */
 $('#view-jobs').addEventListener('click',async e=>{
+  const dx=e.target.closest('[data-jdocx]');   /* Bug 2: doc_extract eye */
+  if(dx){openDocxJob(+dx.dataset.jdocx,+dx.dataset.aid);return;}
   const f=e.target.closest('[data-jfollow]');
   if(f){followJob(+f.dataset.jfollow);
     $('#job-follow').scrollIntoView({behavior:'smooth',block:'start'});return;}
