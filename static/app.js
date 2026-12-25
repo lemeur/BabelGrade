@@ -2674,16 +2674,27 @@ document.addEventListener('keydown',e=>{
    list, selects it in #assignment and calls goEvaluate() — i.e. it lands
    exactly where the old auto-create used to. */
 
-/* ---------------- Phase 2.5 lots editor (2026-12-23, lot B) ---------------
+/* ---------------- Phase 2.5 "documents" editor (2026-12-23 lot B, 2026-12-25
+   rework feat-assignment-docs) -------------------------------------------
    ONE material zone replaces the three file mfields + the pieces annotation
-   section: each LOT is a batch of files (ordered photos and/or a PDF and/or
-   an audio) and/or typed text, tagged with its roles. The teacher's mental
-   model is LOTS ("I drop a batch of sheets and tag the batch"); the backend
-   keeps the classic flat per-file piece list (the prompt / cache / media
-   pipeline is untouched — lots_to_pieces flattens below the editor).
+   section. The teacher's mental model is DOCUMENTS ("I add a document, I
+   pick its format, I tag what it is"). Internally the state still uses the
+   word "lot" (the backend model / lots_json are untouched) — but each lot is
+   now a SINGLE document of exactly ONE format:
 
-   State: ASGN_LOTS — an ordered list of lots:
-     {id, roles:[], re_read, auto_classified, text, files:[...]}
+     - photo  → an ORDERED batch of page photos (the only multi-file format)
+     - pdf    → one PDF file
+     - audio  → one audio file
+     - text   → typed text, no file
+
+   A document is tagged with its roles (document / instruction / eval_notes),
+   optionally with "re-read the original". The teacher may add several
+   documents. The backend keeps the classic flat per-file piece list (the
+   prompt / cache / media pipeline is untouched — lots_to_pieces flattens
+   below the editor).
+
+   State: ASGN_LOTS — an ordered list of documents:
+     {id, format, roles:[], re_read, auto_classified, text, files:[...]}
    A file entry:
      {kind, _u, stored:true, name, ref}        a stored file (edit mode)
      {kind, _u, stored:false, file:File}       a pending upload
@@ -2697,12 +2708,23 @@ document.addEventListener('keydown',e=>{
    iph0 / dpdf / dau / …) so the doc_extract material fingerprint + the
    form-2 per-piece cache stay stable across cosmetic saves.
    ------------------------------------------------------------------------ */
-let ASGN_LOTS=[];       // editor lot state (see the header above)
+const _ALOT_FORMATS=['photo','pdf','audio','text'];
+let ASGN_LOTS=[];       // editor document state (see the header above)
 let _AL_SEQ=0;          // client lot-id counter (continues the stored ids)
 let _ALOT_PICK=-1;      // the lot index the shared file inputs target
 let _ALOT_PICK_KIND=''; // 'photo' | 'pdf' | 'audio' (the input just clicked)
 const _ALOT_URLS=new Map();  // pending-photo _u -> object URL (reused across repaints)
 function _alotUid(){return 'u'+Date.now().toString(36)+Math.floor(Math.random()*1e9).toString(36);}
+/* resolve a document's format for display: its stored/derived format, or
+   derive from content (first file's kind; text-only / empty → 'text').
+   Pre-documents data (legacy rows) carries no explicit format, so this keeps
+   the UI consistent whether or not it was saved via the documents UI. */
+function asgnLotFormat(lot){
+  const f=(lot.format||'').toLowerCase();
+  if(_ALOT_FORMATS.includes(f))return f;
+  for(const fl of lot.files||[]){if(_ALOT_FORMATS.includes(fl.kind))return fl.kind;}
+  return 'text';
+}
 /* the lot's primary role: first of [document, instruction, eval_notes] in
    roles (untagged material is filed as document — matches the backend). */
 function asgnLotsPrimary(roles){
@@ -2730,6 +2752,7 @@ function asgnLotsReset(){
 function asgnLotsFromAssignment(x){
   ASGN_LOTS=(x.lots||[]).map(lot=>({
     id:lot.id||('l'+(ASGN_LOTS.length+1)),
+    format:(typeof lot.format==='string'&&lot.format)?lot.format:'',
     roles:JSON.parse(JSON.stringify(lot.roles||[])),
     re_read:!!lot.re_read,auto_classified:!!lot.auto_classified,
     text:(typeof lot.text==='string')?lot.text:'',
@@ -2808,29 +2831,48 @@ function asgnLotsRender(){
   host.innerHTML=ASGN_LOTS.map(asgnLotCard).join('');
 }
 function asgnLotCard(lot,li){
-  const hasFiles=lot.files.length>0;
+  const fmt=asgnLotFormat(lot);
+  const isText=fmt==='text';
+  /* one document = ONE content (tibo's spec): the photo/PDF/audio formats
+     carry the file field ONLY, the text format carries the typed-text block
+     ONLY — never both. */
+  const fmtFiles=lot.files.filter(f=>f.kind===fmt);
+  const hasContent=isText?((lot.text||'').trim().length>0):fmtFiles.length>0;
   const hasRoles=lot.roles.length>0;
-  const primary=asgnLotsPrimary(lot.roles);
-  const counts={};lot.files.forEach(f=>{counts[f.kind]=(counts[f.kind]||0)+1;});
+  const fmtIcon=({photo:'📷',pdf:'📄',audio:'🎧',text:'✍️'})[fmt];
+  /* FORMAT PICKER — one document, one format. The icons are self-explanatory
+     (tibo: no label needed on the pick buttons). photo = the multi-file
+     format (ordered batch); pdf / audio = single file; text = no file. */
+  const fmtPick=_ALOT_FORMATS.map(f=>
+    `<button class="al-fmt${f===fmt?' on':''}" data-act="fmt" data-fmt="${f}"
+      title="${esc(t(({photo:'asg.fmtPhoto',pdf:'asg.fmtPdf',
+      audio:'asg.fmtAudio',text:'asg.fmtText'})[f]))}">${({
+      photo:'📷',pdf:'📄',audio:'🎧',text:'✍️'})[f]}</button>`).join('');
+  const textPreview=(lot.text||'').trim();
   const head=[
-    `<span class="al-icon">${counts.photo?'📷':counts.pdf?'📄':counts.audio?'🎧':'·'}</span>`,
-    hasFiles
-      ?`<span class="al-count" title="${esc(lot.files.map(f=>f.name||f.file.name).join(', '))}">`
-        +['photo','pdf','audio'].filter(k=>counts[k])
-           .map(k=>({photo:'📷',pdf:'📄',audio:'🎧'})[k]+counts[k]).join(' ')
-        +`</span>`
-      :`<span class="al-count muted">${esc(t('asg.lotNoFiles'))}</span>`,
+    `<span class="al-icon">${fmtIcon}</span>`,
+    hasContent
+      ?(isText
+        ?`<span class="al-count" title="${esc(textPreview)}">`
+          +esc(textPreview.length>60?textPreview.slice(0,60)+'…':textPreview)+`</span>`
+        :`<span class="al-count" title="${esc(fmtFiles.map(f=>f.name||f.file.name).join(', '))}">`
+          +esc(fmtFiles.map(f=>f.name||f.file.name)[0]||'')
+          +(fmtFiles.length>1?` +${fmtFiles.length-1}`:'')
+          +`</span>`)
+      :`<span class="al-count muted">${esc(t('asg.docNoContent'))}</span>`,
     hasRoles?`<span class="al-primary" title="${esc(asgnLotRoleList(lot))}">${esc(t('asg.lotPrimary'))} ${esc(asgnLotRoleList(lot))}</span>`:'',
     lot.auto_classified&&hasRoles
       ?`<span class="al-badge" title="${esc(t('asg.autoclass'))}">${esc(t('asg.autoclass'))}</span>`:'',
     `<span class="al-norole warn">${esc(t('asg.noRoleWarn'))}</span>`,
     `<button class="btn ghost sm al-del" data-act="del-lot" title="${esc(t('asg.lotRemove'))}">✕</button>`
   ];
-  /* photos first (ordered), then the pdf / audio chips. PENDING photos carry
-     data-lb (their index in the lot's pending-photo list) so a click on the
-     image opens the lightbox (rotate / crop before submit); the ↻ / ✂ badges
-     make it visible that the file differs from the original pick. Stored
-     photos are read-only thumbnails (server files — the pre-lots behaviour). */
+  /* file area, per the chosen format (ONLY for the file formats):
+     - photo  : a dashed CLICKABLE drop-zone (the evaluator's copy-photo
+       pattern: click the box → picker, ordered thumbnails below)
+     - pdf    : a dashed clickable drop-zone + a single-file chip (×)
+     - audio  : a dashed clickable drop-zone + a single-file chip (×)
+     Clicking the drop-zone adds (photos: appended in order / pdf+audio:
+     replaces). No separate add button — the zone IS the affordance. */
   const pendIdx=lot.files.filter(f=>!f.stored&&f.kind==='photo');
   const thumbs=lot.files.filter(f=>f.kind==='photo').map(f=>{
     const idx=lot.files.indexOf(f);
@@ -2846,36 +2888,49 @@ function asgnLotCard(lot,li){
       <button class="mv" data-act="prev-file" data-fi="${idx}" title="${esc(t('an.phPrev'))}" ${idx===0?'disabled':''}>‹</button>
       <button class="mv" data-act="next-file" data-fi="${idx}" title="${esc(t('an.phNext'))}" ${idx===lot.files.length-1?'disabled':''}>›</button></div>`;
   }).join('');
-  const chips=lot.files.filter(f=>f.kind!=='photo').map(f=>{
-    const idx=lot.files.indexOf(f);
-    const name=f.stored?f.name:f.file.name;
-    return `<div class="al-file" title="${esc(name)}">${f.kind==='pdf'?'📄':'🎧'} ${esc(name)}
-      <button data-act="del-file" data-fi="${idx}" title="${esc(t('asg.lotFileRemove'))}">×</button></div>`;
-  }).join('');
-  const adds=[
-    `<button class="btn sm ghost" data-act="add-photo" title="${esc(t('asg.lotDrop'))}">📷 ${esc(t('asg.lotDrop'))}</button>`,
-    `<button class="btn sm ghost" data-act="add-pdf">📄 ${esc(t('asg.lotPdf'))}</button>`,
-    primary==='document'
-      ?`<button class="btn sm ghost" data-act="add-audio">🎧 ${esc(t('asg.lotAudio'))}</button>`
-      :`<button class="btn sm ghost" data-act="add-audio" disabled title="${esc(t('asg.lotAudioDoc'))}">🎧 ${esc(t('asg.lotAudio'))}</button>`
-  ];
+  const singleFile=lot.files.find(f=>f.kind===fmt);
+  const chip=singleFile?`<div class="al-file" title="${esc(singleFile.stored?singleFile.name:singleFile.file.name)}">
+    ${fmt==='pdf'?'📄':'🎧'} ${esc(singleFile.stored?singleFile.name:singleFile.file.name)}
+    <button data-act="del-file" data-fi="${lot.files.indexOf(singleFile)}" title="${esc(t('asg.lotFileRemove'))}">×</button></div>`:'';
+  let body='';
+  if(fmt==='photo'){
+    body=`<div class="al-drop" data-act="add-photo">
+      <b>📷 ${esc(t('asg.lotDrop'))}</b></div>`
+      +(thumbs?`<div class="al-thumbs">${thumbs}</div>`:'');
+  }else if(fmt==='pdf'||fmt==='audio'){
+    body=`<div class="al-drop" data-act="add-${fmt}">
+      <b>${fmt==='pdf'?'📄':'🎧'} ${esc(t(fmt==='pdf'?'asg.fmtPdf':'asg.fmtAudio'))}</b></div>`
+      +chip;
+  }
+  const rr=fmt!=='text'
+    ?`<label class="al-rr" title="${esc(t('asg.rereadHint'))}"><input type="checkbox" data-rr ${lot.re_read?'checked':''}> ${esc(t('asg.reread'))}</label>`
+    :'';
   const tags=['document','instruction','eval_notes'].map(r=>
     `<label class="al-role"><input type="checkbox" data-role="${r}" ${lot.roles.includes(r)?'checked':''}> ${esc(t(AL_ROLE_KEY[r]))}</label>`
   ).join('')
-    +`<label class="al-rr" title="${esc(t('asg.rereadHint'))}"><input type="checkbox" data-rr ${lot.re_read?'checked':''}> ${esc(t('asg.reread'))}</label>`;
-  return `<div class="alot${(!hasRoles&&hasFiles)?' alot-empty':''}" data-alot="${li}">
-    <div class="al-head">${head.join('')}</div>
-    <div class="al-files">${thumbs}${chips}<div class="al-adds">${adds.join('')}</div></div>
-    <div class="al-tags">${tags}</div>
-    <div class="al-text">
-      <textarea data-act="text" rows="2" placeholder="${esc(t('asg.lotText'))}">${esc(lot.text)}</textarea>
+    +rr;
+  /* typed-text block: ONLY for the text format (the other formats carry a
+     file, never both). Legacy lots that kept a typed text under a file
+     format still ship their text on save (state-only, not re-displayed). */
+  const textBlk=isText
+    ?`<div class="al-text">
+      <textarea data-act="text" rows="3" placeholder="${esc(t('asg.lotText'))}">${esc(lot.text)}</textarea>
       <div class="muted al-hint">${esc(t('asg.lotTextHint'))}</div>
-    </div></div>`;
+    </div>`
+    :'';
+  return `<div class="alot${(!hasRoles&&hasContent)?' alot-empty':''}" data-alot="${li}">
+    <div class="al-head">${head.join('')}</div>
+    <div class="al-fmts">${fmtPick}</div>
+    ${isText?'':`<div class="al-files">${body}</div>`}
+    <div class="al-tags">${tags}</div>
+    ${textBlk}</div>`;
 }
-/* add a blank lot to the editor */
+/* add a blank document — PHOTO is the default format (tibo: photo copies
+   are the common case; the teacher can switch to pdf / audio / text on the
+   card). */
 function asgnLotsAddLot(){
-  ASGN_LOTS.push({id:'l'+_AL_SEQ++,roles:[],re_read:false,auto_classified:false,
-                  text:'',files:[]});
+  ASGN_LOTS.push({id:'l'+_AL_SEQ++,format:'photo',roles:[],re_read:false,
+                  auto_classified:false,text:'',files:[]});
   asgnLotsRepaint();
 }
 /* Phase 2 auto-classification: when the teacher opens a subject whose lots
@@ -2937,7 +2992,12 @@ function asgnLotsSavePayload(editingId){
   const rm={rm_doc_pdf:false,rm_doc_audio:false,rm_instr_pdf:false,rm_eval_pdf:false};
   ASGN_LOTS.forEach(lot=>{
     const pr=asgnLotsPrimary(lot.roles);
+    const fmt=asgnLotFormat(lot);
     lot.files.forEach(f=>{
+      if(f.kind!==fmt)return;   /* only the chosen format's files ship —
+                                   files of a previous format (legacy
+                                   mixed-content lots) stay orphaned and are
+                                   not re-sent under the new format */
       if(f.stored){
         const c=refCol(f.ref);
         if(!c)return;                       /* foreign ref — do not ship */
@@ -2983,7 +3043,8 @@ function asgnLotsSavePayload(editingId){
     if(row.document_audio_name&&!usedRefs.has('dau'))rm.rm_doc_audio=true;
   }
   const lotsAnn=ASGN_LOTS.map(lot=>({
-    id:lot.id,roles:lot.roles.slice(),re_read:!!lot.re_read,
+    id:lot.id,format:asgnLotFormat(lot),roles:lot.roles.slice(),
+    re_read:!!lot.re_read,
     auto_classified:!!lot.auto_classified,text:lot.text||'',
     files:lot.files.filter(f=>refs[f._u]).map(f=>({ref:refs[f._u]}))
   }));
@@ -3016,6 +3077,45 @@ function asgnLotsSavePayload(editingId){
   const inpA=document.createElement('input');inpA.type='file';
   inpA.accept='audio/*,video/mp4';inpA.className='hide';
   wrap.appendChild(inpP);wrap.appendChild(inpF);wrap.appendChild(inpA);
+  /* drag & drop onto a document's drop-zone (delegated — the cards are
+     re-rendered on every paint, so per-element handlers would be lost).
+     Mirrors the evaluator's copy-photo dropzone: .over highlight on hover,
+     files appended for photos / replaced for pdf + audio. */
+  wrap.addEventListener('dragover',e=>{
+    const drop=e.target.closest('.al-drop');
+    if(!drop)return;
+    e.preventDefault();drop.classList.add('over');
+  });
+  wrap.addEventListener('dragleave',e=>{
+    const drop=e.target.closest('.al-drop');
+    if(drop)drop.classList.remove('over');
+  });
+  wrap.addEventListener('drop',e=>{
+    const drop=e.target.closest('.al-drop');
+    if(!drop)return;
+    e.preventDefault();drop.classList.remove('over');
+    const card=drop.closest('.alot');if(!card)return;
+    const lot=ASGN_LOTS[+card.dataset.alot];if(!lot)return;
+    const fmt=asgnLotFormat(lot);
+    const files=[...e.dataTransfer.files];
+    if(fmt==='photo'){
+      const imgs=files.filter(f=>
+        /^(image\/(png|jpe?g|webp|gif|bmp|tiff?|heic))$/i.test(f.type));
+      if(!imgs.length)return;
+      imgs.forEach(f=>lot.files.push({kind:'photo',_u:_alotUid(),stored:false,file:f}));
+    }else if(fmt==='pdf'){
+      const pdf=files.find(f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name));
+      if(!pdf)return;
+      lot.files=lot.files.filter(f=>f.kind!=='pdf');
+      lot.files.push({kind:'pdf',_u:_alotUid(),stored:false,file:pdf});
+    }else if(fmt==='audio'){
+      const aud=files.find(f=>/^(audio|video)\/.*/.test(f.type));
+      if(!aud)return;
+      lot.files=lot.files.filter(f=>f.kind!=='audio');
+      lot.files.push({kind:'audio',_u:_alotUid(),stored:false,file:aud});
+    }else return;
+    asgnLotsRepaint();
+  });
   wrap.addEventListener('click',e=>{
     /* click on a PENDING photo's image → the lightbox (rotate / crop before
        submit; the ×/‹/› buttons are <button>s, never the <img>, so they
@@ -3040,6 +3140,18 @@ function asgnLotsSavePayload(editingId){
       case 'next-file':{
         const a=lot.files.splice(fi,1);
         lot.files.splice(fi+1,0,a[0]);asgnLotsRepaint();break;}
+      case 'fmt':{
+        /* FORMAT SWITCH — one document, one format. The files of the
+           previous format are DROPPED (the document is now of the new
+           format; the typed text + roles + re-read are kept). Switching
+           to a file format starts with an empty file area. */
+        const nf=b.dataset.fmt;
+        if(nf&&nf!==asgnLotFormat(lot)&&_ALOT_FORMATS.includes(nf)){
+          lot.format=nf;
+          lot.files=[];
+          asgnLotsRepaint();   /* repaint revokes the dead object URLs */
+        }
+        break;}
       case 'add-photo':_ALOT_PICK=li;_ALOT_PICK_KIND='photo';inpP.click();break;
       case 'add-pdf':_ALOT_PICK=li;_ALOT_PICK_KIND='pdf';inpF.click();break;
       case 'add-audio':_ALOT_PICK=li;_ALOT_PICK_KIND='audio';inpA.click();break;

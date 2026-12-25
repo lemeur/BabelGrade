@@ -192,7 +192,13 @@ with TestClient(app, raise_server_exceptions=True) as c1:
                                        "re_read": False, "auto_classified": False,
                                        "text": "", "files": [{"ref": "zzz9"}]}])
           == [dict(id="l", roles=["document"], re_read=False,
-                   auto_classified=False, text="", files=[])])
+                   auto_classified=False, text="", files=[], format="")])
+    mat_fmt = lots.materialize_lots(eff, [{"id": "l", "roles": ["document"],
+                                          "re_read": False, "auto_classified": False,
+                                          "text": "", "format": "photo",
+                                          "files": [{"ref": "dph0"}]}])
+    check("4. materialize honours the document format (photo)",
+          mat_fmt and mat_fmt[0]["format"] == "photo", str(mat_fmt))
 
     # ------------------------- 5. HTTP — create via lots
     lots_field = json.dumps([

@@ -365,39 +365,50 @@ cible.
   rapport (§ 5.1). Facultatif — sans grille déclarée, le rapport garde sa
   sélection par soumission.
 
-#### 9.1.1 Les lots : quoi de quoi, et vers quel bloc
+#### 9.1.1 Les documents du sujet : quoi de quoi, et vers quel bloc
 
-Un sujet peut porter **plusieurs lots de fichiers** (photos du document,
-photos de la consigne, PDF, audio, repères…). Dans l'éditeur, une **zone
-unique** « Matériel du sujet » regroupe tout : on dépose des **lots**
-(+ *Ajouter un lot*), chaque lot contenant :
+Un sujet peut porter **plusieurs documents** (photos, PDF, audio, texte tapé).
+Dans l'éditeur, une **zone unique** « Documents du sujet » les regroupe : on
+ajoute des **documents** (+ *Ajouter un document*), et chaque carte de document
+porte :
 
-- des **photos ordonnées** (vignettes numérotées, réordonnables ‹ ›),
-  un **PDF** et/ou un **audio** (un seul par bloc) ;
-- du **texte tapé**, qui rejoint le bloc tagué ci-dessus ;
+- **un seul format**, choisi par les 4 icônes (les icônes suffisent, pas de
+  libellé) :
+  - **📷 photo(s)** — le format multi-fichiers : une **zone de dépôt
+    pointillée** (« Déposer des photos ») ; on la clique (ou on y glisse des
+    fichiers) et les photos s'empilent en **vignettes ordonnées** (numérotées,
+    réordonnables ‹ ›, retirables ×, tournables ↻ dans la lightbox) ;
+  - **📄 PDF** et **🎧 audio** — un **seul fichier** : la zone de dépôt
+    pointillée, puis la fiche du fichier (× pour le retirer ; un nouveau dépôt
+    remplace) ;
+  - **✍️ texte** — pas de fichier : un simple bloc de **texte tapé** qui
+    rejoint le bloc tagué ci-dessous ;
 - des **tags de rôle** — *Document*, *Consigne*, *Repères* (plusieurs
   possibles) : ils disent à BabelGrade **dans quel bloc du prompt**
   mettre le texte extrait par l'IA (le bloc « document source », le bloc
-  « consigne de l'énoncé » ou les « repères d'évaluation ») ;
-- le toggle **Relire l'original** : à chaque évaluation, l'**image brute**
-  est ajoutée au prompt **en plus** du texte extrait — utile quand la
-  qualité de la main ou la mise en page compte (la class-insight n'a pas
-  de canal image : elle ne lit que le texte).
+  « consigne de l'énoncé » ou les « repères d'évaluation ») ; un nouveau
+  fichier déposé est rangé dans le rôle **principal** de la carte (le premier
+  coché — *Document* par défaut) ;
+- le toggle **Relire l'original** (formats photo/PDF/audio) : à chaque
+  évaluation, l'**image brute** est ajoutée au prompt **en plus** du texte
+  extrait — utile quand la qualité de la main ou la mise en page compte (la
+  class-insight n'a pas de canal image : elle ne lit que le texte).
 
-![Éditeur sujet — lots](assets/ug-assignment-lots-annot.png)
+![Éditeur sujet — documents du sujet](assets/ug-assignment-lots-annot.png)
 
-**Légende** — 1. *Matériel du sujet* (un lot par batch de feuilles) · 2. Tags
-de rôle *Document · Consigne · Repères* (multi-coche) · 3. *Aucun rôle coché*
-→ le lot n'alimentera pas le prompt · 4. *Relire l'original* : l'image brute
-remplace le texte extrait dans le prompt d'évaluation.
+**Légende** — 1. *Documents du sujet* (une carte par document) · 2. La zone de
+dépôt pointillée EST l'affordance d'ajout (cliquer / glisser-déposer — plus de
+bouton d'ajout séparé) · 3. *Aucun rôle coché* → le document n'alimentera pas
+le prompt · 4. *Relire l'original* : l'image brute est ajoutée au prompt en
+plus du texte extrait.
 
-Si un lot a des fichiers mais **aucun rôle coché**, il est signalé (warning
-ambre, bordure pointillée) et ne participe **pas** au prompt — c'est le
-comportement voulu (un lot déposé pour mémoire, sans rôle dans
-l'évaluation). Un lot **sans fichiers** ne contient que du texte tapé.
-À l'ouverture d'un sujet, BabelGrade peut **pré-cocher** les rôles que son
-extraction a suggérés pour les lots non tagués (badge *classifié par l'IA*)
-: suggestion seule, vous pouvez tout décocher et enregistrer.
+Si un document a des fichiers mais **aucun rôle coché**, il est signalé (warning
+ambre) et ne participe **pas** au prompt — c'est le comportement voulu (un
+document déposé pour mémoire, sans rôle dans l'évaluation). Un document **sans
+fichier** ne contient que du texte tapé. À l'ouverture d'un sujet, BabelGrade
+peut **pré-cocher** les rôles que son extraction a suggérés pour les documents
+non tagués (badge *classifié par l'IA*) : suggestion seule, vous pouvez tout
+décocher et enregistrer.
 
 **Le découpage par rôle (2026-12-24).** Quand une **même feuille** porte
 plusieurs rôles — le cas classique : une feuille de compréhension qui
