@@ -691,7 +691,17 @@ th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted
 .alot .al-norole{display:none;font-size:11.5px;color:var(--warn);font-weight:600}
 .alot-empty .al-norole{display:inline}
 .alot .al-del{margin-left:auto}
-.alot .al-files{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+.alot .al-files{margin-top:6px}
+/* document drop-zone (2026-12-25, feat-assignment-docs): the evaluator's
+   copy-photo pattern — a dashed CLICKABLE box ("Déposer des photos" / PDF /
+   Audio); the thumbnails / single-file chip sit below it. Clicking it opens
+   the picker; drag & drop works too (.over state mirrors .mphotos). */
+.alot .al-drop{border:2px dashed var(--line,#e5e0d5);border-radius:10px;
+  padding:12px;text-align:center;color:var(--muted);cursor:pointer;transition:.15s}
+.alot .al-drop:hover,.alot .al-drop.over{border-color:var(--acc);color:var(--acc);
+  background:var(--acc-soft)}
+.alot .al-drop b{display:block;color:var(--ink);font-size:13px;font-weight:600}
+.alot .al-thumbs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
 .alot .al-thumb{position:relative;width:56px;height:56px;border-radius:6px;overflow:hidden;
   border:1px solid var(--line,#e5e0d5);background:#fff}
 .alot .al-thumb img{width:100%;height:100%;object-fit:cover;display:block}

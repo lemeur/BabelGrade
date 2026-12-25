@@ -9,6 +9,35 @@ l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-25 — Éditeur de documents : zone de dépôt (drop-zone) à la place des boutons d'ajout
+
+Suite de l'éditeur « Documents du sujet » (une carte par document, un
+format par carte : photo / PDF / audio / texte tapé). Le bouton d'ajout de
+fichier de chaque carte (📷 / 📄 / 🎧) est remplacé par une **zone de dépôt
+pointillée cliquable** (le pattern photo de l'évaluateur) :
+
+- **photo** : zone « Déposer des photos » + vignettes ordonnées en dessous
+  (multi-fichiers, append en ordre) ;
+- **PDF / audio** : zone pointillée + chip mono-fichier (×) en dessous
+  (1ʳᵉ fiche remplace, comme avant) ;
+- **texte** : textarea seule (inchangé) ;
+- le drop-zone EST l'affordance d'ajout — **plus de bouton « ajouter »
+  distinct** ; drag & drop délégué sur la carte (`.al-drop.over` au survol,
+  mêmes règles : photos = append, PDF/audio = remplacement, types filtrés).
+
+`static/app.js` (carte + listeners dragover/dragleave/drop délégués sur le
+wrap — les cartes sont re-peintes à chaque paint, pas de handler par
+élément), `static/style.css` (`.al-drop` / `.al-thumbs`). Test :
+`test_assignment_lots_ui.py` — le check « photo shows ONLY a file field »
+devient « …a file DROP-ZONE » + check explicite « la drop-zone EST
+l'affordance (pas de petit bouton) » ; helper `re_open_editor()` durci
+(attend overlay + cartes peignées + settle post `asgnLotsApplySuggestions`,
+le fetch asynchrone re-peignait les cartes après l'ouverture de la modale →
+flakiness au close→open rapide) + 3 checks drag & drop (synthétique :
+`DataTransfer` en in-page — `pg.drag_to` ne porte pas de fichiers ;
+`.over` au dragover, drop = append photo, × de la vignette = retrait).
+48/48 vert ×2 runs consécutifs.
+
 ## RELEASE v0.7.0 (2026-12-25, tag `v0.7.0`)
 
 Release mineure = le contenu des PR #8–#20, au-dessus de la v0.6.0

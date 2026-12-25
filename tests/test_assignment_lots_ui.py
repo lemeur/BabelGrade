@@ -100,6 +100,35 @@ def lots_dom(pg):
         };
     }""")
 
+def re_open_editor(pg, asg_id, tries=3):
+    """Re-open the assignment editor deterministically.
+
+    openAssignmentEditor() flips .hide on the overlay synchronously, but
+    (a) the PREVIOUS close (save) can still be settling when this fires, and
+    (b) asgnLotsApplySuggestions() is an async fetch that repaints the lot
+    cards AFTER the overlay opens — a rapid close→open cycle raced the
+    selector / made a card unstable for the next click (2026-12-25). Wait
+    for the overlay + the lot cards to be present, then a short settle so
+    the suggestion repaint finishes. The call is idempotent."""
+    for k in range(tries):
+        pg.evaluate(f"openAssignmentEditor({asg_id})")
+        try:
+            pg.wait_for_selector("#assignment-edit-overlay:not(.hide)",
+                                 timeout=8000)
+            # the lot cards must be painted (asgnLotsRepaint) before any
+            # card interaction; the suggestion fetch repints them again, so
+            # settle after they exist.
+            pg.wait_for_selector("#asg-lots .alot, #asg-lots .alot-none",
+                                 timeout=8000)
+            pg.wait_for_timeout(350)
+            return
+        except Exception:
+            if k == tries - 1:
+                raise
+            pg.wait_for_selector("#assignment-edit-overlay.hide",
+                                 state="hidden", timeout=5000)
+            pg.wait_for_timeout(300)
+
 def main():
     # probe fixture media (synthetic — NEVER real student copies)
     D1, D2, I1, D3 = ("l1_doc_a.png", "l1_doc_b.png", "l1_instr_a.png", "l1_doc_c.png")
@@ -189,16 +218,60 @@ def main():
             return {
                 photoHasTextArea: !!c0.querySelector('[data-act=text]'),
                 photoHasFileArea: !!c0.querySelector(".al-files"),
-                photoHasAddPhoto: !!c0.querySelector("[data-act='add-photo']"),
+                /* the add affordance is the dashed drop-zone (clickable
+                   .al-drop), not a small add button (tibo's spec). */
+                photoHasDropZone: !!c0.querySelector(".al-files .al-drop[data-act='add-photo']"),
+                photoNoSmallAddBtn: !c0.querySelector(".al-files button[data-act='add-photo']"),
                 textHasTextArea: !!c2.querySelector('[data-act=text]'),
                 textHasFileArea: !!c2.querySelector(".al-files"),
                 textHasAddPhoto: !!c2.querySelector("[data-act='add-photo']"),
                 textNoRr: c2.querySelector('[data-rr]') === null,
             };
         }""")
-        check("2. photo format shows ONLY the file field (no textarea)",
-              excl["photoHasFileArea"] and excl["photoHasAddPhoto"]
+        check("2. photo format shows ONLY a file drop-zone (no textarea)",
+              excl["photoHasFileArea"] and excl["photoHasDropZone"]
               and not excl["photoHasTextArea"], str(excl))
+        check("2. the drop-zone is the add affordance (no separate add button)",
+              excl["photoNoSmallAddBtn"] is True, str(excl))
+        # drag & drop onto the photo drop-zone (the delegated handler reads
+        # e.dataTransfer.files — a synthetic DragEvent with a DataTransfer
+        # built from a canvas blob, same file-kind filter as the picker).
+        # photos APPEND (the drag target document 1 already has 1 photo).
+        dnd = pg.evaluate("""async () => {
+            const c = document.createElement('canvas'); c.width = 120; c.height = 80;
+            const x = c.getContext('2d');
+            x.fillStyle = '#fff'; x.fillRect(0, 0, 120, 80);
+            x.fillStyle = '#111'; x.font = '18px sans-serif';
+            x.fillText('DRAGGED', 20, 40);
+            const blob = await new Promise(r => c.toBlob(b => r(b), 'image/png'));
+            const file = new File([blob], 'dragged.png', {type: 'image/png'});
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            const drop = document.querySelector(
+                "#asg-lots .alot[data-alot='1'] .al-drop[data-act='add-photo']");
+            const over = new DragEvent('dragover',
+                {bubbles: true, cancelable: true, dataTransfer: dt});
+            drop.dispatchEvent(over);
+            const hadOver = drop.classList.contains('over');
+            drop.dispatchEvent(new DragEvent('drop',
+                {bubbles: true, cancelable: true, dataTransfer: dt}));
+            return {hadOver};
+        }""")
+        pg.wait_for_timeout(200)
+        check("2. dragover highlights the photo drop-zone (.over)",
+              dnd["hadOver"] is True, str(dnd))
+        d1b = lots_dom(pg)
+        check("2. drop onto the photo drop-zone appends the photo (1 -> 2)",
+              d1b["cards"][1]["thumbs"] == 2, str(d1b["cards"][1]))
+        # remove the dragged photo again (the drop-zone's × thumbnail):
+        # the rest of the suite saves with the ORIGINAL state (lot 1 must
+        # stay 1 photo, otherwise the drag would have leaked into the
+        # document column under the document-primary-role fallback).
+        pg.click("#asg-lots .alot[data-alot='1'] [data-act='del-file'][data-fi='1']")
+        pg.wait_for_timeout(200)
+        d1c = lots_dom(pg)
+        check("2. the × on the dropped thumbnail removes it (back to 1)",
+              d1c["cards"][1]["thumbs"] == 1, str(d1c["cards"][1]))
         check("2. text format shows ONLY the text block (no file field)",
               excl["textHasTextArea"] and not excl["textHasFileArea"]
               and not excl["textHasAddPhoto"], str(excl))
@@ -297,8 +370,7 @@ def main():
               set(pieces) == {"dph0", "dph1", "iph0"}, str(set(pieces)))
 
         # ---- 3. Bug 4: re-open → stored thumbnails + pre-fill --------
-        pg.evaluate(f"openAssignmentEditor({asg_id})")
-        pg.wait_for_selector("#assignment-edit-overlay:not(.hide)", timeout=8000)
+        re_open_editor(pg, asg_id)
         pg.wait_for_selector(".alot .al-thumb img", timeout=8000)
         d2 = lots_dom(pg)
         check("3. editor re-filled with 3 documents", d2.get("n") == 3, str(d2))
@@ -346,8 +418,7 @@ def main():
         check("4. lots refs cover all 3 stored doc photos",
               doc_refs2 == ["dph0", "dph1", "dph2"], str(doc_refs2))
         # trim: remove the last file from the document lot
-        pg.evaluate(f"openAssignmentEditor({asg_id})")
-        pg.wait_for_selector("#assignment-edit-overlay:not(.hide)", timeout=8000)
+        re_open_editor(pg, asg_id)
         pg.click("#asg-lots .alot[data-alot='0'] [data-act='del-file'][data-fi='2']")
         pg.wait_for_timeout(150)
         pg.click("#asg-add")
@@ -364,8 +435,7 @@ def main():
         uploaded = [n for n in uploaded if n not in trimmed]
 
         # ---- 5. no-role warning -------------------------------------
-        pg.evaluate(f"openAssignmentEditor({asg_id})")
-        pg.wait_for_selector("#assignment-edit-overlay:not(.hide)", timeout=8000)
+        re_open_editor(pg, asg_id)
         pg.uncheck("#asg-lots .alot[data-alot='1'] [data-role='instruction']")
         pg.wait_for_timeout(150)
         d5 = lots_dom(pg)

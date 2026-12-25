@@ -2867,10 +2867,12 @@ function asgnLotCard(lot,li){
     `<button class="btn ghost sm al-del" data-act="del-lot" title="${esc(t('asg.lotRemove'))}">✕</button>`
   ];
   /* file area, per the chosen format (ONLY for the file formats):
-     - photo  : ordered thumbnails (+ the lightbox on PENDING photos)
-       + an "add photos" button (multiple allowed, appended in order);
-     - pdf    : a single chip + an "add/replace" button;
-     - audio  : a single chip + an "add/replace" button. */
+     - photo  : a dashed CLICKABLE drop-zone (the evaluator's copy-photo
+       pattern: click the box → picker, ordered thumbnails below)
+     - pdf    : a dashed clickable drop-zone + a single-file chip (×)
+     - audio  : a dashed clickable drop-zone + a single-file chip (×)
+     Clicking the drop-zone adds (photos: appended in order / pdf+audio:
+     replaces). No separate add button — the zone IS the affordance. */
   const pendIdx=lot.files.filter(f=>!f.stored&&f.kind==='photo');
   const thumbs=lot.files.filter(f=>f.kind==='photo').map(f=>{
     const idx=lot.files.indexOf(f);
@@ -2892,11 +2894,13 @@ function asgnLotCard(lot,li){
     <button data-act="del-file" data-fi="${lot.files.indexOf(singleFile)}" title="${esc(t('asg.lotFileRemove'))}">×</button></div>`:'';
   let body='';
   if(fmt==='photo'){
-    body=`${thumbs}`
-      +`<button class="btn sm ghost" data-act="add-photo" title="${esc(t('asg.lotDrop'))}">📷</button>`;
+    body=`<div class="al-drop" data-act="add-photo">
+      <b>📷 ${esc(t('asg.lotDrop'))}</b></div>`
+      +(thumbs?`<div class="al-thumbs">${thumbs}</div>`:'');
   }else if(fmt==='pdf'||fmt==='audio'){
-    body=`${chip}`
-      +`<button class="btn sm ghost" data-act="add-${fmt}" title="${esc(t(fmt==='pdf'?'asg.fmtPdf':'asg.fmtAudio'))}">${fmt==='pdf'?'📄':'🎧'}</button>`;
+    body=`<div class="al-drop" data-act="add-${fmt}">
+      <b>${fmt==='pdf'?'📄':'🎧'} ${esc(t(fmt==='pdf'?'asg.fmtPdf':'asg.fmtAudio'))}</b></div>`
+      +chip;
   }
   const rr=fmt!=='text'
     ?`<label class="al-rr" title="${esc(t('asg.rereadHint'))}"><input type="checkbox" data-rr ${lot.re_read?'checked':''}> ${esc(t('asg.reread'))}</label>`
@@ -3073,6 +3077,45 @@ function asgnLotsSavePayload(editingId){
   const inpA=document.createElement('input');inpA.type='file';
   inpA.accept='audio/*,video/mp4';inpA.className='hide';
   wrap.appendChild(inpP);wrap.appendChild(inpF);wrap.appendChild(inpA);
+  /* drag & drop onto a document's drop-zone (delegated — the cards are
+     re-rendered on every paint, so per-element handlers would be lost).
+     Mirrors the evaluator's copy-photo dropzone: .over highlight on hover,
+     files appended for photos / replaced for pdf + audio. */
+  wrap.addEventListener('dragover',e=>{
+    const drop=e.target.closest('.al-drop');
+    if(!drop)return;
+    e.preventDefault();drop.classList.add('over');
+  });
+  wrap.addEventListener('dragleave',e=>{
+    const drop=e.target.closest('.al-drop');
+    if(drop)drop.classList.remove('over');
+  });
+  wrap.addEventListener('drop',e=>{
+    const drop=e.target.closest('.al-drop');
+    if(!drop)return;
+    e.preventDefault();drop.classList.remove('over');
+    const card=drop.closest('.alot');if(!card)return;
+    const lot=ASGN_LOTS[+card.dataset.alot];if(!lot)return;
+    const fmt=asgnLotFormat(lot);
+    const files=[...e.dataTransfer.files];
+    if(fmt==='photo'){
+      const imgs=files.filter(f=>
+        /^(image\/(png|jpe?g|webp|gif|bmp|tiff?|heic))$/i.test(f.type));
+      if(!imgs.length)return;
+      imgs.forEach(f=>lot.files.push({kind:'photo',_u:_alotUid(),stored:false,file:f}));
+    }else if(fmt==='pdf'){
+      const pdf=files.find(f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name));
+      if(!pdf)return;
+      lot.files=lot.files.filter(f=>f.kind!=='pdf');
+      lot.files.push({kind:'pdf',_u:_alotUid(),stored:false,file:pdf});
+    }else if(fmt==='audio'){
+      const aud=files.find(f=>/^(audio|video)\/.*/.test(f.type));
+      if(!aud)return;
+      lot.files=lot.files.filter(f=>f.kind!=='audio');
+      lot.files.push({kind:'audio',_u:_alotUid(),stored:false,file:aud});
+    }else return;
+    asgnLotsRepaint();
+  });
   wrap.addEventListener('click',e=>{
     /* click on a PENDING photo's image → the lightbox (rotate / crop before
        submit; the ×/‹/› buttons are <button>s, never the <img>, so they
