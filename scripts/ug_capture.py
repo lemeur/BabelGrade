@@ -805,17 +805,17 @@ def main():
             path, w, h = shoot(pg, "assignment-lots", 1280, 900)
             boxes = get_boxes(pg, [
                 "(() => { const e = document.querySelector('#asg-lots-wrap > div:first-child'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
-                "(() => { const e = document.querySelector('.alot[data-alot=\"0\"]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
+                "(() => { const e = document.querySelector('.alot[data-alot=\"0\"] .al-drop[data-act=\"add-photo\"]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
                 "(() => { const e = document.querySelector('.alot[data-alot=\"1\"] .al-norole'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
                 "(() => { const e = document.querySelector('.alot[data-alot=\"0\"] [data-rr]'); const r = e ? e.getBoundingClientRect() : null; return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null; })()",
             ])
-            labels = {1: "Matériel du sujet (un lot par batch de feuilles)",
-                      2: "Cases de rôle : Document · Consigne · Repères (multi-coche)",
-                      3: "Aucun rôle coché → le lot n'alimentera pas le prompt",
-                      4: "Relire l'original : l'image brute remplace le texte extrait"}
+            labels = {1: "Documents du sujet (une carte par document)",
+                      2: "La zone de dépôt pointillée EST l'affordance d'ajout (cliquer / glisser-déposer)",
+                      3: "Aucun rôle coché → le document n'alimentera pas le prompt",
+                      4: "Relire l'original : l'image brute rejoint le prompt"}
             annotate("assignment-lots", [(path, w, h)],
                      {k: (labels[k], boxes[k - 1], "left") for k in range(1, 5) if boxes[k - 1]})
-            shots_log.append(("assignment-lots", "Éditeur sujet — lots"))
+            shots_log.append(("assignment-lots", "Éditeur sujet — documents du sujet"))
             pg.evaluate("closeAssignmentEditor()")
             pg.wait_for_timeout(300)
             # teardown: cancel the probe's doc_extract job(s), delete the
