@@ -50,6 +50,28 @@ from . import pieces as _pieces
 ROLES = _pieces.ROLES
 RE_READ_KINDS = _pieces.RE_READ_KINDS
 PRIMARY_ORDER = ("document", "instruction", "eval_notes")
+# The editor's DOCUMENT FORMATS (2026-12-25, feat-assignment-docs): one
+# format per document. "text" means no file (typed text only); the other
+# three are the file kinds — photos are the only multi-file format
+# (an ordered batch of page photos), a pdf / an audio = one file.
+FORMATS = ("photo", "pdf", "audio", "text")
+
+
+def lot_format(lot: dict) -> str:
+    """A document's format: its stored ``format`` when set, otherwise
+    DERIVED from its content (first file's kind; typed text alone =
+    ``text``; empty = ``text``). Derived formats are what pre-documents
+    data (and read-time lot derivation) gets — the first save via the
+    documents UI persists the chosen format."""
+    f = str(lot.get("format") or "").strip().lower()
+    if f in FORMATS:
+        return f
+    files = lot.get("files") or []
+    for fl in files:
+        kind = str(fl.get("kind") or "").strip().lower()
+        if kind in FORMATS:
+            return kind
+    return "text"
 
 
 def _as_list(v) -> list:
@@ -75,7 +97,7 @@ def normalize_lot(raw, index: int = 0) -> dict | None:
     re_read = bool(raw.get("re_read"))
     lot_id = str(raw.get("id") or "").strip() or f"l{index + 1}"
     files: list = []
-    for i, f in enumerate(raw.get("files") or []):
+    for f in (raw.get("files") or []):
         if not isinstance(f, dict):
             continue
         kind = str(f.get("kind") or "").strip().lower()
@@ -87,6 +109,7 @@ def normalize_lot(raw, index: int = 0) -> dict | None:
             "kind": kind,
             "name": str(f.get("name") or "").strip() or None,
         })
+    stored_format = str(raw.get("format") or "").strip().lower()
     return {
         "id": lot_id,
         "roles": roles,
@@ -94,6 +117,7 @@ def normalize_lot(raw, index: int = 0) -> dict | None:
         "auto_classified": bool(raw.get("auto_classified")),
         "text": str(raw.get("text") or "").strip(),
         "files": files,
+        "format": stored_format if stored_format in FORMATS else "",
     }
 
 
@@ -161,6 +185,7 @@ def pieces_to_lots(pieces: list) -> list:
     for i, pr in enumerate(order):
         ps = groups[pr]
         roles = [r for r in ROLES if any(r in (p.get("roles") or []) for p in ps)]
+        kinds = [p.get("kind") for p in ps]
         lots.append({
             "id": f"l{i + 1}",
             "roles": roles or [pr],
@@ -169,6 +194,8 @@ def pieces_to_lots(pieces: list) -> list:
             "text": "",
             "files": [{"ref": p["id"], "kind": p["kind"],
                        "name": p.get("name")} for p in ps],
+            "format": (kinds[0] if kinds and kinds[0] in ("photo", "pdf",
+                          "audio") else ""),
         })
     return lots
 
@@ -190,14 +217,15 @@ def materialize_lots(assignment: dict, annotation: list) -> list:
     """Merge the client's lot annotation onto the server's effective pieces.
 
     The annotation is a list of ``{id, roles, re_read, auto_classified,
-    text, files:[{ref}]}`` where each file ``ref`` is the deterministic
-    legacy-column id (``dph0`` / ``iph0`` / ``dpdf`` / …) — the same ids
-    ``derive_pieces`` / the piece annotation use. The client cannot know the
-    server-generated ``pg-…`` names, so a save carries only this annotation;
-    here it is resolved against ``derive_pieces(assignment)`` (the EFFECTIVE
-    file columns, which carry the real names + kinds): each ref is mapped to
-    its derived piece's kind/name. Refs with no derived piece are dropped
-    (that file was removed this save). A lot's ``text`` is kept verbatim.
+    text, format, files:[{ref}]}`` where each file ``ref`` is the
+    deterministic legacy-column id (``dph0`` / ``iph0`` / ``dpdf`` / …) — the
+    same ids ``derive_pieces`` / the piece annotation use. The client cannot
+    know the server-generated ``pg-…`` names, so a save carries only this
+    annotation; here it is resolved against ``derive_pieces(assignment)``
+    (the EFFECTIVE file columns, which carry the real names + kinds): each
+    ref is mapped to its derived piece's kind/name. Refs with no derived
+    piece are dropped (that file was removed this save). A lot's ``text`` is
+    kept verbatim.
 
     Returns the canonical lot list (names resolved). An empty ``roles`` list
     is honoured (the lot is inert in the prompt — "not explicitly
@@ -214,6 +242,7 @@ def materialize_lots(assignment: dict, annotation: list) -> list:
         auto = bool(a.get("auto_classified"))
         text = str(a.get("text") or "").strip()
         lot_id = str(a.get("id") or "").strip()
+        stored_format = str(a.get("format") or "").strip().lower()
         files: list = []
         for f in (a.get("files") or []):
             if not isinstance(f, dict):
@@ -233,6 +262,7 @@ def materialize_lots(assignment: dict, annotation: list) -> list:
             "auto_classified": auto,
             "text": text,
             "files": files,
+            "format": stored_format if stored_format in FORMATS else "",
         })
     return lots
 

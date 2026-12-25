@@ -70,7 +70,7 @@ def login(pg, lang="fr"):
     pg.wait_for_timeout(600)
 
 def lots_dom(pg):
-    """The lot cards' structural state (roles / re-read / files / text)."""
+    """The lot cards' structural state (format / roles / re-read / files / text)."""
     return pg.evaluate("""() => {
         const host = $('#asg-lots');
         if (!host) return {host: false};
@@ -82,6 +82,8 @@ def lots_dom(pg):
             cards: cards.map(c => ({
                 li: c.dataset.alot,
                 empty: c.classList.contains('alot-empty'),
+                fmt: (() => { const f = c.querySelector('.al-fmt.on');
+                              return f ? f.dataset.fmt : null; })(),
                 roles: [...c.querySelectorAll('[data-role]')]
                         .filter(x => x.checked).map(x => x.dataset.role),
                 rr: (() => { const r = c.querySelector('[data-rr]');
@@ -140,33 +142,68 @@ def main():
               struct["oldMfields"] is False, str(struct))
         check("1. the pieces section is GONE",
               struct["oldPieces"] is False, str(struct))
-        check("1. fresh editor shows the 'no lots yet' hint",
-              struct["emptyHint"] and "lot" in struct["hintTxt"].lower(),
+        check("1. fresh editor shows the 'no documents yet' hint",
+              struct["emptyHint"] and "document" in struct["hintTxt"].lower(),
               struct["hintTxt"])
 
-        # ---- 2. create via the UI: lots + photos + roles + text -----
-        pg.click("#asg-lots-add")           # lot l1 (document lot)
-        pg.click("#asg-lots-add")           # lot l2 (instruction lot)
+        # ---- 2. create via the UI: formats + photos + roles + text ----
+        pg.click("#asg-lots-add")           # document l1 (photo by default)
+        pg.click("#asg-lots-add")           # document l2 (photo by default)
+        pg.click("#asg-lots-add")           # document l3 (-> text format)
         pg.wait_for_timeout(150)
         d0 = lots_dom(pg)
-        check("2. two lot cards after two add-lot clicks",
-              d0.get("n") == 2, str(d0))
+        check("2. three document cards after three add-document clicks",
+              d0.get("n") == 3, str(d0))
+        check("2. fresh documents default to the PHOTO format",
+              d0["cards"][0]["fmt"] == "photo"
+              and d0["cards"][1]["fmt"] == "photo", str(d0["cards"]))
 
-        # document lot: 2 ordered photos (file chooser on the shared input)
+        # document 0: 2 ordered photos (file chooser on the shared input)
         with pg.expect_file_chooser() as fc:
             pg.click("#asg-lots .alot[data-alot='0'] [data-act='add-photo']")
         fc.value.set_files([os.path.join(OUT, D1), os.path.join(OUT, D2)])
         pg.wait_for_timeout(200)
-        # instruction lot: 1 photo
+        # document 1: 1 photo
         with pg.expect_file_chooser() as fc2:
             pg.click("#asg-lots .alot[data-alot='1'] [data-act='add-photo']")
         fc2.value.set_files([os.path.join(OUT, I1)])
         pg.wait_for_timeout(200)
+        # document 2: switch to the TEXT format -> no file area, text block
+        pg.click("#asg-lots .alot[data-alot='2'] [data-act='fmt'][data-fmt='text']")
+        pg.wait_for_timeout(150)
         d1 = lots_dom(pg)
-        check("2. lot 0 shows 2 ordered photo thumbnails (idx 1,2)",
+        check("2. format picker sticks (photo, photo, text)",
+              d1["cards"][0]["fmt"] == "photo"
+              and d1["cards"][1]["fmt"] == "photo"
+              and d1["cards"][2]["fmt"] == "text", str(d1["cards"]))
+        check("2. doc 0 shows 2 ordered photo thumbnails (idx 1,2)",
               d1["cards"][0]["thumbs"] == 2, str(d1["cards"][0]))
-        check("2. lot 1 shows 1 photo thumbnail",
+        check("2. doc 1 shows 1 photo thumbnail",
               d1["cards"][1]["thumbs"] == 1, str(d1["cards"][1]))
+        # exclusive content per format: the text document shows ONLY the
+        # textarea (no file area / no add-photos button); the photo
+        # documents show ONLY the file area (no textarea).
+        excl = pg.evaluate("""() => {
+            const c0 = document.querySelector(".alot[data-alot='0']");
+            const c2 = document.querySelector(".alot[data-alot='2']");
+            return {
+                photoHasTextArea: !!c0.querySelector('[data-act=text]'),
+                photoHasFileArea: !!c0.querySelector(".al-files"),
+                photoHasAddPhoto: !!c0.querySelector("[data-act='add-photo']"),
+                textHasTextArea: !!c2.querySelector('[data-act=text]'),
+                textHasFileArea: !!c2.querySelector(".al-files"),
+                textHasAddPhoto: !!c2.querySelector("[data-act='add-photo']"),
+                textNoRr: c2.querySelector('[data-rr]') === null,
+            };
+        }""")
+        check("2. photo format shows ONLY the file field (no textarea)",
+              excl["photoHasFileArea"] and excl["photoHasAddPhoto"]
+              and not excl["photoHasTextArea"], str(excl))
+        check("2. text format shows ONLY the text block (no file field)",
+              excl["textHasTextArea"] and not excl["textHasFileArea"]
+              and not excl["textHasAddPhoto"], str(excl))
+        check("2. text format hides the re-read toggle (no image to re-read)",
+              excl["textNoRr"] is True, str(excl))
         # ---- lightbox: a PENDING lot photo can be rotated / cropped ------
         # Regression: the new lot thumbnails had NO lightbox wiring (the
         # pre-lots mfield thumbs opened it), so crop/rotate were lost.
@@ -218,8 +255,8 @@ def main():
         pg.check("#asg-lots .alot[data-alot='0'] [data-rr]")
         pg.check("#asg-lots .alot[data-alot='1'] [data-role='instruction']")
         pg.wait_for_timeout(150)
-        pg.fill("#asg-lots .alot[data-alot='0'] [data-act=text]",
-                "LOT-DOC-TEXT: texte tapé du lot document.")
+        pg.fill("#asg-lots .alot[data-alot='2'] [data-act=text]",
+                "LOT-DOC-TEXT: texte tapé du document texte.")
         pg.fill("#asg-name", "L1 LOTS UI PROBE")
         pg.click("#asg-add")
         pg.wait_for_selector("#assignment-edit-overlay.hide",
@@ -264,8 +301,10 @@ def main():
         pg.wait_for_selector("#assignment-edit-overlay:not(.hide)", timeout=8000)
         pg.wait_for_selector(".alot .al-thumb img", timeout=8000)
         d2 = lots_dom(pg)
-        check("3. editor re-filled with 2 lots", d2.get("n") == 2, str(d2))
+        check("3. editor re-filled with 3 documents", d2.get("n") == 3, str(d2))
         c0 = d2["cards"][0]
+        check("3. the saved format is re-selected on re-open (photo)",
+              c0["fmt"] == "photo", str(c0))
         check("3. Bug 4: stored thumbnails render from /api/files/<name>",
               c0["thumbs"] == 2 and
               all(s.startswith("/api/files/pg-") for s in c0["thumbSrcs"]),
@@ -279,8 +318,9 @@ def main():
               c0["label"].startswith("classé comme") and
               "Document" in c0["label"] and "Repères d’éval." in c0["label"],
               c0["label"])
-        check("3. typed text pre-filled in the textarea",
-              "LOT-DOC-TEXT" in c0["text"], c0["text"][:80])
+        check("3. text document's typed text is pre-filled in its textarea",
+              "LOT-DOC-TEXT" in d2["cards"][2]["text"],
+              d2["cards"][2]["text"][:80])
 
         # ---- 4. edit save: append a new photo, then trim one --------
         with pg.expect_file_chooser() as fc3:
@@ -388,8 +428,8 @@ def main():
             return [...c.querySelectorAll('.al-role')]
                         .map(l => l.textContent.trim());
         }""")
-        check("8. language switch: lot cards survive (2 cards, state kept)",
-              d8.get("n") == 2 and d8["cards"][0]["thumbs"] == 2, str(d8))
+        check("8. language switch: document cards survive (3 cards, state kept)",
+              d8.get("n") == 3 and d8["cards"][0]["thumbs"] == 2, str(d8))
         check("8. language switch: role labels re-rendered in EN",
               any("Document" in x for x in en_lbls), str(en_lbls))
 
