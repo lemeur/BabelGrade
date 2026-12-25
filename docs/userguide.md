@@ -220,6 +220,24 @@ points · 3. Note sur 20 (classe + voie LVA/LVB).
 C'est **votre lecture** qui compte : modifiez chaque niveau si vous êtes en
 désaccord, le score et la note se recalculent en direct.
 
+**Points ajustables par critère.** Dans la synthèse attestation, chaque
+critère affiche ses points officiels : cliquez sur les points pour les
+ajuster (un champ de saisie se révèle). La validation est en **temps
+réel** : les points saisis doivent rester ≥ au score du niveau choisi et
+< au score du niveau suivant — en dehors de la plage, le champ passe en
+orange foncé et un message inline l'indique par critère. Changer de
+niveau réinitialise les points aux valeurs officielles.
+
+**Note sur 20.** Le repli « Note sur 20 » du rapport (légende 3) se remplit
+depuis le sujet si celui-ci a déclaré une **grille de note** (voie
+LVA/LVB × Seconde/Première/Terminale, voir § 9.1) : le panneau propose une
+**« Indication issue du tableau de conversion »** — une note /20, la bande
+correspondante et le niveau du tableau, calculées à partir de votre score
+/120. L'indication est une suggestion d'approche, pas une conversion
+automatique : le bouton **Appliquer** est le seul chemin qui remplit le
+champ (il n'est jamais pré-rempli tout seul), et le tableau officiel
+reste affiché pour que vous fassiez le lien vous-même.
+
 ### 5.2 Après une évaluation enseignant (Évaluer d'abord)
 
 
@@ -342,6 +360,10 @@ cible.
   *Nouveau sujet*) pour une réutilisation ultérieure ; à l'enregistrement, il
   est sélectionné automatiquement et vous restez dans le formulaire.
 - Le **📊** ouvre les résultats du sujet (§ 8.2).
+- **Grille de note /20** : l'éditeur peut porter la course (LVA/LVB) et la
+  classe (Seconde/Première/Terminale) servant à la suggestion de note du
+  rapport (§ 5.1). Facultatif — sans grille déclarée, le rapport garde sa
+  sélection par soumission.
 
 #### 9.1.1 Les lots : quoi de quoi, et vers quel bloc
 
