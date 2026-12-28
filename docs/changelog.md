@@ -9,6 +9,46 @@ l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-28 — Serveurs LLM : options par profil + durcissement des réponses IA
+
+Branch `fix/llm-profile-options`, suite d'audit du pipeline LLM (deux
+commits).
+
+**Options par profil (commit `26ddd1c`)** — un profil LLM (fichier
+`data/llm_servers.json`) peut désormais déclarer un objet `options` de
+champs OpenAI-compatibles transmis tels quels au chat-completions ;
+`model`/`messages`/`stream` restent protégés (jamais écrasés par un profil).
+Serveur actif résolu **une fois par appel** et passé à travers
+`_post`/`_post_stream` (plus de mélange base_url/modèle si la config change
+entre deux lectures). Probes `/v1/models` du health check envoient
+`Authorization: Bearer <clé>` quand le profil a une clé ; les erreurs HTTP
+conservent le détail de la réponse serveur. Régression :
+`test_llm_server_profiles` 28→35 checks (options mergées, clés protégées,
+options invalides ignorées, auth health, détail 401).
+
+**Durcissement des réponses (ce commit)** — les 3 findings restants du même
+audit :
+
+1. **Parsing strict** (`assess.parse_result`) : un `rubric_mapping` de type
+   faux (dict/chaine/nombre) → réponse traitée comme non parseable (brut
+   affiché, rien persisté) au lieu d'accepter `ok:True` puis crasher en
+   aval ; entrées scalaires de la liste écartées ; `adjusted_points`
+   **retiré** de chaque entrée (champ enseignant seul, validé côté
+   `routes_analyses` — une valeur émise par le LLM ne doit pas atteindre la
+   matrice stockée).
+2. **Annulation post-stream** (`jobs.run_llm_job` + runner `stats_ai`) :
+   re-check du flag `cancel_flag` juste après la fin du stream — une
+   annulation posée entre le dernier token et la fin ne fait plus
+   « réussir » le job avec un résultat vide/partiel.
+3. **Matching nom d'élève** (`matching._name_in_text`) : sous-chaine brute →
+   mots entiers contigus avec bornes non-alphanumériques — « Camille
+   Blanc » ne matche plus « Camille Blancette » ni « Camille … et … Blanc »
+   (risque de liaison automatique d'un mauvais élève).
+
+Test in-process `tests/test_llm_hardening.py` (17 checks, ajouté à la CI) :
+schéma 2a–2g, annulation mid-stream 3a–3d (run `analyze` + runner
+`stats_ai`, `stream_chat` mocké), bornes mots 4a–4f.
+
 ## 2026-12-25 — Éditeur de documents : zone de dépôt (drop-zone) à la place des boutons d'ajout
 
 Suite de l'éditeur « Documents du sujet » (une carte par document, un

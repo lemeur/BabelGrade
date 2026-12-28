@@ -500,6 +500,12 @@ async def run_llm_job(job_id: int, js: JobStream, spec: LLMJobSpec) -> None:
         return _mark_cancelled(job_id, js)
 
     full, usage = await _run_llm_stream(job_id, js, spec.messages)
+    if _cancelled(job_id):
+        # Cancelled while the stream was still running (the per-token check
+        # can be set between the last token and the stream end): stop BEFORE
+        # parsing / persisting / finalizing, or the job would "succeed" with
+        # an empty or partial result.
+        return _mark_cancelled(job_id, js)
 
     parsed = assess.parse_result(full)
     data = parsed["data"]
@@ -942,6 +948,10 @@ async def _stage_and_run_statsai(job_id: int, js: JobStream, payload: dict) -> N
     if _cancelled(job_id):
         return _mark_cancelled(job_id, js)
     full, usage = await _run_llm_stream(job_id, js, messages)
+    if _cancelled(job_id):
+        # Cancelled while the stream was still running: stop before parsing /
+        # finalizing (same guard as run_llm_job).
+        return _mark_cancelled(job_id, js)
 
     parsed = llm_client.extract_json(full)
     warnings: list[str] = []
