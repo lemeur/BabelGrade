@@ -48,16 +48,38 @@ def _tokens(name: str) -> list[str]:
 
 
 def _name_in_text(name: str, text: str) -> bool:
-    """True when the student's full name appears in `text` (order-tolerant:
-    every non-empty token of the name must occur in the normalised text).
-    Conservative: a lone first name is NOT enough."""
+    """True when the student's full name appears VERBATIM in `text`
+    (order-tolerant: every non-empty token of the name must occur in the
+    normalised text, and the full name must occur contiguously as whole
+    words).
+
+    Conservative: a lone first name is NOT enough, and a name embedded in a
+    longer word is NOT a match — "Camille Blanc" must not link through
+    "Camille Blancette" or the scattered "Camille ... et ... Blanc".
+
+    2026-12-28 (review fix 4): the pre-fix check was a bare substring search
+    (`name in text`), which matched "Camille Blanc" inside "Camille Blancette"
+    and "Camille et Blanc" — an auto-link hazard. The name is now matched
+    against word boundaries (non-alphanumeric on both sides, or the text
+    edges), so "Camille Blancette" or the scattered "Camille ... et ... Blanc"
+    do NOT match, while a clean "Camille Blanc" on a line still does.
+    """
     toks = _tokens(name)
     if not toks:
         return False
     hay = _norm(text)
     if not hay:
         return False
-    return all(t in hay for t in toks)
+    if not all(t in hay for t in toks):
+        return False
+    # Word-boundary check on the full (normalised, token-ordered) name.
+    full = " ".join(toks)
+    m = re.search(re.escape(full), hay)
+    if not m:
+        return False
+    left_ok = m.start() == 0 or not hay[m.start() - 1].isalnum()
+    right_ok = m.end() == len(hay) or not hay[m.end()].isalnum()
+    return left_ok and right_ok
 
 
 def _class_roster(classroom: str) -> list[dict]:

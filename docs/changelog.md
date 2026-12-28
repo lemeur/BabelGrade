@@ -9,6 +9,82 @@ l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-28 — Paramètres IA : modale serveur LLM + édition des profils
+
+Branch `feat/ai-settings-modal`. Les deux selects LLM qui vivaient dans la vue
+Tâches (serveur + modèle, `#jobs-llm-server`/`#jobs-llm-model`) déménagent dans
+une modale **« Paramètres IA »** (menu ⚙ Paramètres → entrée `menu.ai`) ; la vue
+Tâches ne garde que le select des tâches simultanées. La modale édite **aussi le
+fichier des profils** (`data/llm_servers.json`) : créer / modifier / supprimer
+un serveur LLM, y compris ses paires d'« options » (champs OpenAI-compatibles
+transmis tels quels, e.g. `reasoning_effort: none`).
+
+- **Backend** (`app/llm_servers.py`) : `save_profile()` / `delete_profile()` —
+  réécriture atomique du fichier (temp + `os.replace`), invalidation du cache
+  de lecture sous le même lock (Lock→RLock, les éditeurs de fichier invalident
+  `_cache` en tenant le lock) ; clés protégées `model`/`messages`/`stream`
+  rejetées ; `api_key` : vide = garder la stockée, `clear_api_key` = l'effacer ;
+  supprime l'override `db.settings` si le profil supprimé était le choix actif.
+- **Routes** (`app/routes_jobs.py`) : `PUT /api/jobs/llm-servers/{id}` (créer/
+  modifier) + `DELETE /api/jobs/llm-servers/{id}` (supprimer), déclarées APRÈS
+  les GET/POST statiques pour ne pas shadower.
+- **UI** (`static/app.js` + `index.html`) : modale `#ai-overlay` (serveur +
+  modèle + liste des profils) + sous-modale `#ai-prof-overlay` (id/nom/base_url/
+  modèle/clé + lignes d'options dynamiques). Le select modèle mirrorre l'override
+  **global** (vide = « le modèle du profil »). `fillModels()` probe le serveur
+  sélectionné (le change handler re-charge, l'override est ré-appliqué au
+  prochain appel).
+- **i18n** : nouveau bloc `ai.*` (32 clés) ×4 + `menu.ai` ×4 ; `nav.data`→
+  « Paramètres »/« Settings » (4 langs). Deux clés manquantes au 1er draft —
+  `ai.keySet` (badge « API key set » de la liste des profils) et `ai.profSave`
+  (bouton d'enregistrement de la sous-modale) — ajoutées ×4.
+- **Test** `tests/test_llm_model_selector_ui.py` (CANONICAL, 24 checks live) :
+  réécrit pour la modale — les selects disparaissent de la vue Tâches, la modale
+  s'ouvre depuis le menu, le modèle se peuple depuis le probe `/v1/models` du
+  serveur actif, le pick de modèle POST `/model` (override) + le retour à « profil
+  » le clear, le switch de serveur re-probe, la création d'un profil avec une
+  option persiste (API + liste) puis sa suppression.
+
+## 2026-12-28 — Serveurs LLM : options par profil + durcissement des réponses IA
+
+Branch `fix/llm-profile-options`, suite d'audit du pipeline LLM (deux
+commits).
+
+**Options par profil (commit `26ddd1c`)** — un profil LLM (fichier
+`data/llm_servers.json`) peut désormais déclarer un objet `options` de
+champs OpenAI-compatibles transmis tels quels au chat-completions ;
+`model`/`messages`/`stream` restent protégés (jamais écrasés par un profil).
+Serveur actif résolu **une fois par appel** et passé à travers
+`_post`/`_post_stream` (plus de mélange base_url/modèle si la config change
+entre deux lectures). Probes `/v1/models` du health check envoient
+`Authorization: Bearer <clé>` quand le profil a une clé ; les erreurs HTTP
+conservent le détail de la réponse serveur. Régression :
+`test_llm_server_profiles` 28→35 checks (options mergées, clés protégées,
+options invalides ignorées, auth health, détail 401).
+
+**Durcissement des réponses (ce commit)** — les 3 findings restants du même
+audit :
+
+1. **Parsing strict** (`assess.parse_result`) : un `rubric_mapping` de type
+   faux (dict/chaine/nombre) → réponse traitée comme non parseable (brut
+   affiché, rien persisté) au lieu d'accepter `ok:True` puis crasher en
+   aval ; entrées scalaires de la liste écartées ; `adjusted_points`
+   **retiré** de chaque entrée (champ enseignant seul, validé côté
+   `routes_analyses` — une valeur émise par le LLM ne doit pas atteindre la
+   matrice stockée).
+2. **Annulation post-stream** (`jobs.run_llm_job` + runner `stats_ai`) :
+   re-check du flag `cancel_flag` juste après la fin du stream — une
+   annulation posée entre le dernier token et la fin ne fait plus
+   « réussir » le job avec un résultat vide/partiel.
+3. **Matching nom d'élève** (`matching._name_in_text`) : sous-chaine brute →
+   mots entiers contigus avec bornes non-alphanumériques — « Camille
+   Blanc » ne matche plus « Camille Blancette » ni « Camille … et … Blanc »
+   (risque de liaison automatique d'un mauvais élève).
+
+Test in-process `tests/test_llm_hardening.py` (17 checks, ajouté à la CI) :
+schéma 2a–2g, annulation mid-stream 3a–3d (run `analyze` + runner
+`stats_ai`, `stream_chat` mocké), bornes mots 4a–4f.
+
 ## 2026-12-25 — Éditeur de documents : zone de dépôt (drop-zone) à la place des boutons d'ajout
 
 Suite de l'éditeur « Documents du sujet » (une carte par document, un

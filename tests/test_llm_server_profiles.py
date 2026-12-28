@@ -22,7 +22,82 @@ sys.path.insert(0, PROJ + "/tests")
 
 import mock_llm_server as mms
 
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import threading
+
+
+class KeyGate:
+    """Minimal OpenAI-compatible mock that (a) REQUIRES a Bearer token on
+    every endpoint and (b) ECHOES the chat-completions request body, so the
+    suite can verify what the LLM client actually sends (options merge,
+    protected keys) and can serve a 401 detail for the error-path check."""
+    KEY = "k123"
+    PORT = 0
+    LAST_BODY = None
+    MODELS_AUTH_SEEN = []
+    _httpd = None
+
+    class _H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, obj, status=200):
+            body = json.dumps(obj).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _authed(self):
+            return (self.headers.get("Authorization") or "") == "Bearer " + KeyGate.KEY
+
+        def do_GET(self):
+            if self.path.rstrip("/").endswith("/v1/models") or self.path == "/v1/models":
+                KeyGate.MODELS_AUTH_SEEN.append(
+                    self.headers.get("Authorization"))
+                if not self._authed():
+                    return self._send({"error": "missing API key"}, 401)
+                return self._send({"data": [{"id": "mock-llm"}]})
+            return self._send({"error": "not found"}, 404)
+
+        def do_POST(self):
+            if not self.path.rstrip("/").endswith("/v1/chat/completions"):
+                return self._send({"error": "not found"}, 404)
+            n = int(self.headers.get("Content-Length", 0))
+            body = json.loads(self.rfile.read(n).decode("utf-8"))
+            KeyGate.LAST_BODY = body
+            if not self._authed():
+                return self._send(
+                    {"error": {"message": "invalid api key: 401"}}, 401)
+            return self._send({"id": "chatcmpl-gate", "object": "chat.completion",
+                               "choices": [{"message": {"role": "assistant",
+                                                       "content": "OK"},
+                                            "finish_reason": "stop"}]})
+
+    @classmethod
+    def start(cls):
+        cls._httpd = ThreadingHTTPServer(("127.0.0.1", 0), cls._H)
+        cls.PORT = cls._httpd.server_address[1]
+        threading.Thread(target=cls._httpd.serve_forever, daemon=True).start()
+        return cls
+
+    @classmethod
+    def base_url(cls):
+        return "http://127.0.0.1:%d/v1" % cls.PORT
+
+    @classmethod
+    def stop(cls):
+        if cls._httpd:
+            try:
+                cls._httpd.shutdown()
+                cls._httpd.server_close()
+            except Exception:
+                pass
+
+
 mock = mms.MockLLMServer().start()
+key = KeyGate.start()
 BAD_BASE = "http://127.0.0.1:1/v1"  # unreachable (port 1)
 
 TMP = Path(tempfile.mkdtemp(prefix="elt_llmservers_"))
@@ -31,7 +106,7 @@ db.DB_PATH = TMP / "test.db"           # temp DB, BEFORE app.main boots it
 
 import app.main as app_main             # noqa: F401  (boots init_db)
 from fastapi.testclient import TestClient
-from app import llm_servers
+from app import llm_servers, llm_client
 
 app = app_main.app
 
@@ -222,7 +297,114 @@ with TestClient(app) as client:
           r.status_code == 200 and r.json()["model_override"] is None
           and r.json()["default"]["model"] == "mock-llm", r.text[:200])
 
+
+    # ============================================================ profile options
+    # NOTE: the "no profiles" section above left the throwaway file corrupt —
+    # restore clean profiles (distinct mtime so the read-cache reloads) before
+    # exercising the options contract.
+    T2 = time.time() + 4000
+    write_profile_file({
+        "mock": {"name": "Mock LLM", "base_url": mock.base_url,
+                 "model": "mock-llm", "api_key": ""},
+        "bad": {"name": "Unreachable", "base_url": BAD_BASE,
+                "model": "nope", "api_key": ""},
+    }, "mock", T2)
+
+    # generic per-profile options: merged into the chat-completions body;
+    # model/messages/stream stay protected. Invalid options skip the profile.
+    T2b = time.time() + 4500
+    write_profile_file({
+        "mock": {"name": "Mock LLM", "base_url": mock.base_url,
+                 "model": "mock-llm", "api_key": "",
+                 "options": {"reasoning_effort": "none",
+                             "stream": False, "model": "hijack"}},
+        "bad": {"name": "Unreachable", "base_url": BAD_BASE,
+                "model": "nope", "api_key": ""},
+        "broken": {"name": "Broken", "base_url": mock.base_url,
+                   "model": "mock-llm", "api_key": "",
+                   "options": "not-a-dict"},
+    }, "mock", T2)
+
+    r = client.get("/api/jobs/llm-servers")
+    body = r.json()
+    check("GET: profile options surfaced, invalid-options profile skipped",
+          [s["id"] for s in body["servers"]] == ["mock", "bad"]
+          and body["servers"][0]["options"].get("reasoning_effort") == "none",
+          json.dumps(body.get("servers")))
+
+    # options merge into the chat body via the PROFILE path (no env override,
+    # so resolve() picks the file-default profile carrying the options);
+    # protected keys are NOT overridden by the options object.
+    mms.REQUEST_LOG.clear()
+    llm_client.chat([{"role": "user", "content": "ping"}],
+                    temperature=0.1, max_tokens=100, timeout=10)
+    lb = mms.REQUEST_LOG[-1] if mms.REQUEST_LOG else None
+    check("options merged into the request body",
+          lb is not None and lb.get("reasoning_effort") == "none",
+          json.dumps(lb) if lb else "no body captured")
+    check("model/messages/stream stay protected against options",
+          lb is not None and lb.get("model") == "mock-llm"
+          and lb.get("stream") is False and isinstance(lb.get("messages"), list),
+          json.dumps({k: lb.get(k) for k in ("model", "stream")} if lb else {}))
+
+    # env override carries options:{} (no profile options leak into env mode)
+    os.environ["BABELGRADE_LLM_BASE"] = key.base_url()
+    os.environ["BABELGRADE_LLM_MODEL"] = "mock-llm"
+    srv = llm_client._active_server()
+    check("env override carries options:{}", srv.get("options") == {},
+          json.dumps(srv.get("options")))
+    del os.environ["BABELGRADE_LLM_BASE"]
+    del os.environ["BABELGRADE_LLM_MODEL"]
+
+    # ------------------------------------------------------------- health auth
+    # A profile that REQUIRES a Bearer token: /api/health must authenticate
+    # (pre-fix it probed with an empty header -> ok:false even though chat works).
+    T3 = time.time() + 5000
+    write_profile_file({
+        "keygate": {"name": "Key Gate",
+                    "base_url": key.base_url(), "model": "mock-llm",
+                    "api_key": key.KEY},
+    }, "keygate", T3)
+    key.MODELS_AUTH_SEEN.clear()
+    r = client.get("/api/health")
+    llm = r.json().get("llm") or {}
+    check("/api/health authenticates a key-gated profile",
+          llm.get("ok") is True and llm.get("profile") == "keygate",
+          json.dumps(llm)[:200])
+    check("health probe carried the Authorization header",
+          key.MODELS_AUTH_SEEN
+          and key.MODELS_AUTH_SEEN[-1] == "Bearer " + key.KEY,
+          str(key.MODELS_AUTH_SEEN[-3:]))
+
+    # ------------------------------------------------------- HTTP error detail
+    # Wrong key on the active profile -> the client must surface the server's
+    # 401 detail (not a bare "HTTP Error 401: Unauthorized").
+    T4 = time.time() + 6000
+    write_profile_file({
+        "keygate": {"name": "Key Gate",
+                    "base_url": key.base_url(), "model": "mock-llm",
+                    "api_key": "wrong-key"},
+    }, "keygate", T4)
+    err = None
+    try:
+        llm_client.chat([{"role": "user", "content": "ping"}],
+                        temperature=0.1, max_tokens=100, timeout=10)
+    except Exception as e:
+        err = str(e)
+    check("chat surfaces the server's HTTP error detail",
+          err is not None and "invalid api key: 401" in err
+          and "HTTP 401" in err, str(err)[:200])
+
+    # restore the clean profiles (distinct mtime -> read-cache reload)
+    write_profile_file({
+        "mock": {"name": "Mock LLM", "base_url": mock.base_url,
+                 "model": "mock-llm", "api_key": ""},
+        "bad": {"name": "Unreachable", "base_url": BAD_BASE,
+                "model": "nope", "api_key": ""},
+    }, "mock", time.time() + 7000)
+
 mock.stop()
+key.stop()
 
 passed = sum(1 for _, ok in RESULTS if ok)
 print()

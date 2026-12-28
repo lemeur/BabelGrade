@@ -62,6 +62,7 @@ jobs:
                    test_db_migrations test_db_restore \
                    test_batch_eval_db test_batch_eval_matching \
                    test_batch_eval_endpoints test_llm_retry \
+                   test_llm_server_profiles test_llm_hardening \
                    test_session_sweep_throttle test_copy_header \
                    test_prompt_guardrails test_sanitize \
                    test_security_injection_e2e \

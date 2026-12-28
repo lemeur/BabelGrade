@@ -880,21 +880,47 @@ def parse_result(text: str) -> dict:
     """Parse the model reply into a structured dict.
 
     Returns {ok: bool, data: dict|None, raw: str, error: str|None}.
+
+    Schema contract (2026-12-28, review fix 2): the four REQUIRED_KEYS must be
+    present AND ``rubric_mapping`` must be a LIST of dicts. A mapping of the
+    wrong type (dict / string / number) is a schema violation -> the whole
+    reply is treated as unparseable (ok:False, raw shown), because downstream
+    ``validate_matrix`` / ``compute_attestation`` assume a list of dicts and
+    would otherwise crash on ``entry.get(...)``. Non-dict entries are dropped
+    (a stray scalar can't contribute a criterion). ``adjusted_points`` is
+    stripped from every entry: only the teacher endpoint
+    (routes_analyses) may set it, and it validates the value against the level
+    band — an LLM-emitted ``adjusted_points`` must not reach the stored matrix
+    (it could otherwise bypass that validation and skew the /120 score).
     """
     from . import llm_client
     data = llm_client.extract_json(text)
-    if isinstance(data, dict) and REQUIRED_KEYS.issubset(data.keys()):
-        # normalise
-        data.setdefault("strong_points", [])
-        data.setdefault("areas_for_improvement", [])
-        data.setdefault("fluency", {})
-        if data.get("versus_target") not in ("meets", "below", "above"):
-            data["versus_target"] = "n/a"
-        return {"ok": True, "data": data, "raw": text, "error": None}
-    # graceful fallback: treat whole thing as raw markdown
-    return {"ok": False, "data": None, "raw": text,
-            "error": "Model reply could not be parsed into the expected JSON schema; "
-                     "showing raw response instead."}
+    if not (isinstance(data, dict) and REQUIRED_KEYS.issubset(data.keys())):
+        # graceful fallback: treat whole thing as raw markdown
+        return {"ok": False, "data": None, "raw": text,
+                "error": "Model reply could not be parsed into the expected "
+                         "JSON schema; showing raw response instead."}
+    mapping = data.get("rubric_mapping")
+    if mapping is None:
+        data["rubric_mapping"] = []
+    elif not isinstance(mapping, list):
+        # wrong-typed mapping -> not a trustworthy structured result
+        return {"ok": False, "data": None, "raw": text,
+                "error": "Model reply has a malformed 'rubric_mapping' "
+                         "(expected a list); showing raw response instead."}
+    else:
+        # keep only dict entries, strip the teacher-only adjusted_points field
+        data["rubric_mapping"] = [
+            {k: v for k, v in entry.items() if k != "adjusted_points"}
+            for entry in mapping if isinstance(entry, dict)
+        ]
+    # normalise
+    data.setdefault("strong_points", [])
+    data.setdefault("areas_for_improvement", [])
+    data.setdefault("fluency", {})
+    if data.get("versus_target") not in ("meets", "below", "above"):
+        data["versus_target"] = "n/a"
+    return {"ok": True, "data": data, "raw": text, "error": None}
 
 
 def validate_matrix(data: dict, rubric: dict) -> list[str]:

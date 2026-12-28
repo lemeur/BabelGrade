@@ -165,6 +165,8 @@
       <div class="menu" id="menu-data-wrap">
         <button id="menu-data-btn" data-i18n-title="nav.dataTip">⚙ <span data-i18n="nav.data">Data</span></button>
         <div class="menu-list hide" id="menu-data">
+          <button data-act="ai" data-i18n="menu.ai">AI settings</button>
+          <hr>
           <button data-act="export" data-i18n="menu.export">Export students CSV</button>
           <button data-act="import" data-i18n="menu.import">Import students CSV</button>
           <button data-act="purge" data-i18n="menu.purge">Purge by classroom prefix</button>
@@ -798,6 +800,92 @@
     </div>
   </div>
 
+  <!-- ================= AI SETTINGS (LLM server + model + profile editing,
+       2026-12-28 — the two Jobs-view LLM selectors moved here; profiles are
+       no longer hand-edited JSON, the "Options" pairs of a profile (extra
+       OpenAI-compatible request fields, e.g. reasoning_effort) are edited
+       in #ai-prof-overlay) =================
+       #ai-overlay      — active server + model + profile list
+       #ai-prof-overlay — edit / create one profile (name, base_url, model,
+                          api_key, options key/value pairs) -->
+  <div id="ai-overlay" class="modal-overlay hide">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
+        <h3 style="margin:0" data-i18n="ai.title">AI settings</h3>
+        <button class="btn sm ghost" id="ai-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
+      <p class="muted" style="margin:8px 0 12px;font-size:13px" data-i18n="ai.help">The LLM server the background jobs use. The choice applies to the NEXT job — running jobs keep the server they started on.</p>
+
+      <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:12px">
+        <div style="flex:1 1 220px;min-width:180px">
+          <label style="font-size:13px" data-i18n="ai.server">LLM server</label>
+          <select id="ai-server" style="width:100%;max-width:320px;padding:5px 8px;margin-top:2px"></select>
+          <div id="ai-server-env-note" class="muted hide" style="font-size:12px;margin-top:4px" data-i18n="ai.serverEnvNote">Fixed by environment variables (BABELGRADE_LLM_*) — the server choice is locked.</div>
+        </div>
+        <div style="flex:1 1 180px;min-width:150px">
+          <label style="font-size:13px" data-i18n="ai.model">Model</label>
+          <select id="ai-model" style="width:100%;max-width:280px;padding:5px 8px;margin-top:2px"></select>
+          <div class="muted" style="font-size:12px;margin-top:4px" data-i18n="ai.modelNote">Empty = the profile's own model.</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <button class="btn sm ghost" id="ai-probe-btn" data-i18n="ai.probe">Check connection</button>
+          <button class="btn sm" id="ai-prof-new-btn" data-i18n="ai.profNew">＋ New server</button>
+        </div>
+      </div>
+      <div id="ai-probe-result" class="hide" style="margin-top:8px;font-size:13px"></div>
+
+      <div style="margin-top:14px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+          <b data-i18n="ai.profiles">Defined servers</b>
+          <span class="muted" style="font-size:12px" data-i18n="ai.profilesNote">Profiles are stored in the BabelGrade data folder (llm_servers.json).</span>
+        </div>
+        <div id="ai-prof-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="ai-prof-overlay" class="modal-overlay hide">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
+        <h3 style="margin:0" id="ai-prof-title">Edit server</h3>
+        <button class="btn sm ghost" id="ai-prof-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
+      <div style="margin-top:10px">
+        <label style="font-size:13px" data-i18n="ai.profId">Server ID</label>
+        <input type="text" id="ai-prof-id" style="width:100%;max-width:380px;padding:5px 8px;margin-top:2px" spellcheck="false">
+        <div class="muted" style="font-size:12px;margin-top:3px" data-i18n="ai.profIdNote">a-z 0-9 . _ - — stable identifier, shown in the selector.</div>
+      </div>
+      <div style="margin-top:10px">
+        <label style="font-size:13px" data-i18n="ai.profName">Display name</label>
+        <input type="text" id="ai-prof-name" style="width:100%;max-width:380px;padding:5px 8px;margin-top:2px">
+      </div>
+      <div style="margin-top:10px">
+        <label style="font-size:13px" data-i18n="ai.profBase">Server URL</label>
+        <input type="text" id="ai-prof-base" data-i18n-ph="ai.profBasePh" placeholder="http://192.168.1.29:8080/v1" style="width:100%;max-width:380px;padding:5px 8px;margin-top:2px" spellcheck="false">
+        <div class="muted" style="font-size:12px;margin-top:3px" data-i18n="ai.profBaseNote">OpenAI-compatible endpoint, ending with /v1.</div>
+      </div>
+      <div style="margin-top:10px">
+        <label style="font-size:13px" data-i18n="ai.profModel">Model ID</label>
+        <input type="text" id="ai-prof-model" style="width:100%;max-width:380px;padding:5px 8px;margin-top:2px" spellcheck="false">
+      </div>
+      <div style="margin-top:10px">
+        <label style="font-size:13px" data-i18n="ai.profKey">API key</label>
+        <input type="password" id="ai-prof-key" style="width:100%;max-width:380px;padding:5px 8px;margin-top:2px" autocomplete="off" spellcheck="false">
+        <div class="muted" style="font-size:12px;margin-top:3px" id="ai-prof-key-note"></div>
+      </div>
+      <div style="margin-top:12px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+          <b data-i18n="ai.opts">Request options</b>
+          <span class="muted" style="font-size:12px" data-i18n="ai.optsNote">Extra OpenAI-compatible request fields, passed through as-is (e.g. reasoning_effort: none). model / messages / stream are reserved.</span>
+        </div>
+        <div id="ai-prof-opts"></div>
+        <button class="btn sm ghost" id="ai-prof-opt-add" style="margin-top:6px" data-i18n="ai.optAdd">＋ Add option</button>
+      </div>
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn" id="ai-prof-save" data-i18n="ai.profSave">Save server</button>
+      </div>
+    </div>
+  </div>
 
   <!-- ================= STUDENT LEVEL EVOLUTION (Stats, 2026-10-12) ================= -->
   <section id="view-ststats" class="hide">
@@ -847,10 +935,6 @@
             <option value="1">1</option><option value="2">2</option>
             <option value="3">3</option><option value="4">4</option>
           </select>
-          <label style="font-size:13px" data-i18n="jobs.llm">LLM server</label>
-          <select id="jobs-llm-server" style="padding:4px 8px;max-width:260px"></select>
-          <label style="font-size:13px" data-i18n="jobs.model">Model</label>
-          <select id="jobs-llm-model" style="padding:4px 8px;max-width:220px"></select>
         </span>
       </div>
       <p class="muted" data-i18n="jobs.help" style="margin:8px 0 12px">Long processing (Whisper transcription, document extraction, AI analysis) runs as background jobs. Click a running or queued job to follow its live progress.</p>
