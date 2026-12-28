@@ -624,15 +624,19 @@ async function loadNoteBands(modalite){
     try{window.__NB[key]=await api(`/api/note-bands?modalite=${modalite}&classe=${classe}&track=${track}`);}catch(e){}
   }
 }
-/* bands are on the printed 0–20 note scale; find the band containing a note
-   (notes may carry halves, e.g. 5.5 — round to the nearest integer band). */
+/* Official /20 note -> attestation level (teacher rule 2026-12-28): the note
+   is compared against each band's official /20 range (b.n20), NOT against
+   the /120 band bounds — the two scales do not align 1:1 (e.g. comp première
+   LVA: /120 band 15-20 = /20 17-19, so a typed 15/20 sits in /120 band 13-14
+   -> A2). Notes may carry halves (5.5) — round to the nearest integer,
+   then match against the inclusive [lo, hi] /20 range. */
 function note20BandLevel(nb,note){
   if(!nb||!(nb.bands||[]).length||note==null||isNaN(note))return null;
   const v=Math.round(+note);
   for(const b of nb.bands){
-    if(v<(b.from!=null?b.from:0))continue;
-    if(b.to!=null && v>b.to)continue;
-    return {level:b.label,b};
+    const r=b.n20;
+    if(!r)continue;
+    if(v>=r[0]&&v<=r[r.length-1])return {level:b.label,b};
   }
   return {level:'?',b:nb.bands[nb.bands.length-1]};
 }
@@ -793,7 +797,10 @@ async function attPaintReport(root){
   if(meta)meta.innerHTML=`<span class="pill" style="background:#e0f2fe;color:#0369a1"><b>${esc(nb.vise||'—')}</b> ${t('rub.convVise')}</span>
     <span class="muted" style="margin-left:8px">${t('rub.convThr')} : ${esc(nb.thresholds||'')}</span>`;
   const cells=(nb.bands||[]).map(b=>{
-    const on=note!=null&&note>=b.from&&note<(b.to!=null?b.to+1:Infinity);
+    /* 2026-12-28: the typed /20 note highlights the band whose OFFICIAL /20
+       range (b.n20) contains it — the /120 bounds do not map 1:1 to /20. */
+    const r=b.n20;
+    const on=note!=null&&r&&note>=r[0]&&note<=r[r.length-1];
     const lbl=b.label?esc(b.label):'—';
     const star=b.verified?'':'*';
     return `<span class="n20-chip${on?' on':''}" title="${fmt(b)} ${esc(t('rub.convPts'))}"><span class="rng">${fmt(b)}</span><b class="lvl">${lbl}${star}</b></span>`;
@@ -801,9 +808,10 @@ async function attPaintReport(root){
   if(bb)bb.innerHTML=`<div class="n20-chips"><span class="muted" style="font-size:11.5px;margin:0 0 4px">${t('rub.convPts')}</span><div class="n20-chips-row">${cells}</div></div>`;
   /* official /20 note suggestion (B.O. conversion table) — driven by the /120
      SCORE, independent of the note field. Same rule as the backend
-     suggest_note20(): single note = min(score, 20) — the value printed in the
-     "Note sur 20" row of the official tables — plus the band interval
-     containing the score as reference. Placed BEFORE the note-field block
+     suggest_note20(): each /120 band carries its official /20 range (band.n20,
+     the fixed 8-column grid 0·1-4·5-7·8-10·11-13·14-16·17-19·20 of tibo's
+     B.O. tables) and the single note interpolates the score's position within
+     its band onto that range. Placed BEFORE the note-field block
      below (which returns early when the field is empty) so the suggestion
      shows even when the teacher hasn't typed a note yet. The Apply button is
      the only write path: the note field is NEVER auto-filled (Tibo's rule). */
@@ -849,12 +857,25 @@ function n20PaintSug(n20, score, modalite){
     if(score>=lo&&(hi==null||score<=hi)){band=b;break;}
   }
   if(!band){sugEl.innerHTML='';return;}
-  const note=Math.min(score,20);
-  const bMin=Math.min(band.from!=null?band.from:0,20);
-  const bMax=band.to!=null?Math.min(band.to,20):20;
   const lvl=band.label?esc(band.label):'—';
   const star=band.verified===false?'*':'';
-  const rangeTxt=(bMin===bMax)?`${bMin}/20`:`${bMin}–${bMax}/20`;
+  /* Official /20 range of the band (tibo's B.O. tables, 2026-12-28) — the
+     reference plage, e.g. comp première LVA 15-20 -> 17-19/20. */
+  const r=(band.n20&&band.n20.length)?band.n20:null;
+  const rangeTxt=r?((r[0]===r[r.length-1])?`${r[0]}/20`:`${r[0]}–${r[r.length-1]}/20`):'';
+  /* Single indicative note = SAME rule as the backend suggest_note20():
+     the score's position inside its /120 band mapped onto the band's official
+     /20 range (interpolated, clamped, rounded). Open-ended band -> its /20
+     range's top. The Apply button is the only write path: the note field is
+     NEVER auto-filled (Tibo's rule). */
+  let note;
+  if(r){
+    if(band.to==null||band.to===band.from){note=r[r.length-1];}
+    else{
+      const frac=Math.min(1,Math.max(0,(score-(band.from||0))/(band.to-(band.from||0))));
+      note=Math.round(r[0]+frac*(r[r.length-1]-r[0]));
+    }
+  }else{note=Math.min(score,20);} /* no /20 range on this band: legacy cap */
   sugEl.innerHTML=`<div class="n20-sug-row">
     <span class="n20-sug-lbl">${esc(t('rep.noteSugTitle'))}</span>
     <span class="n20-sug-note">${note}/20</span>

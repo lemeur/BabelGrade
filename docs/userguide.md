@@ -231,12 +231,16 @@ niveau réinitialise les points aux valeurs officielles.
 **Note sur 20.** Le repli « Note sur 20 » du rapport (légende 3) se remplit
 depuis le sujet si celui-ci a déclaré une **grille de note** (voie
 LVA/LVB × Seconde/Première/Terminale, voir § 9.1) : le panneau propose une
-**« Indication issue du tableau de conversion »** — une note /20, la bande
-correspondante et le niveau du tableau, calculées à partir de votre score
-/120. L'indication est une suggestion d'approche, pas une conversion
+**« Indication issue du tableau de conversion »** — la plage /20 officielle
+de la bande contenant votre score /120 (ex. 15/120, première LVA → plage
+**17–19/20**, bande B1) et une note indicative interpolée dans cette plage
+(**17/20** dans l'exemple), le tout calculé à partir de votre score /120.
+L'indication est une suggestion d'approche, pas une conversion
 automatique : le bouton **Appliquer** est le seul chemin qui remplit le
 champ (il n'est jamais pré-rempli tout seul), et le tableau officiel
-reste affiché pour que vous fassiez le lien vous-même.
+reste affiché pour que vous fassiez le lien vous-même. Si vous saisissez
+une note /20, la pastille comparée au niveau de l'app suit la plage /20
+officielle de la bande (ex. 15/20 → A2 pour la grille première LVA).
 
 ### 5.2 Après une évaluation enseignant (Évaluer d'abord)
 

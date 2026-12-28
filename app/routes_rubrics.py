@@ -52,9 +52,10 @@ def get_note_bands(modalite: str = "", classe: str = "", track: str = ""):
     """Official conversion-table reference (note sur 20 -> attestation).
 
     Bands are in "points score" units (comprehension /90, expression /120),
-    each mapping to a CEFR level; the tables also print a "Note sur 20"
-    reference row. The app does NOT grade off these — they are a teacher
-    reference to cross-check against the official document. `verified`
+    each mapping to a CEFR level AND to its official "Note sur 20" range
+    (`n20`, tibo's B.O. transcription 2026-12-28: the /20 row is a per-band
+    range, NOT a linear scale). The app does NOT grade off these — they are a
+    teacher reference to cross-check against the official document. `verified`
     marks bands whose level label is explicitly printed in the document.
     """
     if not (modalite and classe and track):
@@ -75,11 +76,14 @@ def get_note_suggest(score: float = -1, modalite: str = "", classe: str = "",
                      track: str = ""):
     """Official /20 note suggestion for a given attestation score.
 
-    Basis: the B.O. "Note sur 20" row printed under the conversion tables is
-    the score capped at 20 (verified cell by cell against the official PDF,
-    2026-12-21). The suggestion carries both that single official note AND
-    the official band interval containing the score (the printed table's
-    uncertainty), so the teacher sees a range tied to the official grid.
+    Rule (teacher, 2026-12-28): each /120 band carries its official "Note sur
+    20" range (`n20`, positionally aligned on the fixed 8-column grid
+    0 · 1-4 · 5-7 · 8-10 · 11-13 · 14-16 · 17-19 · 20). The suggestion carries
+    that official range AND a single indicative note, the score's position
+    within its /120 band interpolated onto the band's /20 range (clamped,
+    rounded). E.g. comprehension première LVA, 15/120 -> band 15-20 (B1) ->
+    /20 [17, 18, 19] -> note 17/20. The typed /20 note is compared against
+    these ranges on the client, not against the /120 bounds.
 
     The app NEVER auto-fills the note field — this is a suggestion the
     teacher may apply or ignore.
