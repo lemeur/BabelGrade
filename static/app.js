@@ -921,6 +921,7 @@ document.addEventListener('click',e=>{
 menuData.addEventListener('click',async e=>{
   const act=e.target.dataset.act;if(!act)return;
   menuData.classList.add('hide');
+  if(act==='ai'){openAiSettings();return;}
   if(act==='export'){window.open('/api/students/csv','_blank');return;}
   if(act==='import'){$('#menu-import-file').click();return;}
   if(act==='purge'){openStudentPurge();return;}
@@ -5448,31 +5449,59 @@ async function loadJobs(){
     JOBS.list=r.jobs;JOBS.counts=r.counts;
     $('#jobs-max-workers').value=String(r.max_workers||1);
     renderJobs();
-    loadJobsLLM();
   }catch(e){}
 }
-async function loadJobsLLM(){
-  const sel=$('#jobs-llm-server'), msel=$('#jobs-llm-model');
-  if(!sel)return;
+
+/* ---------------- AI settings modal (2026-12-28) ----------------
+   The two LLM selectors that used to live in the Jobs view now live in
+   this modal (menu ⚙ Paramètres → "AI settings"): server + model
+   (db.settings, same APIs as before) plus the profile file itself —
+   create/edit/delete profiles including their "options" pairs (extra
+   OpenAI-compatible request fields, the 2026-12-28 per-profile options
+   feature). No restart: the worker re-reads the file on every LLM call. */
+const AI_SETTINGS={env:false,active:null,servers:[]};
+function openAiSettings(){
+  $('#ai-overlay').classList.remove('hide');
+  aiLoad();
+}
+function closeAiSettings(){
+  $('#ai-overlay').classList.add('hide');
+  if(!$('#ai-prof-overlay').classList.contains('hide'))closeAiProf();
+}
+async function aiLoad(){
+  const sel=$('#ai-server'), msel=$('#ai-model');
   let data;
   try{data=await api('/api/jobs/llm-servers');}catch(e){return;}
   const servers=data.servers||[];
   const active=data.default||{};
-  const override=data.model_override||'';
+  const override=data.model_override||null;
+  AI_SETTINGS.env=data.env_overridden===true;
+  AI_SETTINGS.active=active;
+  AI_SETTINGS.servers=servers;
+  const envNote=$('#ai-server-env-note');
+  envNote.classList.toggle('hide',!AI_SETTINGS.env);
   const fillModels=async()=>{
-    if(!msel)return;
     msel.innerHTML='';
+    // probe the server the select currently points at (sel.value mirrors the
+    // API's active server, kept in sync by the change handler).
+    const curId=sel.value||active.id;
     let ids=[];
     try{
-      const p=await api(active.id?'/api/jobs/llm-servers/'+encodeURIComponent(active.id)+'/probe':'/api/jobs/llm-servers/probe',{method:'POST'});
+      const p=await api(curId?'/api/jobs/llm-servers/'+encodeURIComponent(curId)+'/probe':'/api/jobs/llm-servers/probe',{method:'POST'});
       ids=(p&&p.models)||[];
     }catch(e){ids=[];}
+    // "the profile's own model" = clear the global override.
+    const ov=document.createElement('option');
+    ov.value='';
+    ov.textContent=t('ai.modelProfile');
+    msel.appendChild(ov);
     if(!ids.length){
-      const o=document.createElement('option');
-      o.value=active.model||'';
-      o.textContent=active.model||t('jobs.model.builtin');
-      msel.appendChild(o);
-      msel.title=(active.base_url||'');
+      if(active.model){
+        const o=document.createElement('option');
+        o.value=active.model;o.textContent=active.model+' (∅)';
+        msel.appendChild(o);
+      }
+      msel.value=override?active.model:'';
       return;
     }
     ids.forEach(id=>{
@@ -5485,33 +5514,165 @@ async function loadJobsLLM(){
       const o=document.createElement('option');
       o.value=active.model;o.textContent=active.model+' (∅)';msel.appendChild(o);
     }
-    msel.value=active.model||'';
+    // the select shows the GLOBAL OVERRIDE — when the active model is just
+    // the profile's own model, the select points at the "profile default"
+    // row, not at the model id.
+    msel.value=override?active.model:'';
   };
   sel.innerHTML='';
   if(!servers.length){
-    sel.innerHTML=`<option value="">${esc(active.name||t('jobs.llm.builtin'))}</option>`;
-    sel.disabled=true;sel.title=active.base_url||'';
-    if(msel){msel.innerHTML='';msel.disabled=true;}
-    return;
-  }
-  sel.disabled=data.env_overridden===true;
-  if(msel)msel.disabled=data.env_overridden===true;
-  servers.forEach(s=>{
     const o=document.createElement('option');
-    o.value=s.id;
-    o.textContent=(s.is_active?'✓ ':'')+s.name;
-    o.title=s.base_url+' · '+s.model;
+    o.value='';o.textContent=active.name||t('ai.serverBuiltin');
     sel.appendChild(o);
-  });
-  // prefer the in-app default (source==='setting' or file-default); the API
-  // reports the EFFECTIVE active server, so select its id when it exists.
-  sel.value=(servers.find(s=>s.is_active)||{}).id||active.id||'';
-  if(data.env_overridden){
-    sel.title=t('jobs.llm.env')+' ('+(active.base_url||'')+')';
-    if(msel)msel.title=t('jobs.model.env');
+    sel.disabled=true;sel.title=active.base_url||'';
+  }else{
+    servers.forEach(s=>{
+      const o=document.createElement('option');
+      o.value=s.id;
+      o.textContent=(s.is_active?'✓ ':'')+s.name;
+      o.title=s.base_url+' · '+s.model;
+      sel.appendChild(o);
+    });
+    // prefer the in-app default (source==='setting' or file-default); the API
+    // reports the EFFECTIVE active server, so select its id when it exists.
+    sel.value=(servers.find(s=>s.is_active)||{}).id||active.id||'';
   }
+  sel.disabled=AI_SETTINGS.env;
+  msel.disabled=AI_SETTINGS.env;
+  if(AI_SETTINGS.env){
+    sel.title=t('ai.serverEnvNote');
+    msel.title=t('ai.modelEnvNote');
+  }
+  aiRenderProfiles(servers);
   await fillModels();
 }
+function aiRenderProfiles(servers){
+  const box=$('#ai-prof-list');
+  if(!servers.length){
+    box.innerHTML='<div class="muted" style="font-size:13px">'+esc(t('ai.profilesEmpty'))+'</div>';
+    return;
+  }
+  box.innerHTML='<div style="display:flex;flex-direction:column;gap:8px">'+servers.map(s=>{
+    const opts=(s.options||{});
+    const optLine=Object.keys(opts).length
+      ?'<div class="muted" style="font-size:12px;margin-top:2px">'+esc(t('ai.optsLabel')+' '+Object.entries(opts).map(([k,v])=>k+'='+esc(String(v))).join(' · '))+'</div>'
+      :'';
+    const keyBadge=s.has_api_key?'<span class="pill muted" style="margin-left:6px;font-size:11px">'+esc(t('ai.keySet'))+'</span>':'';
+    return '<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
+      +'<div style="flex:1;min-width:160px">'
+      +'<b>'+esc(s.name)+'</b>'+keyBadge
+      +'<div class="muted" style="font-size:12px;margin-top:1px">'+esc(s.id)+' · '+esc(s.base_url)+' · '+esc(s.model)+'</div>'
+      +optLine+'</div>'
+      +'<div style="display:flex;gap:6px;margin-left:auto">'
+      +'<button class="btn sm ghost" data-ai-prof-edit="'+esc(s.id)+'" data-i18n-title="ai.profEdit">'+esc(t('ai.profEdit'))+'</button>'
+      +'<button class="btn sm ghost" data-ai-prof-del="'+esc(s.id)+'" data-i18n-title="ai.profDel" style="color:var(--err)">✕</button>'
+      +'</div></div>';
+  }).join('')+'</div>';
+}
+$('#ai-prof-list').addEventListener('click',async e=>{
+  const ed=e.target.closest('[data-ai-prof-edit]');
+  if(ed){openAiProfEditor(ed.dataset.aiProfEdit);return;}
+  const dl=e.target.closest('[data-ai-prof-del]');
+  if(dl){
+    const pid=dl.dataset.aiProfDel;
+    if(!confirm(t('ai.profDelConfirm').replace('{id}',pid)))return;
+    try{
+      const r=await api('/api/jobs/llm-servers/'+encodeURIComponent(pid),{method:'DELETE'});
+      toast('✓ '+t('ai.profDelToast'),3000);
+      await aiLoadFrom(r);
+    }catch(err){toast(t('ai.err')+' — '+err.message,5000);}
+  }
+});
+/* apply a save/delete API response (carries default + servers) without a
+   fresh GET. */
+async function aiLoadFrom(r){
+  AI_SETTINGS.active=(r&&r.default)||AI_SETTINGS.active;
+  const servers=(r&&r.servers)||[];
+  AI_SETTINGS.servers=servers;
+  aiRenderProfiles(servers);
+  const sel=$('#ai-server');
+  // keep the option set in sync with the file (new/removed profiles).
+  const cur=sel.value;
+  sel.innerHTML='';
+  servers.forEach(s=>{
+    const o=document.createElement('option');
+    o.value=s.id;o.textContent=(s.is_active?'✓ ':'')+s.name;
+    o.title=s.base_url+' · '+s.model;sel.appendChild(o);
+  });
+  sel.value=servers.some(s=>s.id===cur)?cur:((servers.find(s=>s.is_active)||{}).id||'');
+  const p=await fetch('/api/jobs/llm-servers');
+  const d=await p.json();
+  AI_SETTINGS.env=d.env_overridden===true;
+  sel.disabled=AI_SETTINGS.env;$('#ai-model').disabled=AI_SETTINGS.env;
+  $('#ai-server-env-note').classList.toggle('hide',!AI_SETTINGS.env);
+}
+
+/* --- profile editor (create / edit one profile incl. its options) --- */
+const AI_PROF={editing:null,opts:[]}; // opts: [{k,v}] strings; parsed on save
+function aiOptRowHtml(k,v){
+  return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">'
+    +'<input type="text" class="ai-opt-k" value="'+esc(k)+'" placeholder="'+esc(t('ai.optKeyPh'))+'" style="width:40%;min-width:90px;padding:5px 8px" spellcheck="false">'
+    +'<input type="text" class="ai-opt-v" value="'+esc(v)+'" placeholder="'+esc(t('ai.optValPh'))+'" style="flex:1;min-width:90px;padding:5px 8px" spellcheck="false">'
+    +'<button class="btn sm ghost ai-opt-del" title="'+esc(t('ai.optDel'))+'" style="color:var(--err)">✕</button></div>';
+}
+function aiOptParse(v){
+  const s=(v||'').trim();
+  if(s==='true')return true;
+  if(s==='false')return false;
+  if(s!==''&&s!=='-'&&!isNaN(Number(s)))return Number(s);
+  return s;
+}
+function openAiProfEditor(pid){
+  const servers=AI_SETTINGS.servers||[];
+  const prof=pid?servers.find(s=>s.id===pid):null;
+  AI_PROF.editing=pid||null;
+  $('#ai-prof-overlay').classList.remove('hide');
+  $('#ai-prof-title').textContent=t(prof?'ai.profEditTitle':'ai.profNewTitle');
+  $('#ai-prof-id').value=prof?prof.id:'';
+  $('#ai-prof-id').disabled=!!prof;
+  $('#ai-prof-name').value=prof?prof.name:'';
+  $('#ai-prof-base').value=prof?prof.base_url:'';
+  $('#ai-prof-model').value=prof?prof.model:'';
+  $('#ai-prof-key').value='';
+  $('#ai-prof-key-note').textContent=t(prof
+    ?(prof.has_api_key?'ai.keyNoteKept':'ai.keyNoteNone')
+    :'ai.keyNoteNew');
+  AI_PROF.opts=prof?Object.entries(prof.options||{}).map(([k,v])=>({k,v:String(v)})):[];
+  aiRenderOptRows();
+  $('#ai-prof-name').focus();
+}
+function closeAiProf(){$('#ai-prof-overlay').classList.add('hide');}
+function aiRenderOptRows(){
+  $('#ai-prof-opts').innerHTML=AI_PROF.opts.length
+    ?AI_PROF.opts.map(o=>aiOptRowHtml(o.k,o.v)).join('')
+    :'<div class="muted" style="font-size:12px">'+esc(t('ai.optsEmpty'))+'</div>';
+  // sync the state back as the teacher types (the inputs are re-painted from
+  // AI_PROF.opts, so every change must be captured on input).
+  const rows=$('#ai-prof-opts').querySelectorAll('.ai-opt-k');
+  rows.forEach((kEl,i)=>{
+    const k=AI_PROF.opts[i];if(!k)return;
+    const vEl=kEl.nextElementSibling;
+    kEl.addEventListener('input',()=>{k.k=kEl.value;});
+    if(vEl)vEl.addEventListener('input',()=>{k.v=vEl.value;});
+  });
+}
+$('#ai-prof-opt-add').addEventListener('click',()=>{
+  AI_PROF.opts.push({k:'',v:''});
+  aiRenderOptRows();
+  const rows=$('#ai-prof-opts').querySelectorAll('.ai-opt-k');
+  if(rows.length)rows[rows.length-1].focus();
+});
+$('#ai-prof-opts').addEventListener('click',e=>{
+  const del=e.target.closest('.ai-opt-del');
+  if(!del)return;
+  const row=del.parentElement; // the flex row of this pair
+  const keys=[...$('#ai-prof-opts').querySelectorAll('.ai-opt-k')];
+  const idx=keys.indexOf(row.querySelector('.ai-opt-k'));
+  if(idx<0)return;
+  AI_PROF.opts.splice(idx,1);
+  aiRenderOptRows();
+});
+
 function docExtractAid(j){
   const p=j.payload||{};
   return (p&&p.assignment_id!=null)?p.assignment_id:null;
@@ -5890,23 +6051,79 @@ $('#jobs-max-workers').addEventListener('change',async e=>{
     toast('✓ '+t('jobs.workers')+': '+e.target.value,3000);}
   catch(err){toast('Settings: '+err.message,5000);}
 });
-$('#jobs-llm-server').addEventListener('change',async e=>{
+
+/* AI settings modal — wiring (2026-12-28): the server/model selects moved
+   out of the Jobs view (the old #jobs-llm-server / #jobs-llm-model
+   listeners were removed with the selects). */
+$('#ai-cancel').addEventListener('click',closeAiSettings);
+$('#ai-overlay').addEventListener('click',e=>{if(e.target===$('#ai-overlay'))closeAiSettings();});
+$('#ai-server').addEventListener('change',async e=>{
   const sel=e.target;
   try{
     await api('/api/jobs/llm-servers',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({default:sel.value||null})});
-    toast('✓ '+t('jobs.llm')+': '+esc(sel.options[sel.selectedIndex].textContent.replace('✓ ','')),3000);
-    await loadJobsLLM();
-  }catch(err){toast(t('jobs.llm')+' — '+err.message,5000);}
+    toast('✓ '+t('ai.server')+': '+esc(sel.options[sel.selectedIndex].textContent.replace('✓ ','')),3000);
+    await aiLoad();
+  }catch(err){toast(t('ai.server')+' — '+err.message,5000);}
 });
-$('#jobs-llm-model').addEventListener('change',async e=>{
+$('#ai-model').addEventListener('change',async e=>{
   const sel=e.target;
   try{
     await api('/api/jobs/llm-servers/model',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({model:sel.value||null})});
-    toast('✓ '+t('jobs.model')+': '+esc(sel.value||t('jobs.model.profile')),3000);
-    await loadJobsLLM();
-  }catch(err){toast(t('jobs.model')+' — '+err.message,5000);}
+    toast('✓ '+t('ai.model')+': '+(esc(sel.value)||t('ai.modelProfile')),3000);
+    await aiLoad();
+  }catch(err){toast(t('ai.model')+' — '+err.message,5000);}
+});
+$('#ai-probe-btn').addEventListener('click',async()=>{
+  const box=$('#ai-probe-result');
+  box.classList.remove('hide');
+  box.textContent='…';
+  let p;
+  try{
+    const activeId=$('#ai-server').value;
+    p=await api(activeId?'/api/jobs/llm-servers/'+encodeURIComponent(activeId)+'/probe':'/api/jobs/llm-servers/probe',{method:'POST'});
+  }catch(err){box.textContent='✕ '+err.message;return;}
+  if(p&&p.ok){
+    const n=(p.models||[]).length;
+    box.innerHTML='✓ '+esc(t('ai.probeOk'))+' — '+n+' '+esc(t('ai.probeModels'))
+      +((p.models&&p.models.length<=8)?' ('+p.models.map(esc).join(', ')+')':'');
+  }else{
+    box.innerHTML='✕ '+esc((p&&p.error)||'?')+' — '+esc((p&&p.base_url)||'');
+  }
+});
+$('#ai-prof-new-btn').addEventListener('click',()=>openAiProfEditor(null));
+$('#ai-prof-cancel').addEventListener('click',closeAiProf);
+$('#ai-prof-overlay').addEventListener('click',e=>{if(e.target===$('#ai-prof-overlay'))closeAiProf();});
+$('#ai-prof-save').addEventListener('click',async()=>{
+  const pid=$('#ai-prof-id').value.trim();
+  const name=$('#ai-prof-name').value.trim();
+  const base=$('#ai-prof-base').value.trim();
+  const model=$('#ai-prof-model').value.trim();
+  const key=$('#ai-prof-key').value;
+  const opts={};
+  for(const o of AI_PROF.opts){
+    const k=(o.k||'').trim();
+    if(!k&&!String(o.v||'').trim())continue;
+    if(!k){toast(t('ai.optKeyEmpty'),5000);return;}
+    if(k in opts){toast(t('ai.optDup').replace('{k}',k),5000);return;}
+    opts[k]=aiOptParse(o.v);
+  }
+  const body={name:name||pid,base_url:base,model,api_key:key||null,options:opts};
+  if(!AI_PROF.editing&&pid===''){toast(t('ai.optKeyEmpty'),5000);return;}
+  try{
+    const r=await api('/api/jobs/llm-servers/'+encodeURIComponent(pid),
+      {method:'PUT',headers:{'Content-Type':'application/json'},
+       body:JSON.stringify(body)});
+    toast('✓ '+t('ai.profSaved'),3000);
+    closeAiProf();
+    await aiLoadFrom(r);
+  }catch(err){toast(t('ai.err')+' — '+err.message,6000);}
+});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  if(!$('#ai-prof-overlay').classList.contains('hide')){closeAiProf();return;}
+  if(!$('#ai-overlay').classList.contains('hide'))closeAiSettings();
 });
 
 

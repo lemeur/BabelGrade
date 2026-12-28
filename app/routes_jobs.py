@@ -77,6 +77,47 @@ def probe_llm_server(profile_id: str):
     check for the Jobs view without enqueuing a real job."""
     return llm_servers.health(profile_id)
 
+
+@router.put("/api/jobs/llm-servers/{profile_id}")
+def save_llm_server_profile(profile_id: str, payload: dict):
+    """Create or update ONE LLM server profile in the profile file
+    (Settings UI, 2026-12-28). Body: {name, base_url, model,
+    api_key?, clear_api_key?, options?}. api_key omitted/"" = keep the
+    stored key; clear_api_key=true = wipe it. The file is rewritten
+    atomically and re-read on the next LLM call — no restart."""
+    p = payload or {}
+    if not isinstance(p.get("name"), str):
+        raise HTTPException(422, "name must be a string")
+    if not isinstance(p.get("base_url"), str):
+        raise HTTPException(422, "base_url must be a string")
+    if not isinstance(p.get("model"), str):
+        raise HTTPException(422, "model must be a string")
+    api_key = p.get("api_key")
+    if api_key is not None and not isinstance(api_key, str):
+        raise HTTPException(422, "api_key must be a string")
+    options = p.get("options")
+    try:
+        return llm_servers.save_profile(
+            profile_id,
+            name=p["name"], base_url=p["base_url"], model=p["model"],
+            api_key=(api_key if api_key is not None else None),
+            clear_api_key=bool(p.get("clear_api_key")),
+            options=(options if isinstance(options, dict) else {}),
+        )
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.delete("/api/jobs/llm-servers/{profile_id}")
+def delete_llm_server_profile(profile_id: str):
+    """Remove ONE LLM server profile (Settings UI, 2026-12-28). If it was
+    the in-app active choice, the override is cleared (workers fall back
+    to the file default / first profile)."""
+    try:
+        return llm_servers.delete_profile(profile_id)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+
 @router.get("/api/jobs/{job_id}")
 def get_job(job_id: int):
     j = db.job_get(job_id)

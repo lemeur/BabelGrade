@@ -1,15 +1,22 @@
-"""Live E2E: LLM server + model selectors in the Jobs view (2026-12-09).
+"""Live E2E: AI settings modal — LLM server + model + profile editing
+(2026-12-28; the two selectors that used to live in the Jobs view moved to
+the ⚙ Paramètres menu → "Paramètres IA" modal, which now ALSO edits the
+profile file incl. the per-profile "options" pairs).
 
-Pure UI test — no job is enqueued, no LLM call is made beyond the
-/v1/models probe of the ACTIVE server.
+Pure UI test — no job is enqueued; LLM traffic is limited to the /v1/models
+probes of the servers involved.
 
 Verifies:
-  1. Both selectors (#jobs-llm-server, #jobs-llm-model) render.
-  2. The model selector is populated from the active server's /v1/models.
-  3. Picking a model POSTs /api/jobs/llm-servers/model and the toast
-     confirms; the API reflects the override.
-  4. Switching the server re-probes and re-populates the model selector.
-  5. Picking the profile's own model clears the override.
+  1. The Jobs view no longer exposes #jobs-llm-server / #jobs-llm-model.
+  2. The ⚙ Paramètres menu opens and exposes the "Paramètres IA" entry.
+  3. The modal renders both selects; the model select is populated from
+     the active server's /v1/models (+ a "profile default" row).
+  4. Picking a model POSTs /api/jobs/llm-servers/model; the API reflects
+     the override; picking "the profile's own model" clears it.
+  5. Switching the active server re-probes and re-populates the model
+     select (when ≥2 profiles are defined).
+  6. Creating a profile with an options pair persists it (API + file
+     list), and deleting it removes it again.
 
 Run:  /home/tibo/.cache/pwvenv/bin/python tests/test_llm_model_selector_ui.py
 """
@@ -44,31 +51,39 @@ with sync_playwright() as pw:
     pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
     login(pg)
 
-    # open Jobs view
+    # API calls through the BROWSER context (shares the session cookie —
+    # bare urllib would 401 on the auth-gated endpoints).
+    def get_json(path):
+        return pg.request.get(BASE + path, timeout=30_000).json()
+
+    # 1. Jobs view: the LLM selectors are GONE (moved to the AI settings
+    #    modal). The simultaneous-jobs select stays.
     pg.evaluate("navGo('jobs')")
-    pg.wait_for_selector("#jobs-llm-server", state="visible", timeout=8000)
-    pg.wait_for_selector("#jobs-llm-model", state="visible", timeout=8000)
-    check("both selectors render", True)
+    pg.wait_for_selector("#jobs", state="visible", timeout=8000)
+    check("Jobs view: #jobs-llm-server removed",
+          pg.locator("#jobs-llm-server").count() == 0)
+    check("Jobs view: #jobs-llm-model removed",
+          pg.locator("#jobs-llm-model").count() == 0)
+    check("Jobs view: simultaneous-jobs select kept",
+          pg.locator("#jobs-max-workers").count() == 1)
 
-    # no page errors so far
-    check("no page errors after open", not errors, "; ".join(errors[:3]))
+    # 2. open the modal: ⚙ Paramètres menu → « Paramètres IA »
+    pg.click("#menu-data-btn")
+    pg.wait_for_selector("#menu-data:not(.hide)", timeout=5000)
+    check("menu shows the Paramètres IA entry",
+          pg.locator("#menu-data [data-act=ai]").count() == 1)
+    pg.click("#menu-data [data-act=ai]")
+    pg.wait_for_selector("#ai-overlay:not(.hide)", timeout=5000)
+    check("modal opens", True)
 
-    # Both <select>s are STATIC HTML (visible immediately on entry), but the
-    # model selector is only populated once loadJobsLLM() runs its POST /probe
-    # of the ACTIVE server. That probe hits the remote LLM box, whose latency
-    # varies (sometimes >1s) — so waiting for the element to be "visible" is
-    # NOT enough. Wait until the model selector actually has >=1 option.
-    # (2026-12-10: without this the initial-state checks read an empty
-    # selector -> flaky failures on the first run of the suite.)
+    # 3. both selects render + populate (the model select waits on the
+    #    active server's /v1/models probe — remote latency up to a few s).
     pg.wait_for_function(
-        "() => document.querySelector('#jobs-llm-model').options.length >= 1",
-        timeout=30000,
-    )
-
-    # capture the initial state of both selectors
+        "() => document.querySelector('#ai-model').options.length >= 1",
+        timeout=30000)
     state0 = pg.evaluate("""() => {
-      const s = document.querySelector('#jobs-llm-server');
-      const m = document.querySelector('#jobs-llm-model');
+      const s = document.querySelector('#ai-server');
+      const m = document.querySelector('#ai-model');
       return {
         server_options: [...s.options].map(o=>o.value),
         server_value: s.value,
@@ -80,103 +95,138 @@ with sync_playwright() as pw:
     }""")
     check("server selector has ≥1 option",
           len(state0["server_options"]) >= 1, str(state0["server_options"]))
-    check("model selector has ≥1 option",
-          len(state0["model_options"]) >= 1, str(state0["model_options"]))
+    check("model selector has the 'profile default' row (value '')",
+          "" in state0["model_options"], str(state0["model_options"]))
+    check("model selector has ≥2 options (profile row + ≥1 model)",
+          len(state0["model_options"]) >= 2, str(state0["model_options"]))
     check("neither selector is disabled",
           not state0["server_disabled"] and not state0["model_disabled"],
           f"server={state0['server_disabled']} model={state0['model_disabled']}")
 
-    # find a model different from the current one to switch to
-    api = pg.request
-    data0 = api.get(BASE + "/api/jobs/llm-servers").json()
-    default0 = data0["default"]
+    data0 = get_json("/api/jobs/llm-servers")
     override0 = data0["model_override"]
-    check("API initial model_override matches UI value",
-          (override0 or default0["model"]) == state0["model_value"],
-          f"api={override0 or default0['model']} ui={state0['model_value']}")
+    active0 = data0["default"]
+    # the UI model select mirrors the GLOBAL OVERRIDE: empty = the
+    # profile's own model.
+    check("UI model select mirrors the API override",
+          state0["model_value"] == (override0 or ""),
+          f"ui={state0['model_value']} api={override0}")
 
-    # pick a different model if available; otherwise the current one
-    alt = next((m for m in state0["model_options"]
-                if m != state0["model_value"]), None)
-    check("at least one alternate model available OR only one model served",
-          alt is not None or len(state0["model_options"]) == 1,
-          f"model_options={state0['model_options']}")
-
-    # switch the active server to another profile, verify the model list
-    # re-probes and repopulates (skip if only one server is defined)
-    other_servers = [s for s in state0["server_options"]
-                     if s != state0["server_value"]]
-    if other_servers:
-        target_server = other_servers[0]
-        pg.select_option("#jobs-llm-server", target_server)
-        # The change handler re-runs loadJobsLLM(): it clears the model
-        # selector (msel.innerHTML='') then re-probes the NEW server, which
-        # can take >300ms on the remote box. Read the target model from the
-        # API and wait for the UI to settle on exactly that value, so the
-        # state1 read below is deterministic (no stale-options / mid-reprobe
-        # race, same family as the initial-populate fix above).
-        data1 = api.get(BASE + "/api/jobs/llm-servers").json()
-        new_model = data1["default"]["model"]
-        pg.wait_for_function(
-            "(v) => document.querySelector('#jobs-llm-model').value === v",
-            arg=new_model, timeout=30000,
-        )
-        state1 = pg.evaluate("""() => ({
-          server_value: document.querySelector('#jobs-llm-server').value,
-          model_options: [...document.querySelector('#jobs-llm-model')
-                          .options].map(o=>o.value),
-        })""")
-        check("switching server updates the active id",
-              state1["server_value"] == target_server,
-              f"ui={state1['server_value']} expected={target_server}")
-        check("API reflects the new active server",
-              data1["default"]["id"] == target_server,
-              f"api={data1['default']['id']}")
-        check("model selector re-populated after server switch",
-              len(state1["model_options"]) >= 1,
-              str(state1["model_options"]))
-        # switch back to the original server; wait for the re-probe to
-        # settle on the original model so the `alt` block below (which picks
-        # from state0's original-server model list) is deterministic.
-        pg.select_option("#jobs-llm-server", state0["server_value"])
-        orig_model = api.get(BASE + "/api/jobs/llm-servers").json()["default"]["model"]
-        pg.wait_for_function(
-            "(v) => document.querySelector('#jobs-llm-model').value === v",
-            arg=orig_model, timeout=30000,
-        )
-
-    # switch to a different model if available
-    if alt:
-        pg.select_option("#jobs-llm-model", alt)
-        pg.wait_for_timeout(300)
-        data2 = api.get(BASE + "/api/jobs/llm-servers").json()
+    # 4. pick a real model (any probed id) → override; then back to the
+    #    profile's own model (value '') → override cleared.
+    probe_models = [m for m in state0["model_options"] if m != ""]
+    if probe_models:
+        alt = next((m for m in probe_models if m != active0["model"]),
+                   probe_models[0])
+        pg.select_option("#ai-model", alt)
+        pg.wait_for_timeout(400)
+        data2 = get_json("/api/jobs/llm-servers")
         check("API model_override matches the picked model",
               data2["model_override"] == alt,
               f"api={data2['model_override']} expected={alt}")
-        check("API effective model reflects the override",
-              data2["default"]["model"] == alt,
-              f"api={data2['default']['model']} expected={alt}")
-        # UI re-loaded and shows the new value
-        pg.wait_for_timeout(200)
-        newval = pg.evaluate(
-            "() => document.querySelector('#jobs-llm-model').value")
-        check("UI model selector shows the new override",
-              newval == alt, f"ui={newval} expected={alt}")
-        # switch back to the profile's own model (clears the override)
-        pg.select_option("#jobs-llm-model", state0["model_value"])
-        pg.wait_for_timeout(300)
-        data3 = api.get(BASE + "/api/jobs/llm-servers").json()
-        check("clearing the override reverts to the profile model",
-              data3["model_override"] is None
-              and data3["default"]["model"] == state0["model_value"],
-              f"api={data3['model_override']} "
-              f"model={data3['default']['model']}")
+        pg.wait_for_function(
+            "(v) => document.querySelector('#ai-model').value === v",
+            arg=alt, timeout=15000)
+        check("UI model select shows the new override",
+              pg.evaluate("() => document.querySelector('#ai-model').value")
+              == alt)
+        pg.select_option("#ai-model", "")
+        pg.wait_for_timeout(400)
+        data3 = get_json("/api/jobs/llm-servers")
+        check("picking 'the profile's own model' clears the override",
+              data3["model_override"] is None,
+              f"api={data3['model_override']}")
     else:
-        # only one model served: verify the selector is populated with it
-        check("single model served and shown in selector",
-              len(state0["model_options"]) == 1
-              and state0["model_value"] == state0["model_options"][0],
-              str(state0["model_options"]))
+        check("probe returned no models (server down) — select kept the "
+              "profile row", True)
+
+    # 5. switching the active server re-probes + re-populates (≥2 profiles)
+    other = [s for s in state0["server_options"] if s and s != state0["server_value"]]
+    if other:
+        target = other[0]
+        pg.select_option("#ai-server", target)
+        data1 = get_json("/api/jobs/llm-servers")
+        check("API reflects the new active server",
+              data1["default"]["id"] == target,
+              f"api={data1['default']['id']} expected={target}")
+        # the model select must settle on a value again after the re-probe.
+        # fillModels() first CLEARS the select, then probes the new server —
+        # so wait for the option set to change from the old server's list
+        # (a bare ">=1 option" check passes on the still-present old options
+        # and can read the select mid-clear → flaky []).
+        pg.wait_for_function(
+            """(old) => {
+              const o = [...document.querySelector('#ai-model')
+                        .options].map(x => x.value);
+              return o.length && JSON.stringify(o) !== JSON.stringify(old);
+            }""",
+            arg=state0["model_options"], timeout=30000)
+        state1 = pg.evaluate("""() => ({
+          server_value: document.querySelector('#ai-server').value,
+          model_options: [...document.querySelector('#ai-model')
+                          .options].map(o=>o.value),
+        })""")
+        check("server switch: UI active id updated",
+              state1["server_value"] == target,
+              f"ui={state1['server_value']} expected={target}")
+        check("server switch: model select re-populated",
+              len(state1["model_options"]) >= 1, str(state1["model_options"]))
+        # switch back so later checks run against the original server
+        pg.select_option("#ai-server", state0["server_value"])
+        pg.wait_for_function(
+            "(v) => document.querySelector('#ai-server').value === v",
+            arg=state0["server_value"], timeout=15000)
+
+    # 6. profile creation with an options pair, then deletion.
+    prof_id = "zia-test-probe"
+    pg.click("#ai-prof-new-btn")
+    pg.wait_for_selector("#ai-prof-overlay:not(.hide)", timeout=5000)
+    pg.fill("#ai-prof-id", prof_id)
+    pg.fill("#ai-prof-name", "Zia test probe (ephemeral)")
+    pg.fill("#ai-prof-base", "http://127.0.0.1:1/v1")
+    pg.fill("#ai-prof-model", "mock-model")
+    pg.click("#ai-prof-opt-add")
+    pg.wait_for_selector("#ai-prof-opts .ai-opt-k", state="visible",
+                         timeout=5000)
+    pg.fill("#ai-prof-opts .ai-opt-k", "reasoning_effort")
+    pg.fill("#ai-prof-opts .ai-opt-v", "none")
+    pg.click("#ai-prof-save")
+    # the editor closes on save success (the overlay gets .hide back).
+    pg.wait_for_selector("#ai-prof-overlay", state="hidden", timeout=15000)
+    data_p = get_json("/api/jobs/llm-servers")
+    created = [s for s in data_p["servers"] if s["id"] == prof_id]
+    check("profile created via the modal", len(created) == 1,
+          str([s["id"] for s in data_p["servers"]]))
+    if created:
+        check("profile options persisted verbatim",
+              created[0]["options"] == {"reasoning_effort": "none"},
+              str(created[0]["options"]))
+        check("modal list shows the new profile",
+              pg.locator("#ai-prof-list [data-ai-prof-edit='"+prof_id+"']")
+              .count() == 1)
+        # the new profile must also be selectable in the server select
+        check("new profile selectable in the server select",
+              prof_id in pg.evaluate(
+                  "() => [...document.querySelectorAll('#ai-server option')]"
+                  ".map(o=>o.value)"))
+        # delete it again (confirm dialog)
+        pg.on("dialog", lambda d: d.accept())
+        pg.click("#ai-prof-list [data-ai-prof-del='"+prof_id+"']")
+        pg.wait_for_timeout(800)
+        data_q = get_json("/api/jobs/llm-servers")
+        check("profile deleted via the modal",
+              not any(s["id"] == prof_id for s in data_q["servers"]),
+              str([s["id"] for s in data_q["servers"]]))
+    # no orphan override pointing at the deleted profile: the active server
+    # must be a surviving profile (or built-in).
+    active_now = get_json("/api/jobs/llm-servers")["default"]
+    check("active server is not the deleted profile",
+          active_now.get("id") != prof_id, str(active_now.get("id")))
+
+    # close the modal (Esc) — the editor closed first when it was open
+    pg.keyboard.press("Escape")
+    pg.wait_for_selector("#ai-overlay", state="hidden", timeout=5000)
+    check("Esc closes the modal", True)
 
     # no page errors accumulated
     check("no page errors after interactions", not errors,

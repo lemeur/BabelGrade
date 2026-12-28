@@ -59,8 +59,10 @@ _VALID_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 
 # read-only cache so the (small) file is parsed once per process, not once
 # per LLM call; invalidated on mtime change (file is re-checked every read,
-# so an external edit is picked up without a restart).
-_lock = threading.Lock()
+# so an external edit is picked up without a restart). RLock: the file
+# editors (save_profile / delete_profile) hold it while _write_raw_file
+# invalidates the cache under the SAME lock.
+_lock = threading.RLock()
 _cache: tuple[float, dict, str | None] | None = None
 
 
@@ -233,6 +235,143 @@ def set_default(profile_id: str | None) -> dict:
                 "DELETE FROM settings WHERE key=?", (SETTING_KEY,))
             c.commit()
     return {"default": profile_id}
+
+
+# --------------------------------------------------------------- file edits
+# (Settings UI, 2026-12-28: profiles are no longer hand-edited JSON — the
+#  AI settings modal rewrites the file atomically, preserving unknown
+#  top-level keys like the shipped "_comment".)
+
+# option values the UI/API may store: JSON scalars only.
+_OPTION_SCALARS = (str, int, float, bool)
+
+
+def _read_raw_file() -> dict:
+    """The profile file as a plain dict (unknown top-level keys preserved —
+    the shipped template carries a "_comment"). Corrupt/missing → {}."""
+    try:
+        raw = json.loads(PROFILE_FILE.read_text())
+        return raw if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_raw_file(raw: dict) -> None:
+    """Atomically write the profile file (temp + os.replace) and invalidate
+    the read cache so the very next resolve() sees the new content."""
+    global _cache
+    PROFILE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = PROFILE_FILE.with_name(PROFILE_FILE.name + ".tmp")
+    tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
+    os.replace(tmp, PROFILE_FILE)
+    with _lock:
+        _cache = None
+
+
+def _validate_options(options: dict) -> dict:
+    """Validate the profile's extra request fields. Protected keys
+    (model/messages/stream) are REJECTED — BabelGrade keeps control of
+    them (llm_client._request_options strips them anyway; erroring here
+    is more honest for the editor)."""
+    if not isinstance(options, dict):
+        raise ValueError("options must be an object (key: value pairs)")
+    out = {}
+    for k, v in options.items():
+        k = str(k).strip()
+        if not k:
+            raise ValueError("an option key is empty")
+        if k in ("model", "messages", "stream"):
+            raise ValueError(f"option '{k}' is reserved — BabelGrade "
+                             "keeps control of it")
+        if v is None or isinstance(v, _OPTION_SCALARS):
+            out[k] = v
+        else:
+            raise ValueError(f"option '{k}' must be a string, number "
+                             "or boolean")
+        if isinstance(v, str) and not v.strip():
+            raise ValueError(f"option '{k}' must not be empty")
+    return out
+
+
+def save_profile(profile_id: str, name: str, base_url: str, model: str,
+                 api_key: str | None = None, clear_api_key: bool = False,
+                 options: dict | None = None) -> dict:
+    """Create or update ONE LLM server profile in the profile file.
+
+    ``api_key`` semantics: non-empty → store it; empty/None → keep the
+    existing key (or none for a new profile); ``clear_api_key=True`` →
+    wipe the stored key. Raises ValueError on any validation failure —
+    the file is left untouched (all-or-nothing)."""
+    pid = (profile_id or "").strip()
+    if not _VALID_ID.match(pid):
+        raise ValueError("profile id must start with a letter or digit and "
+                         "use only a-z 0-9 . _ - (max 64 chars)")
+    base_url = (base_url or "").strip()
+    if not base_url.startswith(("http://", "https://")):
+        raise ValueError("base_url must be an http:// or https:// URL "
+                         "(OpenAI-compatible, ending with /v1)")
+    model = (model or "").strip()
+    if not model:
+        raise ValueError("model is required")
+    clean_opts = _validate_options(options or {})
+
+    with _lock:
+        raw = _read_raw_file()
+        servers = raw.get("servers")
+        if not isinstance(servers, dict):
+            servers = {}
+            raw["servers"] = servers
+        existing = servers.get(pid)
+        if clear_api_key:
+            key = ""
+        elif api_key is not None and str(api_key).strip():
+            key = str(api_key).strip()
+        else:
+            key = ((existing or {}).get("api_key") or "").strip()
+        entry = {
+            "name": (name or pid).strip() or pid,
+            "base_url": base_url,
+            "model": model,
+            "api_key": key,
+        }
+        if clean_opts:
+            entry["options"] = clean_opts
+        servers[pid] = entry
+        # a brand-new profile becomes the file default when no file default
+        # exists yet (first profile on the box = the one to use); an edit
+        # never moves the file default.
+        if raw.get("default") not in servers:
+            raw["default"] = pid if pid in servers else next(
+                iter(servers), None)
+        if raw.get("default") is None and servers:
+            raw["default"] = next(iter(servers))
+        _write_raw_file(raw)
+    # resolve()/list_profiles() re-read the file under the same lock —
+    # compute the response AFTER releasing it.
+    return {"default": resolve(), "servers": list_profiles()}
+
+
+def delete_profile(profile_id: str) -> dict:
+    """Remove ONE LLM server profile from the profile file. If it was the
+    in-app active choice (db.settings), that override is cleared so the
+    workers fall back to the file default / first profile."""
+    pid = (profile_id or "").strip()
+    with _lock:
+        raw = _read_raw_file()
+        servers = raw.get("servers")
+        if not isinstance(servers, dict) or pid not in servers:
+            raise ValueError(f"unknown LLM server profile '{pid}'")
+        del servers[pid]
+        if raw.get("default") == pid:
+            raw["default"] = next(iter(servers), None)
+            if raw["default"] is None:
+                raw.pop("default", None)
+        _write_raw_file(raw)
+    if _stored_setting(SETTING_KEY) == pid:
+        with db.db_tx() as c:
+            c.execute("DELETE FROM settings WHERE key=?", (SETTING_KEY,))
+            c.commit()
+    return {"default": resolve(), "servers": list_profiles()}
 
 
 def health(profile_id: str | None = None) -> dict:
