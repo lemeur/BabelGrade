@@ -257,84 +257,106 @@ ATTES_RUBRICS = [
 # ---------------------------------------------------------------- official
 # "tableaux de conversion" (note sur 20 -> attestation), teacher reference.
 # Band ranges are transcribed verbatim from the official document (the printed
-# bands are in "points score" units, same scale as the /120 attestation score;
-# the tables also print a "Note sur 20" reference row). `verified=True` = the
-# level label is explicitly printed in that band; `verified=False` = level
-# derived from the official score thresholds (see NOTE_THRESHOLDS) — cross-check
-# against the official document. The app does NOT grade from these bands.
+# bands are in "points score" units, same scale as the /120 attestation score).
+# `verified=True` = the level label is explicitly printed in that band;
+# `verified=False` = level derived from the official score thresholds (see
+# NOTE_THRESHOLDS) — cross-check against the official document. The app does
+# NOT grade from these bands.
+#
+# `n20` = the official "Note sur 20" range printed in the column of that band
+# (tibo's transcription of the B.O. tables, 2026-12-28): the /20 row is NOT a
+# linear 0..20 scale — each points-score band maps to its own /20 range. All
+# 8 tables share the same fixed 8-column /20 grid, positionally aligned:
+#   0 · 1-4 · 5-7 · 8-10 · 11-13 · 14-16 · 17-19 · 20
+# e.g. comprehension première LVA, band 15-20 (B1) -> /20 [17, 18, 19]
+# (tibo's case: 15/120 -> plage 17-19/20, not 15/20).
+#
+# NOTE20 = the single indicative /20 note suggested for a /120 score: the
+# score's position within its /120 band is mapped onto that band's official
+# /20 range (clamped to the range, rounded to the nearest integer). Open-ended
+# bands (to=None) have no defined span -> their /20 range itself is returned.
+def _n20_single(band, s) -> int:
+    lo120 = band.get("from", 0) or 0
+    hi120 = band.get("to")
+    n20 = band.get("n20") or [0, 0]
+    lo20, hi20 = int(n20[0]), int(n20[-1])
+    if hi120 is None or hi120 == lo120:
+        return lo20 if s <= lo120 else hi20
+    frac = min(1.0, max(0.0, (s - lo120) / float(hi120 - lo120)))
+    return int(round(lo20 + frac * (hi20 - lo20)))
 NOTE_BANDS = {
     ("comprehension", "premiere", "LVA"): [
-        {"from": 0, "to": 0, "label": None, "verified": True},
-        {"from": 1, "to": 5, "label": "A1", "verified": True},
-        {"from": 6, "to": 8, "label": "A1", "verified": False},
-        {"from": 9, "to": 10, "label": "A2", "verified": True},
-        {"from": 11, "to": 12, "label": "A2", "verified": False},
-        {"from": 13, "to": 14, "label": "A2", "verified": False},
-        {"from": 15, "to": 20, "label": "B1", "verified": True},
-        {"from": 21, "to": None, "label": "B2", "verified": False}],  # visé: B1 / B2
+        {"from": 0, "to": 0, "label": None, "verified": True, "n20": [0, 0]},
+        {"from": 1, "to": 5, "label": "A1", "verified": True, "n20": [1, 4]},
+        {"from": 6, "to": 8, "label": "A1", "verified": False, "n20": [5, 7]},
+        {"from": 9, "to": 10, "label": "A2", "verified": True, "n20": [8, 10]},
+        {"from": 11, "to": 12, "label": "A2", "verified": False, "n20": [11, 13]},
+        {"from": 13, "to": 14, "label": "A2", "verified": False, "n20": [14, 16]},
+        {"from": 15, "to": 20, "label": "B1", "verified": True, "n20": [17, 19]},
+        {"from": 21, "to": None, "label": "B2", "verified": False, "n20": [20, 20]}],  # visé: B1 / B2
     ("comprehension", "premiere", "LVB"): [
-        {"from": 0, "to": 0, "label": None, "verified": True},
-        {"from": 1, "to": 2, "label": "A1", "verified": False},
-        {"from": 3, "to": 4, "label": "A1", "verified": False},
-        {"from": 5, "to": 6, "label": "A1", "verified": False},
-        {"from": 7, "to": 8, "label": "A1", "verified": False},
-        {"from": 9, "to": 9, "label": "A2", "verified": True},
-        {"from": 10, "to": 10, "label": "A2", "verified": False},
-        {"from": 11, "to": None, "label": "B1", "verified": False}],  # visé: A2 / B1
+        {"from": 0, "to": 0, "label": None, "verified": True, "n20": [0, 0]},
+        {"from": 1, "to": 2, "label": "A1", "verified": False, "n20": [1, 4]},
+        {"from": 3, "to": 4, "label": "A1", "verified": False, "n20": [5, 7]},
+        {"from": 5, "to": 6, "label": "A1", "verified": False, "n20": [8, 10]},
+        {"from": 7, "to": 8, "label": "A1", "verified": False, "n20": [11, 13]},
+        {"from": 9, "to": 9, "label": "A2", "verified": True, "n20": [14, 16]},
+        {"from": 10, "to": 10, "label": "A2", "verified": False, "n20": [17, 19]},
+        {"from": 11, "to": None, "label": "B1", "verified": False, "n20": [20, 20]}],  # visé: A2 / B1
     ("comprehension", "terminale", "LVA"): [
-        {"from": 0, "to": 0, "label": None, "verified": True},
-        {"from": 1, "to": 5, "label": "A1", "verified": False},
-        {"from": 6, "to": 10, "label": "A2", "verified": False},
-        {"from": 11, "to": 14, "label": "A2", "verified": False},
-        {"from": 15, "to": 20, "label": "B1", "verified": False},
-        {"from": 21, "to": 24, "label": "B1", "verified": False},
-        {"from": 25, "to": 29, "label": "B1", "verified": False},
-        {"from": 30, "to": None, "label": "B2", "verified": False}],  # visé: B2
+        {"from": 0, "to": 0, "label": None, "verified": True, "n20": [0, 0]},
+        {"from": 1, "to": 5, "label": "A1", "verified": False, "n20": [1, 4]},
+        {"from": 6, "to": 10, "label": "A2", "verified": False, "n20": [5, 7]},
+        {"from": 11, "to": 14, "label": "A2", "verified": False, "n20": [8, 10]},
+        {"from": 15, "to": 20, "label": "B1", "verified": False, "n20": [11, 13]},
+        {"from": 21, "to": 24, "label": "B1", "verified": False, "n20": [14, 16]},
+        {"from": 25, "to": 29, "label": "B1", "verified": False, "n20": [17, 19]},
+        {"from": 30, "to": None, "label": "B2", "verified": False, "n20": [20, 20]}],  # visé: B2
     ("comprehension", "terminale", "LVB"): [
-        {"from": 0, "to": 0, "label": None, "verified": True},
-        {"from": 1, "to": 3, "label": "A1", "verified": False},
-        {"from": 4, "to": 6, "label": "A1", "verified": False},
-        {"from": 7, "to": 9, "label": "A2", "verified": False},
-        {"from": 10, "to": 11, "label": "A2", "verified": False},
-        {"from": 12, "to": 13, "label": "A2", "verified": False},
-        {"from": 14, "to": 14, "label": "A2", "verified": False},
-        {"from": 15, "to": None, "label": "B1", "verified": False}],  # visé: B1
+        {"from": 0, "to": 0, "label": None, "verified": True, "n20": [0, 0]},
+        {"from": 1, "to": 3, "label": "A1", "verified": False, "n20": [1, 4]},
+        {"from": 4, "to": 6, "label": "A1", "verified": False, "n20": [5, 7]},
+        {"from": 7, "to": 9, "label": "A2", "verified": False, "n20": [8, 10]},
+        {"from": 10, "to": 11, "label": "A2", "verified": False, "n20": [11, 13]},
+        {"from": 12, "to": 13, "label": "A2", "verified": False, "n20": [14, 16]},
+        {"from": 14, "to": 14, "label": "A2", "verified": False, "n20": [17, 19]},
+        {"from": 15, "to": None, "label": "B1", "verified": False, "n20": [20, 20]}],  # visé: B1
     ("expression", "premiere", "LVA"): [
-        {"from": 0, "to": 0, "label": None, "verified": True},
-        {"from": 1, "to": 4, "label": "A1", "verified": True},
-        {"from": 5, "to": 11, "label": "A1", "verified": False},
-        {"from": 12, "to": 14, "label": "A2", "verified": True},
-        {"from": 15, "to": 17, "label": "A2", "verified": False},
-        {"from": 18, "to": 19, "label": "A2", "verified": False},
-        {"from": 20, "to": 29, "label": "B1", "verified": True},
-        {"from": 30, "to": None, "label": "B2", "verified": False}],  # visé: B1 / B2
+        {"from": 0, "to": 0, "label": None, "verified": True, "n20": [0, 0]},
+        {"from": 1, "to": 4, "label": "A1", "verified": True, "n20": [1, 4]},
+        {"from": 5, "to": 11, "label": "A1", "verified": False, "n20": [5, 7]},
+        {"from": 12, "to": 14, "label": "A2", "verified": True, "n20": [8, 10]},
+        {"from": 15, "to": 17, "label": "A2", "verified": False, "n20": [11, 13]},
+        {"from": 18, "to": 19, "label": "A2", "verified": False, "n20": [14, 16]},
+        {"from": 20, "to": 29, "label": "B1", "verified": True, "n20": [17, 19]},
+        {"from": 30, "to": None, "label": "B2", "verified": False, "n20": [20, 20]}],  # visé: B1 / B2
     ("expression", "premiere", "LVB"): [
-        {"from": 0, "to": 0, "label": None, "verified": True},
-        {"from": 1, "to": 3, "label": "A1", "verified": False},
-        {"from": 4, "to": 7, "label": "A1", "verified": True},
-        {"from": 8, "to": 9, "label": "A1", "verified": False},
-        {"from": 10, "to": 11, "label": "A1", "verified": False},
-        {"from": 12, "to": 15, "label": "A2", "verified": True},
-        {"from": 16, "to": 19, "label": "A2", "verified": False},
-        {"from": 20, "to": None, "label": "B1", "verified": False}],  # visé: A2 / B1
+        {"from": 0, "to": 0, "label": None, "verified": True, "n20": [0, 0]},
+        {"from": 1, "to": 3, "label": "A1", "verified": False, "n20": [1, 4]},
+        {"from": 4, "to": 7, "label": "A1", "verified": True, "n20": [5, 7]},
+        {"from": 8, "to": 9, "label": "A1", "verified": False, "n20": [8, 10]},
+        {"from": 10, "to": 11, "label": "A1", "verified": False, "n20": [11, 13]},
+        {"from": 12, "to": 15, "label": "A2", "verified": True, "n20": [14, 16]},
+        {"from": 16, "to": 19, "label": "A2", "verified": False, "n20": [17, 19]},
+        {"from": 20, "to": None, "label": "B1", "verified": False, "n20": [20, 20]}],  # visé: A2 / B1
     ("expression", "terminale", "LVA"): [
-        {"from": 0, "to": 0, "label": None, "verified": True},
-        {"from": 1, "to": 8, "label": "A1", "verified": True},
-        {"from": 9, "to": 14, "label": "A2", "verified": True},
-        {"from": 15, "to": 21, "label": "B1", "verified": True},
-        {"from": 22, "to": 27, "label": "B1+", "verified": True},
-        {"from": 28, "to": 34, "label": "B2-", "verified": False},
-        {"from": 35, "to": 39, "label": "B2-", "verified": False},
-        {"from": 40, "to": None, "label": "B2", "verified": False}],  # visé: B2
+        {"from": 0, "to": 0, "label": None, "verified": True, "n20": [0, 0]},
+        {"from": 1, "to": 8, "label": "A1", "verified": True, "n20": [1, 4]},
+        {"from": 9, "to": 14, "label": "A2", "verified": True, "n20": [5, 7]},
+        {"from": 15, "to": 21, "label": "B1", "verified": True, "n20": [8, 10]},
+        {"from": 22, "to": 27, "label": "B1+", "verified": True, "n20": [11, 13]},
+        {"from": 28, "to": 34, "label": "B2-", "verified": False, "n20": [14, 16]},
+        {"from": 35, "to": 39, "label": "B2-", "verified": False, "n20": [17, 19]},
+        {"from": 40, "to": None, "label": "B2", "verified": False, "n20": [20, 20]}],  # visé: B2
     ("expression", "terminale", "LVB"): [
-        {"from": 0, "to": 0, "label": None, "verified": True},
-        {"from": 1, "to": 5, "label": "A1", "verified": True},
-        {"from": 6, "to": 8, "label": "A1", "verified": False},
-        {"from": 9, "to": 12, "label": "A2", "verified": True},
-        {"from": 13, "to": 15, "label": "A2+", "verified": True},
-        {"from": 16, "to": 17, "label": "A2+", "verified": False},
-        {"from": 18, "to": 19, "label": "A2+", "verified": False},
-        {"from": 20, "to": None, "label": "B1", "verified": False}],  # visé: B1
+        {"from": 0, "to": 0, "label": None, "verified": True, "n20": [0, 0]},
+        {"from": 1, "to": 5, "label": "A1", "verified": True, "n20": [1, 4]},
+        {"from": 6, "to": 8, "label": "A1", "verified": False, "n20": [5, 7]},
+        {"from": 9, "to": 12, "label": "A2", "verified": True, "n20": [8, 10]},
+        {"from": 13, "to": 15, "label": "A2+", "verified": True, "n20": [11, 13]},
+        {"from": 16, "to": 17, "label": "A2+", "verified": False, "n20": [14, 16]},
+        {"from": 18, "to": 19, "label": "A2+", "verified": False, "n20": [17, 19]},
+        {"from": 20, "to": None, "label": "B1", "verified": False, "n20": [20, 20]}],  # visé: B1
 }
 
 
@@ -372,15 +394,20 @@ def note_vise(modalite: str, classe: str, track: str) -> str:
 def suggest_note20(score, modalite: str, classe: str, track: str) -> dict | None:
     """Indicative /20 note for a given score, from the B.O. conversion bands.
 
-    Positioning (teacher rule, 2026-12-21): the B.O. "Note sur 20" row is NOT
-    a conversion rule — it is an indication to help approach the target level
-    (niveau visé). Geometrically (verified cell by cell against the printed
-    tables, 2026-12-21), that printed row equals the score capped at 20, so
-    the single indicative note is ``min(score, 20)``. The band containing the
-    score adds the table's uncertainty interval: ``[min(from, 20), min(to, 20)]``
-    (open-ended band caps at 20). Because the LVA/LVB × Première/Terminale
-    bands differ, the same total gets a different range depending on the grid
-    (and its visé). The teacher keeps full discretion to adjust.
+    Rule (teacher, 2026-12-28): the B.O. "Note sur 20" row is NOT a strict
+    conversion rule — it is an *indication* to help approach the target level
+    (niveau visé). Each /120 band carries its official /20 range (`n20`,
+    positionally aligned on the fixed 8-column grid 0 · 1-4 · 5-7 · 8-10 ·
+    11-13 · 14-16 · 17-19 · 20). The single indicative note maps the score's
+    position within its /120 band onto that band's /20 range (interpolated,
+    clamped, rounded): e.g. expression Première LVA, score 15 sits in band
+    15-17 (A2, /20 [11, 13]) -> the suggestion is 12/20, within the band.
+    The band's /20 range is carried alongside as the reference `n20` field,
+    and `range` mirrors it for the reference interval.
+
+    Because the LVA/LVB × Première/Terminale bands differ, the same total gets
+    a different range depending on the grid (and its visé). The teacher keeps
+    full discretion to adjust.
 
     Returns None when nothing is rated yet (score <= 0) or when no band
     matches (unknown modalite/classe/track combo).
@@ -395,14 +422,14 @@ def suggest_note20(score, modalite: str, classe: str, track: str) -> dict | None
         lo = band.get("from", 0) or 0
         hi = band.get("to")
         if s >= lo and (hi is None or s <= hi):
-            note_min = min(lo, 20)
-            note_max = 20 if hi is None else min(hi, 20)
+            n20 = band.get("n20") or [0, 0]
             return {
                 "score": s,
-                "note": min(s, 20),  # official printed note (B.O. "Note sur 20" row)
+                "note": _n20_single(band, s),  # interpolated indicative /20 note
                 "band": {"from": lo, "to": hi, "level": band.get("label"),
                          "verified": bool(band.get("verified"))},
-                "range": {"min": note_min, "max": note_max},
+                "n20": [int(n20[0]), int(n20[-1])],  # official /20 range of the band
+                "range": {"min": int(n20[0]), "max": int(n20[-1])},
             }
     return None
 

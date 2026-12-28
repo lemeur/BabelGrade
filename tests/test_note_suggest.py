@@ -1,10 +1,12 @@
 """suggest_note20 — official /20 note suggestion from the B.O. conversion bands.
 
 In-process suite (no live server):
-  1. unit checks on `app.rubrics.suggest_note20` — the official rule, verified
-     cell by cell against the B.O. special n°6 "Note sur 20" row (2026-12-21):
-     the printed note equals the score capped at 20, and the band interval
-     containing the score is the official range.
+  1. unit checks on `app.rubrics.suggest_note20` — the official rule
+     (2026-12-28): each /120 band carries its official /20 range (`n20`,
+     positionally aligned on the fixed 8-column grid 0 · 1-4 · 5-7 · 8-10 ·
+     11-13 · 14-16 · 17-19 · 20, tibo's transcription of the B.O. tables).
+     The single indicative note interpolates the score's position within its
+     /120 band onto that band's /20 range (clamped, rounded).
   2. endpoint checks on `/api/note-suggest` (422s + suggestion payload).
 
 The app never auto-fills the note field — this is a suggestion the teacher
@@ -46,49 +48,67 @@ check("score 0 -> None", suggest_note20(0, "expression", "premiere", "LVA") is N
 check("negative -> None", suggest_note20(-3, "expression", "premiere", "LVA") is None)
 check("None -> None", suggest_note20(None, "expression", "premiere", "LVA") is None)
 
+# Rule (2026-12-28): the suggestion = the official /20 range of the band
+# containing the /120 score, plus a single note interpolated from the score's
+# position within that band onto the band's /20 range.
 # expression premiere LVA: bands 0 / 1-4 / 5-11 / 12-14 / 15-17 / 18-19 / 20-29 / 30+
+# -> /20 0 / 1-4 / 5-7 / 8-10 / 11-13 / 14-16 / 17-19 / 20
 r = suggest_note20(4, "expression", "premiere", "LVA")
-check("4 -> band 1-4 A1", r and r["range"] == {"min": 1, "max": 4}
+check("4 -> band 1-4 A1, /20 [1,4], note 4", r and r["range"] == {"min": 1, "max": 4}
       and r["band"]["level"] == "A1" and r["note"] == 4, r)
 r = suggest_note20(8, "expression", "premiere", "LVA")
-check("8 -> band 5-11 A1", r and r["range"] == {"min": 5, "max": 11}
-      and r["band"]["level"] == "A1", r)
+check("8 -> band 5-11 A1, /20 [5,7], note 6 (interpolated)", r and r["range"] == {"min": 5, "max": 7}
+      and r["band"]["level"] == "A1" and r["note"] == 6, r)
 r = suggest_note20(13, "expression", "premiere", "LVA")
-check("13 -> band 12-14 A2", r and r["range"] == {"min": 12, "max": 14}
-      and r["band"]["level"] == "A2" and r["note"] == 13, r)
-r = suggest_note20(16, "expression", "premiere", "LVA")
-check("16 -> band 15-17 A2", r and r["range"] == {"min": 15, "max": 17}
-      and r["band"]["level"] == "A2" and r["note"] == 16, r)
+check("13 -> band 12-14 A2, /20 [8,10], note 9 (interpolated)", r and r["range"] == {"min": 8, "max": 10}
+      and r["band"]["level"] == "A2" and r["note"] == 9, r)
+# Tibo's case (2026-12-28): comprehension 15/120, visé B1/B2, première LVA
+# -> band 15-20 (B1) -> /20 [17,18,19] -> note 17/20 (was 15 under min(score,20)).
+r = suggest_note20(15, "comprehension", "premiere", "LVA")
+check("comp 15 LVA (Tibo) -> band 15-20 B1, /20 [17,19], note 17", r and r["range"] == {"min": 17, "max": 19}
+      and r["band"]["level"] == "B1" and r["note"] == 17, r)
+r = suggest_note20(19, "comprehension", "premiere", "LVA")
+check("comp 19 LVA -> note 19 (band top 17-19)", r and r["range"] == {"min": 17, "max": 19}
+      and r["band"]["level"] == "B1" and r["note"] == 19, r)
+# Tibo's confirmation 1: comp première LVA > 20 points (colonne «20+») -> 20/20
+r = suggest_note20(21, "comprehension", "premiere", "LVA")
+check("comp 21 LVA -> band 21+ B2, /20 [20], note 20", r and r["range"] == {"min": 20, "max": 20}
+      and r["band"]["level"] == "B2" and r["note"] == 20, r)
+r = suggest_note20(20, "comprehension", "premiere", "LVA")
+check("comp 20 LVA stays in band 15-20 B1 (17-19), note 19", r and r["band"]["level"] == "B1"
+      and r["range"] == {"min": 17, "max": 19} and r["note"] == 19, r)
 r = suggest_note20(25, "expression", "premiere", "LVA")
-check("25 -> band 20-29 B1 capped 20", r and r["range"] == {"min": 20, "max": 20}
-      and r["band"]["level"] == "B1" and r["note"] == 20, r)
+check("expr 25 -> band 20-29 B1, /20 [17,19], note 18 (interpolated)", r and r["range"] == {"min": 17, "max": 19}
+      and r["band"]["level"] == "B1" and r["note"] == 18, r)
 r = suggest_note20(60, "expression", "premiere", "LVA")
-check("60 -> band 30+ B2 capped 20", r and r["range"] == {"min": 20, "max": 20}
+check("expr 60 -> band 30+ B2, /20 [20], note 20", r and r["range"] == {"min": 20, "max": 20}
       and r["band"]["level"] == "B2" and r["note"] == 20, r)
 
-# same score, different grid -> different range (grille LVA vs LVB)
+# same score, different grid -> different /20 range (grille LVA vs LVB)
 r_lva = suggest_note20(13, "expression", "premiere", "LVA")
 r_lvb = suggest_note20(13, "expression", "premiere", "LVB")
-check("13 LVA band 12-14", r_lva and r_lva["range"] == {"min": 12, "max": 14}, r_lva)
-check("13 LVB band 12-15 A2", r_lvb and r_lvb["range"] == {"min": 12, "max": 15}
-      and r_lvb["band"]["level"] == "A2", r_lvb)
+check("13 LVA band 12-14 -> /20 [8,10]", r_lva and r_lva["range"] == {"min": 8, "max": 10}, r_lva)
+check("13 LVB band 12-15 A2 -> /20 [14,16], note 15", r_lvb and r_lvb["range"] == {"min": 14, "max": 16}
+      and r_lvb["band"]["level"] == "A2" and r_lvb["note"] == 15, r_lvb)
 check("same score LVA/LVB ranges differ", r_lva["range"] != r_lvb["range"])
 
-# comprehension premiere LVA: 0 / 1-5 / 6-8 / 9-10 / 11-12 / 13-14 / 15-20 / 21+
-r = suggest_note20(9, "comprehension", "premiere", "LVA")
-check("comp 9 -> band 9-10 A2", r and r["range"] == {"min": 9, "max": 10}
-      and r["band"]["level"] == "A2", r)
-r = suggest_note20(21, "comprehension", "premiere", "LVA")
-check("comp 21 -> band 21+ B2 capped 20", r and r["range"] == {"min": 20, "max": 20}
-      and r["band"]["level"] == "B2", r)
+# Tibo's confirmation 2: comp LVB visée A2/B1, > 11 points (colonne «11+») -> 20/20
+r = suggest_note20(11, "comprehension", "premiere", "LVB")
+check("comp 11 LVB -> band 11+ B1, /20 [20], note 20", r and r["range"] == {"min": 20, "max": 20}
+      and r["band"]["level"] == "B1" and r["note"] == 20, r)
+# the LVB «A2/9» column is the 14-16 /20 group (15 printed centered, tibo's
+# note_interne) — 9/120 -> /20 [14,16], note 14
+r = suggest_note20(9, "comprehension", "premiere", "LVB")
+check("comp 9 LVB -> band 9 A2, /20 [14,16], note 14", r and r["range"] == {"min": 14, "max": 16}
+      and r["band"]["level"] == "A2" and r["note"] == 14, r)
 
 # terminale LVB expression: 0 / 1-5 / 6-8 / 9-12 / 13-15 / 16-17 / 18-19 / 20+
 r = suggest_note20(14, "expression", "terminale", "LVB")
-check("term LVB 14 -> band 13-15 A2+", r and r["range"] == {"min": 13, "max": 15}
-      and r["band"]["level"] == "A2+", r)
+check("term LVB 14 -> band 13-15 A2+, /20 [11,13], note 12 (interpolated)", r and r["range"] == {"min": 11, "max": 13}
+      and r["band"]["level"] == "A2+" and r["note"] == 12, r)
 r = suggest_note20(20, "expression", "terminale", "LVB")
-check("term LVB 20 -> band 20+ B1 capped 20", r and r["range"] == {"min": 20, "max": 20}
-      and r["band"]["level"] == "B1", r)
+check("term LVB 20 -> band 20+ B1, /20 [20], note 20", r and r["range"] == {"min": 20, "max": 20}
+      and r["band"]["level"] == "B1" and r["note"] == 20, r)
 
 # unknown combo -> None (no crash)
 check("unknown track -> None", suggest_note20(10, "expression", "premiere", "LVC") is None)
@@ -110,9 +130,17 @@ check("unknown classe -> None", suggest_note20(13, "expression", "lycee", "LVA")
 client = TestClient(app, raise_server_exceptions=True)
 client.post("/api/auth/register", json={"username": "tibo", "password": "notesug-pw-1"})
 
+# Tibo's exact case (2026-12-28): 15/120 comp première LVA -> note 17, plage 17-19
+r = client.get("/api/note-suggest?score=15&modalite=comprehension&classe=premiere&track=LVA")
+check("endpoint comp 15 LVA -> 200 + note 17 + range 17-19 + band B1",
+      r.status_code == 200 and r.json().get("note") == 17
+      and r.json().get("range") == {"min": 17, "max": 19}
+      and r.json().get("n20") == [17, 19]
+      and r.json().get("band", {}).get("level") == "B1", r.text[:300])
 r = client.get("/api/note-suggest?score=16&modalite=expression&classe=premiere&track=LVA")
-check("endpoint 16 LVA -> 200 + range 15-17",
-      r.status_code == 200 and r.json().get("range") == {"min": 15, "max": 17}, r.text[:200])
+check("endpoint expr 16 LVA -> 200 + range 11-13 + note 12 (interpolated)",
+      r.status_code == 200 and r.json().get("range") == {"min": 11, "max": 13}
+      and r.json().get("note") == 12, r.text[:300])
 r = client.get("/api/note-suggest?score=0&modalite=expression&classe=premiere&track=LVA")
 check("endpoint score 0 -> suggestion null",
       r.status_code == 200 and r.json().get("suggestion") is None, r.text[:200])

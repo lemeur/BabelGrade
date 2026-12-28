@@ -1,18 +1,29 @@
-"""Live UI check — official /20 note indication panel (note-suggest, 2026-12-21).
+"""Live UI check — official /20 note indication + comparison (2026-12-28 model).
 
-Boots the app on :8090 and drives the `n20PaintSug()` JS helper (the panel
-rendered inside the "Note sur 20" fold of every attestation report) with a
-SYNTHETIC .note20-card DOM + `window.__NB` populated by the app's own
-loadNoteBands() from the reference /api/note-bands endpoint. No live analysis
-ids are used, so the suite is stable across DB resets.
+Boots the app on :8090 and drives the `n20PaintSug()` / `attPaintReport()`
+JS helpers with a SYNTHETIC .note20-card DOM (and a full .att-card for the
+comparison) + `window.__NB` populated by the app's own loadNoteBands() from
+the reference /api/note-bands endpoint (which now carries each band's
+official /20 range `n20`). No live analysis ids are used, so the suite is
+stable across DB resets.
+
+Model (teacher rule 2026-12-28, B.O. tables): each /120 band carries its
+official /20 range (fixed 8-column grid 0 · 1-4 · 5-7 · 8-10 · 11-13 ·
+14-16 · 17-19 · 20). The suggestion panel shows that range + a single note
+interpolated from the score's position within the band; the typed /20 note
+is compared against the /20 ranges (NOT the /120 bounds).
 
 Covers:
-  1. indication renders from the SCORE (note field empty) — single note
-     min(score,20) + band interval + table level;
-  2. same score, LVA vs LVB -> different band (grid-dependent range);
-  3. score > 20 -> capped at 20/20;
-  4. score 0 -> panel empty;
-  5. the Apply button is the only write path: it fills .n20-in and re-paints.
+  1. indication renders from the SCORE (note field empty) — official /20
+     range + interpolated note + table level;
+  2. Tibo's case: 15/120 comp première LVA -> plage 17-19/20, note 17, B1;
+  3. same score, LVA vs LVB -> different /20 range (grid-dependent);
+  4. open-ended band (> 20 points) -> 20/20;
+  5. score 0 -> panel empty;
+  6. the Apply button is the only write path: it fills .n20-in and re-paints;
+  7. comparison: a typed /20 note is matched against the band's /20 range
+     (15/20 comp première LVA -> A2, MISMATCH vs the B1 /120 attestation —
+     the old code matched it against /120 band 15-20 and said B1).
 
 Run: /home/tibo/.cache/pwvenv/bin/python tests/test_note_suggest_ui.py
 """
@@ -40,8 +51,9 @@ JS_PAINT = """(args) => {
   const [score, modalite, classe, track] = args;
   const wrap = document.createElement('div');
   wrap.innerHTML = [
-    '<div class="att-card"><div class="card note20-card">',
+    '<div class="att-card" data-att-modal="' + modalite + '"><div class="card note20-card">',
     '<select class="n20-classe">',
+    '<option value="seconde">Seconde</option>',
     '<option value="premiere">Première</option>',
     '<option value="terminale">Terminale</option>',
     '</select>',
@@ -51,6 +63,9 @@ JS_PAINT = """(args) => {
     '</select>',
     '<input class="n20-in" type="number" value="">',
     '<div class="n20-sug"></div>',
+    '<div class="n20-res"></div>',
+    '<div class="n20-meta"></div>',
+    '<div class="n20-bands"></div>',
     '</div></div>'
   ].join('');
   document.body.appendChild(wrap);
@@ -71,6 +86,47 @@ JS_READ = """() => {
     apply: !!sug.querySelector('.n20-sug-apply'),
     inp: w.querySelector('.n20-in').value,
   };
+}"""
+
+# Full report card (attestation table + /20 card) driven through the app's
+# own attPaintReport() — the real comparison path (chips + .n20-res).
+JS_FULL = """(args) => {
+  const [scoreLevels, modalite, classe, track, typed] = args;
+  const rows = scoreLevels.map((lv, i) =>
+    `<tr class="att-main-row" data-crit="crit${i}"><td>C${i}</td>` +
+    `<td><select class="att-lvl">${['A1','A2','B1','B2'].map(l =>
+      `<option value="${l}"${lv===l?' selected':''}>${l}</option>`).join('')}</select></td>` +
+    `<td><input class="att-pts-in" data-auto-pts="1" value=""></td></tr>`
+  ).join('');
+  const wrap = document.createElement('div');
+  wrap.innerHTML = [
+    '<div class="att-card" data-att-modal="' + modalite + '">',
+    '<table class="att-table"><tbody>' + rows + '</tbody></table>',
+    '<div class="att-score"></div><div class="att-level"></div>',
+    '<details class="note20-fold"><summary>x</summary><div class="card note20-card">',
+    '<select class="n20-classe">',
+    '<option value="seconde">Seconde</option><option value="premiere">Première</option><option value="terminale">Terminale</option>',
+    '</select>',
+    '<select class="n20-track"><option value="LVA">LVA</option><option value="LVB">LVB</option></select>',
+    '<input class="n20-in" type="number" value="' + typed + '">',
+    '<div class="n20-sug"></div><div class="n20-res"></div><div class="n20-meta"></div><div class="n20-bands"></div>',
+    '</div></details>',
+    '</div>'
+  ].join('');
+  document.body.appendChild(wrap);
+  const card = wrap.querySelector('.att-card');
+  card.querySelector('.n20-classe').value = classe;
+  card.querySelector('.n20-track').value = track;
+  return card;
+}"""
+
+JS_FULL_READ = """() => {
+  const w = document.querySelector('.att-card');
+  const score = (w.querySelector('.att-score')||{}).textContent||'';
+  const lvl = (w.querySelector('.att-level')||{}).textContent||'';
+  const res = (w.querySelector('.n20-res')||{}).textContent||'';
+  const on = [...w.querySelectorAll('.n20-chip.on')].map(c => c.title);
+  return {score, lvl, res, on};
 }"""
 
 
@@ -94,6 +150,8 @@ def main():
         pg.evaluate("async () => { await loadNoteBands('expression'); await loadNoteBands('comprehension'); }")
         keys = pg.evaluate("Object.keys(window.__NB||{})")
         check("NB loaded: 12 combos", len(keys) == 12, str(keys))
+        check("NB bands carry n20 (official /20 range)",
+              pg.evaluate("window.__NB['comprehension|premiere|LVA'].bands[6].n20") == [17, 19])
 
         def paint(score, mod, cl, tr):
             pg.evaluate(JS_PAINT, [score, mod, cl, tr])
@@ -101,43 +159,74 @@ def main():
             pg.evaluate("document.querySelector('.att-card').remove()")
             return r
 
-        # 1. indication from the SCORE with the note field EMPTY (expression prem LVA)
-        r = paint(16, "expression", "premiere", "LVA")
-        check("expr 16 LVA: note 16/20", r["note"].strip() == "16/20", r)
-        check("expr 16 LVA: band 15–17 A2", "15" in r["range"] and "17" in r["range"] and "A2" in r["range"], r)
-        check("expr 16 LVA: apply button present", r["apply"])
-        check("expr 16 LVA: input NOT auto-filled", r["inp"] == "", r)
+        # 1. indication from the SCORE with the note field EMPTY.
+        # comp 15 première LVA -> band 15-20 (B1), official /20 [17,18,19].
+        r = paint(15, "comprehension", "premiere", "LVA")
+        check("comp 15 LVA: plage 17–19/20", "17" in r["range"] and "19" in r["range"], r)
+        check("comp 15 LVA: level B1", "B1" in r["range"], r)
+        check("comp 15 LVA: apply button present", r["apply"])
+        check("comp 15 LVA: input NOT auto-filled", r["inp"] == "", r)
 
-        # 2. same score, LVA vs LVB -> different band (expression 13: 12-14 vs 12-15)
+        # 2. Tibo's exact case (2026-12-28): 15/120 comp première LVA -> 17/20
+        #    (was 15/20 under min(score, 20)).
+        check("comp 15 LVA (Tibo): note 17/20", r["note"].strip() == "17/20", r)
+        r = paint(19, "comprehension", "premiere", "LVA")
+        check("comp 19 LVA: note 19/20 (band top of 17-19)", r["note"].strip() == "19/20", r)
+        r = paint(16, "comprehension", "premiere", "LVA")
+        check("comp 16 LVA: note 17/20 (interpolated in 17-19)", r["note"].strip() == "17/20", r)
+
+        # 3. same score, LVA vs LVB -> different official /20 range.
+        # expression 13: LVA band 12-14 -> /20 [8,10] (note 9) vs LVB band
+        # 12-15 -> /20 [14,16] (note 15).
         r_lva = paint(13, "expression", "premiere", "LVA")
         r_lvb = paint(13, "expression", "premiere", "LVB")
-        check("expr 13 LVA band 12–14", "12" in r_lva["range"] and "14" in r_lva["range"], r_lva)
-        check("expr 13 LVB band 12–15", "12" in r_lvb["range"] and "15" in r_lvb["range"], r_lvb)
+        check("expr 13 LVA: plage 8–10/20, note 9/20",
+              "8" in r_lva["range"] and "10" in r_lva["range"] and r_lva["note"].strip() == "9/20", r_lva)
+        check("expr 13 LVB: plage 14–16/20, note 15/20",
+              "14" in r_lvb["range"] and "16" in r_lvb["range"] and r_lvb["note"].strip() == "15/20", r_lvb)
         check("expr 13: LVA != LVB ranges", r_lva["range"] != r_lvb["range"])
 
-        # comprehension premiere: same score, grid difference (comp 21: LVA 21+ B2 vs LVB 15+ B1)
-        r_lva = paint(21, "comprehension", "premiere", "LVA")
-        r_lvb = paint(21, "comprehension", "premiere", "LVB")
-        check("comp 21 LVA band B2 capped 20", "B2" in r_lva["range"] and r_lva["note"].strip() == "20/20", r_lva)
-        check("comp 21 LVB band B1 capped 20", "B1" in r_lvb["range"] and r_lvb["note"].strip() == "20/20", r_lvb)
+        # Tibo's confirmation 1: comp 1re LVA > 20 points (colonne «20+») -> 20/20
+        r = paint(21, "comprehension", "premiere", "LVA")
+        check("comp 21 LVA: note 20/20, B2", r["note"].strip() == "20/20" and "B2" in r["range"], r)
+        # Tibo's confirmation 2: comp LVB visée A2/B1 > 11 points -> 20/20
+        r = paint(11, "comprehension", "premiere", "LVB")
+        check("comp 11 LVB: note 20/20, B1", r["note"].strip() == "20/20" and "B1" in r["range"], r)
 
-        # 3. score > 20 -> capped 20/20 (open-ended band)
+        # 4. open-ended band far out -> 20/20
         r = paint(45, "expression", "terminale", "LVA")
         check("expr term 45: note 20/20", r["note"].strip() == "20/20", r)
-        check("expr term 45: band 20/20 B2", "20/20" in r["range"] and "B2" in r["range"], r)
 
-        # 4. score 0 -> panel empty
+        # 5. score 0 -> panel empty
         r = paint(0, "expression", "premiere", "LVA")
         check("score 0: panel empty", r["html"].strip() == "", r["html"][:60])
 
-        # 5. Apply = the only write path: it fills .n20-in (the panel itself
-        #   never writes the field). Track-switch re-paints are already
-        #   covered by every paint() call above (each is a fresh re-paint).
+        # 6. Apply = the only write path: fills .n20-in with the suggested
+        #    note (13 expr LVA -> 9). The panel never auto-fills.
         pg.evaluate(JS_PAINT, [13, "expression", "premiere", "LVA"])
         pg.evaluate("document.querySelector('.n20-sug-apply').click()")
         pg.wait_for_timeout(300)
         inp = pg.evaluate("document.querySelector('.n20-in').value")
-        check("apply fills input with 13", inp == "13", inp)
+        check("apply fills input with 9 (interpolated)", inp == "9", inp)
+        pg.evaluate("document.querySelector('.att-card').remove()")
+
+        # 7. Comparison through the real attPaintReport path: the TYPED /20
+        #    note is matched against the band's official /20 range. comp
+        #    15/120 (B1 attestation) + typed 15/20 -> /20 [14,16] -> A2 ->
+        #    MISMATCH (the old code matched 15 against /120 band 15-20 -> B1).
+        pg.evaluate(JS_FULL, [
+            ["B2", "A2", "A1", "A1"],  # comp score = 10+3+1+1 = 15
+            "comprehension", "premiere", "LVA", "15"])
+        pg.evaluate("attPaintReport(document)")
+        r = pg.evaluate(JS_FULL_READ)
+        check("full: score recomputed = 15", r["score"].strip() == "15", r)
+        check("full: attestation B1", "B1" in r["lvl"], r)
+        check("full: typed 15/20 -> level A2 (plage 14-16)", "A2" in r["res"], r)
+        check("full: mismatch badge vs B1 attestation", "divergence" in r["res"].lower(), r)
+        check("full: highlighted chip = /120 band 13-14 (plage 14-16)",
+              any("13" in t and "14" in t for t in r["on"]), str(r["on"]))
+        check("full: chip 15-20 (B1) NOT highlighted",
+              not any("15" in t and "20" in t for t in r["on"]), str(r["on"]))
         pg.evaluate("document.querySelector('.att-card').remove()")
 
         check("no page errors", not errs, "; ".join(errs[:3]))

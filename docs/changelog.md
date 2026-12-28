@@ -9,6 +9,39 @@ l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-28 — Note /20 : règles officielles B.O. (plages /20 par bande)
+
+Branch `fix-note20-band-top` (reprise après context-overflow de la session de
+14:35). La ligne « Note sur 20 » des tableaux B.O. est une **plage /20
+officielle par bande /120** — pas une échelle linéaire `min(score, 20)` ni un
+« haut de bande ». Les 8 tableaux partagent une grille /20 fixe à 8 colonnes
+(`0 · 1-4 · 5-7 · 8-10 · 11-13 · 14-16 · 17-19 · 20`), transcrit par tibo des
+PDF B.O. (2026-12-28, vérifié par alignement positionnel + 2 confirmations de
+borders : comp 1ʳᵉ LVA « 20+ » → 20/20 ; comp LVB « 11+ » → 20/20).
+
+- **Backend** (`app/rubrics.py`) : chaque bande de `NOTE_BANDS` porte sa
+  plage officielle `n20` ([min,max], ex. comp 1ʳᵉ LVA 15-20 → [17,19]) ;
+  `suggest_note20()` = score → bande /120 → plage /20 officielle (`range` +
+  nouveau champ `n20`), note simple **interpolée** de la position du score
+  dans la bande vers la plage (`_n20_single`, clamped + arrondi ; bande
+  ouverte → son plafond /20). Cas tibo : 15/120 comp 1ʳᵉ LVA → **17/20**,
+  plage 17–19/20 · B1 (avant : 15/20).
+- **Client** (`static/app.js`) : `n20PaintSug` affiche la plage officielle +
+  la note interpolée (Apply = seul chemin d'écriture, jamais de pré-rempli) ;
+  `note20BandLevel` + chips de comparaison : la note /20 saisie est matchée
+  contre les **plages /20** (`b.n20`) et non les bornes /120 — 15/20 comp
+  1ʳᵉ LVA → A2 (bande /120 13-14, plage 14-16), pas B1 comme avant.
+- **Tests** : `test_note_suggest.py` réécrit (38 checks in-process, dont les 2
+  confirmations tibo) + `test_note_suggest_ui.py` (25 checks live : panneau
+  17/20 · 17–19/20 B1, LVA≠LVB, 20/20 en bande ouverte, Apply, comparaison
+  complète via `attPaintReport` avec surlignage chip 13-14 et badge
+  divergence). PITFALL test : le DOM synthétique de l'attestation table DOIT
+  utiliser un vrai `<table>` (les `<tr>` injectés dans une `<div>` sont
+  silencieusement ignorés par le parser HTML → `attRecompute` voyait 0 ligne).
+- **Docs** : userguide § « Note sur 20 » réécrit (plage + note interpolée +
+  exemple 15/120 → 17–19/20 · 17/20) ; les captures publiques ne montrent pas
+  de valeur /20 calculée (accordéon replié) → pas de re-shoot.
+
 ## 2026-12-28 — Paramètres IA : modale serveur LLM + édition des profils
 
 Branch `feat/ai-settings-modal`. Les deux selects LLM qui vivaient dans la vue
