@@ -34,9 +34,10 @@ transmis tels quels, e.g. `reasoning_effort: none`).
   **global** (vide = « le modèle du profil »). `fillModels()` probe le serveur
   sélectionné (le change handler re-charge, l'override est ré-appliqué au
   prochain appel).
-- **i18n** : nouveau bloc `ai.*` (30 clés) ×4 + `menu.ai` ×4 ; `nav.data`→
-  « Paramètres »/« Settings » (4 langs). Clé `ai.keySet` manquante au 1er draft
-  (badge « API key set » de la liste des profils) — ajoutée.
+- **i18n** : nouveau bloc `ai.*` (32 clés) ×4 + `menu.ai` ×4 ; `nav.data`→
+  « Paramètres »/« Settings » (4 langs). Deux clés manquantes au 1er draft —
+  `ai.keySet` (badge « API key set » de la liste des profils) et `ai.profSave`
+  (bouton d'enregistrement de la sous-modale) — ajoutées ×4.
 - **Test** `tests/test_llm_model_selector_ui.py` (CANONICAL, 24 checks live) :
   réécrit pour la modale — les selects disparaissent de la vue Tâches, la modale
   s'ouvre depuis le menu, le modèle se peuple depuis le probe `/v1/models` du
