@@ -93,12 +93,16 @@ def _load_raw() -> tuple[dict, str | None]:
                     model = (prof.get("model") or "").strip()
                     if not (base and model and _VALID_ID.match(pid)):
                         continue  # incomplete/invalid entry — skip, keep the rest
+                    options = prof.get("options") or {}
+                    if not isinstance(options, dict):
+                        continue  # invalid options — skip this profile
                     servers[pid] = {
                         "id": pid,
                         "name": (prof.get("name") or pid).strip() or pid,
                         "base_url": base,
                         "model": model,
                         "api_key": (prof.get("api_key") or "").strip(),
+                        "options": options,
                     }
             dflt = raw.get("default")
             if isinstance(dflt, str) and dflt in servers:
@@ -123,6 +127,7 @@ def list_profiles() -> list[dict]:
             "base_url": prof["base_url"],
             "model": prof["model"],
             "has_api_key": bool(prof["api_key"]),
+            "options": prof.get("options") or {},
             "is_active": active["id"] == prof["id"],
         })
     return out
@@ -157,6 +162,7 @@ def resolve() -> dict:
                 "base_url": env_base,
                 "model": os.environ.get("BABELGRADE_LLM_MODEL") or MODEL,
                 "api_key": os.environ.get("BABELGRADE_LLM_API_KEY") or API_KEY,
+                "options": {},
                 "source": "env"}
     # A GLOBAL model override (db.settings, set from the Jobs-view model
     # selector) applies to whichever profile is active. An explicit
@@ -180,7 +186,7 @@ def resolve() -> dict:
         return {**prof, "source": source}
     return {"id": None, "name": "Built-in default", "base_url": BASE_URL,
             "model": model_override or MODEL, "api_key": API_KEY,
-            "source": "builtin"}
+            "options": {}, "source": "builtin"}
 
 
 def model_override() -> str | None:

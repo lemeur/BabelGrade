@@ -90,8 +90,8 @@ def _fit_images_in_messages(body: dict) -> dict:
     return body
 
 
-def _active_server() -> tuple[str, str, str]:
-    """Resolve the active LLM backend at call time -> (base_url, model, api_key).
+def _active_server() -> dict:
+    """Resolve the active LLM backend at call time.
 
     Priority (see ``llm_servers`` for the full chain):
       1. explicit ``BABELGRADE_LLM_*`` env vars — authoritative, so hermetic
@@ -105,22 +105,50 @@ def _active_server() -> tuple[str, str, str]:
     the module-level defaults from here)."""
     env_base = os.environ.get("BABELGRADE_LLM_BASE")
     if env_base:
-        return (env_base,
-                os.environ.get("BABELGRADE_LLM_MODEL") or MODEL,
-                os.environ.get("BABELGRADE_LLM_API_KEY") or API_KEY)
+        return {
+            "base_url": env_base,
+            "model": os.environ.get("BABELGRADE_LLM_MODEL") or MODEL,
+            "api_key": os.environ.get("BABELGRADE_LLM_API_KEY") or API_KEY,
+            "options": {},
+        }
     try:
         from . import llm_servers
-        srv = llm_servers.resolve()
-        return (srv["base_url"], srv["model"], srv["api_key"])
+        return llm_servers.resolve()
     except Exception:
-        return (BASE_URL, MODEL, API_KEY)
+        return {
+            "base_url": BASE_URL,
+            "model": MODEL,
+            "api_key": API_KEY,
+            "options": {},
+        }
 
 
-def _post(path: str, body: dict, timeout: int = _TIMEOUT) -> dict:
-    base, _model, key = _active_server()
+def _request_options(server: dict) -> dict:
+    """Return JSON-serialisable request options for an OpenAI-compatible API.
+
+    Profile options are deliberately generic: they are merged into the request
+    body, while BabelGrade keeps control of ``model``, ``messages`` and
+    ``stream``. Unknown keys are passed through so each backend can declare
+    its own API-specific options without application changes.
+    """
+    options = server.get("options") or {}
+    if not isinstance(options, dict):
+        raise ValueError("LLM profile 'options' must be a JSON object")
+    return {k: v for k, v in options.items()
+            if k not in {"model", "messages", "stream"}}
+
+
+def _post(path: str, body: dict, timeout: int = _TIMEOUT,
+          server: dict | None = None) -> dict:
+    server = server or _active_server()
+    base = server["base_url"]
+    key = server.get("api_key") or ""
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
+    body = dict(body)
+    body.update(_request_options(server))
+    body["model"] = server["model"]
     req = urllib.request.Request(
         base + path, data=json.dumps(_fit_images_in_messages(body)).encode(),
         headers=headers, method="POST")
@@ -128,17 +156,38 @@ def _post(path: str, body: dict, timeout: int = _TIMEOUT) -> dict:
         return json.loads(r.read().decode())
 
 
-def _post_stream(path: str, body: dict, timeout: int = _TIMEOUT):
+def _post_stream(path: str, body: dict, timeout: int = _TIMEOUT,
+                 server: dict | None = None):
     """Yield raw SSE lines. Caller closes the response."""
-    base, _model, key = _active_server()
+    server = server or _active_server()
+    base = server["base_url"]
+    key = server.get("api_key") or ""
     headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
+    body = dict(body)
+    body.update(_request_options(server))
+    body["model"] = server["model"]
     req = urllib.request.Request(
         base + path,
         data=json.dumps(_fit_images_in_messages(body)).encode(),
         headers=headers, method="POST")
     return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _http_error_detail(exc: urllib.error.HTTPError) -> str:
+    """Extract a useful error message from an HTTP error response."""
+    try:
+        raw = exc.read().decode("utf-8", "replace")
+        payload = json.loads(raw)
+        error = payload.get("error") if isinstance(payload, dict) else None
+        if isinstance(error, dict):
+            return str(error.get("message") or raw)
+        if isinstance(error, str):
+            return error
+        return raw
+    except Exception:
+        return str(exc)
 
 
 def extract_json(text: str):
@@ -185,8 +234,10 @@ def chat(messages: list[dict], *, temperature: float = 0.1,
     token cap on extended reasoning.
     context: optional "job 395 analyze" tag for logging (A, 2026-12-07).
     """
-    _base, active_model, _key = _active_server()
-    body = {"model": active_model, "messages": messages,
+    server = _active_server()
+    active_model = server["model"]
+    _base = server["base_url"]
+    body = {"messages": messages,
             "temperature": temperature, "max_tokens": max_tokens, "stream": False}
     if thinking_budget is not None:
         body["thinking_budget"] = thinking_budget
@@ -195,7 +246,8 @@ def chat(messages: list[dict], *, temperature: float = 0.1,
     for attempt in range(_MAX_RETRIES):
         t0 = time.time()
         try:
-            data = _post("/chat/completions", body, timeout=timeout)
+            data = _post("/chat/completions", body, timeout=timeout,
+                         server=server)
             dt = time.time() - t0
             if attempt:
                 logger.info("%s LLM ok after retry %d (%.1fs)",
@@ -206,9 +258,11 @@ def chat(messages: list[dict], *, temperature: float = 0.1,
                     "truncated": choice.get("finish_reason") == "length"}
         except urllib.error.HTTPError as e:
             dt = time.time() - t0
-            last_err = e
-            logger.warning("%s LLM HTTP %s after %.1fs (attempt %d/%d)",
-                           ctx, e.code, dt, attempt + 1, _MAX_RETRIES)
+            detail = _http_error_detail(e)
+            last_err = RuntimeError(
+                f"LLM HTTP {e.code}: {detail or e.reason}")
+            logger.warning("%s LLM HTTP %s after %.1fs (attempt %d/%d): %s",
+                           ctx, e.code, dt, attempt + 1, _MAX_RETRIES, detail)
             if 400 <= e.code < 500:
                 break  # do not retry client errors
         except Exception as e:
@@ -240,8 +294,10 @@ def stream_chat(messages: list[dict], *, temperature: float = 0.1,
     (True when finish_reason == "length").
     context: optional "job 395 analyze" tag for logging (A, 2026-12-07).
     """
-    _base, active_model, _key = _active_server()
-    body = {"model": active_model, "messages": messages,
+    server = _active_server()
+    active_model = server["model"]
+    _base = server["base_url"]
+    body = {"messages": messages,
             "temperature": temperature, "max_tokens": max_tokens, "stream": True}
     if thinking_budget is not None:
         body["thinking_budget"] = thinking_budget
@@ -251,7 +307,8 @@ def stream_chat(messages: list[dict], *, temperature: float = 0.1,
     n_chars = 0
     finish_reason: str | None = None
     try:
-        resp = _post_stream("/chat/completions", body, timeout=timeout)
+        resp = _post_stream("/chat/completions", body, timeout=timeout,
+                            server=server)
     except Exception as e:
         dt = time.time() - t0
         msg = str(e)
@@ -332,10 +389,17 @@ def health() -> dict:
     """Probe the ACTIVE server's /v1/models. Also reports, when a profile
     file is in use, which profile the active server came from (so the UI
     can show it next to the health dot)."""
-    base, active_model, _key = _active_server()
+    server = _active_server()
+    base = server["base_url"]
+    active_model = server["model"]
+    key = server.get("api_key") or ""
     try:
-        with urllib.request.urlopen(base.removesuffix("/v1") + "/v1/models",
-                                    timeout=8) as r:
+        headers = {}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        req = urllib.request.Request(
+            base.removesuffix("/v1") + "/v1/models", headers=headers)
+        with urllib.request.urlopen(req, timeout=8) as r:
             models = json.load(r).get("data", [])
         out = {"ok": True, "model": active_model,
                "models": [m.get("id") for m in models], "base_url": base}
