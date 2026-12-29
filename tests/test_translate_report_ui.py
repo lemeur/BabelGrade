@@ -263,6 +263,37 @@ def main():
             "document.getElementById('translate-overlay').classList.contains('hide')"),
             "the translate modal is closed after the run")
 
+        # ---- the SAME button must exist on the HISTORY detail (regression
+        # 2026-12-29: the history detail re-builds its action row by hand, so
+        # a button added to renderActionsCard silently disappears there — the
+        # live-report path above cannot catch it). The LIST does not load the
+        # matrix blob (matrix=None there) but carries overall_level — use it
+        # to pick a real GRADED analysis whose detail renders block-2 actions.
+        first_aid = None
+        for row in (pg.request.get(BASE + "/api/analyses").json() or []):
+            if row.get("overall_level"):
+                first_aid = row.get("analysis_id")
+                break
+        check(first_aid, "live DB has a graded analysis for the history check")
+        if first_aid:
+            pg.goto(BASE + f"/#history/{first_aid}", wait_until="networkidle")
+            pg.wait_for_timeout(2000)
+            hb = pg.evaluate("""() => { const b=document.querySelector('#hist-report [data-translate]');
+                return b?{text:b.textContent.trim(),aid:b.getAttribute('data-translate')}:null; }""")
+            check(hb and str(hb.get("aid")) == str(first_aid),
+                  f"history detail exposes the translate button (got {hb})")
+            check(hb and "Traduire" in hb["text"],
+                  "history translate button reads in the interface language (fr)")
+            if hb:
+                pg.click("#hist-report [data-translate]")
+                pg.wait_for_timeout(700)
+                m2 = pg.evaluate("""() => { const ov=document.querySelector('#translate-overlay');
+                    return ov && !ov.classList.contains('hide')
+                       ? [...document.querySelectorAll('#tr-langs input[name="tr-lang"]')].map(r=>r.value)
+                       : null; }""")
+                check(isinstance(m2, list) and "en" in m2,
+                      f"the translate modal opens from the history detail (got {m2})")
+
         print("\nJS errors:", errs or "none")
         b.close()
 
