@@ -6,8 +6,42 @@ il n'est pas publié sur le site GitHub Pages (`scripts/build_site.py` ne
 l'importe pas).
 
 > Règle : quand une vague/item est livrée, sa description détaillée migre ici
-> (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
+> (dans la skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
+
+## 2026-12-29 — Relance d'une tâche en erreur / annulée (feat/job-retry-error, `1161939`)
+
+Branch `feat/job-retry-error`. Une tâche qui finissait en `error` (timeout
+LLM, serveur à redémarrer) ou en `cancelled` était un cul-de-sac : il
+fallait recréer la soumission depuis zéro. Dorénavant la vue Tâches offre
+un bouton **⟳** sur ces lignes (tableau desktop + carte mobile) qui
+**relance la même ligne de job** — même payload d'origine, pas de
+recréation.
+
+- **Backend** : `db.job_requeue` (flip `error|cancelled → queued`, `error` /
+  `result` / `phase` / `cancel_flag` remis à zéro, `finished_at` nullé,
+  `started_at` CONSERVÉ → l'élapsé total cumule les tentatives, cohérent
+  avec le retry interne LLM qui garde aussi la ligne) + route
+  `POST /api/jobs/{job_id}/retry` (owner-scopée : 404 inconnue, 409 si
+  déjà `queued|running` — le scheduler reprend la ligne comme n'importe
+  quelle autre, via `job_claim_next`).
+- **Historique** : la ligne `analyses` liée repasse en `processing` tant
+  qu'une relance est en file / en cours (`job_active_for`), pour que la
+  carte d'historique n'affiche plus l'échec obsolète et montre « en
+  cours » au lieu d'« échouée ».
+- **UI** : bouton `⟳` dans `docxAct` (ligne du tableau + carte mobile),
+  i18n `jobs.retry` ×4 (fr/en/es/de) ; clic → POST retry + suivi du job +
+  toast ; si la relance retombe en erreur, le bouton réapparaît tout seul
+  au prochain poll (30 s) → relance itérative possible.
+
+Tests : `tests/test_job_retry.py` (in-process, 16 checks : relance
+`error` → exécution → `done`, analyses repassées `done`, 404 job
+inconnu, 409 `queued`/`running`/`done`, pas de requeue d'un job déjà
+`queued`, payload conservé) + `tests/test_job_retry_ui.py` (live
+Playwright, 15 checks : bouton visible en erreur/annulée, absent en
+running/done, clic → retry → carte de suivi, pas de resuite auto au
+rechargement, carte mobile). Les 18 suites in-process de la CI restent
+vertes ; `CANONICAL` de `run_e2e.py` à 66/66 en lock-step.
 
 ## 2026-12-29 — Langue du rapport + « Traduire le rapport » (feat-eval-language)
 

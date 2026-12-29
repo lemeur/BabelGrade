@@ -76,6 +76,25 @@ def job_update(job_id: int, *, status: str | None = None,
         c.commit()
 
 
+def job_requeue(job_id: int) -> None:
+    """Manual retry (2026-12-29): flip a TERMINAL job back to 'queued' so the
+    scheduler re-runs it. Used by the Jobs view's ⟳ button on error/cancelled
+    rows. Resets the run-specific columns (a fresh run) but keeps the
+    payload/kind/submission/analysis the runner re-stages idempotently —
+    the same row, no new job. The in-memory stream is NOT reset here:
+    the caller (route) drops it so a fresh one is built on the re-claim,
+    otherwise the old terminal log would replay to a new live subscriber.
+
+    No status check here — the route owns the 409 guard (it must also read
+    the job for the error message, owner-scoped)."""
+    with db_tx() as c:
+        c.execute(
+            "UPDATE jobs SET status='queued', started_at=NULL, finished_at=NULL, "
+            "elapsed_s=NULL, error=NULL, retry_count=0, cancel_flag=0 "
+            "WHERE id=?", (job_id,))
+        c.commit()
+
+
 def job_get(job_id: int) -> dict | None:
     where, wargs = _scoped("jobs")
     q = "SELECT * FROM jobs WHERE id=?"

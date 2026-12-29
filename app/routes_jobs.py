@@ -149,6 +149,29 @@ def cancel_job(job_id: int):
         db.job_update(job_id, status="cancelled", finished=True)
     return {"job_id": job_id, "cancelled": True}
 
+@router.post("/api/jobs/{job_id}/retry")
+def retry_job(job_id: int):
+    """Manual retry: re-run a job that finished in ERROR or CANCELLED
+    (2026-12-29, Jobs view ⟳ button). The SAME job row is flipped back to
+    'queued' (run-specific columns reset) and the scheduler re-runs it with
+    its stored payload — the runners re-stage idempotently (no new
+    submission/analysis rows, no new job row). The linked analysis that the
+    failure marked 'error' is put back to 'processing' so the Evaluations
+    list shows it as in-flight again; the runner rewrites its grade on
+    success. 404 unknown / not owned · 409 not in a terminal state."""
+    j = db.job_get(job_id)
+    if not j:
+        raise HTTPException(404, "job not found")
+    if j["status"] not in ("error", "cancelled"):
+        raise HTTPException(409, f"job is {j['status']}, not retryable")
+    if j.get("analysis_id"):
+        a = db.get_analysis(j["analysis_id"])
+        if a and a.get("status") == "error":
+            db.update_analysis(j["analysis_id"], status="processing")
+    db.job_requeue(job_id)
+    jobs.drop_stream(job_id)  # the old terminal log must not replay to a new live subscriber
+    return {"job_id": job_id, "status": "queued"}
+
 @router.post("/api/jobs/settings")
 def set_job_settings(payload: dict):
     """Set the number of simultaneous workers (1-4, persisted)."""
