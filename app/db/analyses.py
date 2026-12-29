@@ -34,7 +34,8 @@ def update_analysis(analysis_id: int, *, raw_markdown: str | None = None,
                     ai_matrix_json: str | None = None,
                     ai_mode: str | None = None,
                     ai_at: str | None = None,
-                    report_lang: str | None = None) -> None:
+                    report_lang: str | None = None,
+                    feedback_report_json: str | None = None) -> None:
     sets, args = [], []
     for col, val in [("raw_markdown", raw_markdown), ("overall_level", overall_level),
                      ("matrix_json", matrix_json), ("feedback", feedback),
@@ -45,7 +46,8 @@ def update_analysis(analysis_id: int, *, raw_markdown: str | None = None,
                      ("note20_json", note20_json), ("validated_at", validated_at),
                      ("ai_matrix_json", ai_matrix_json),
                      ("ai_mode", ai_mode), ("ai_at", ai_at),
-                     ("report_lang", report_lang)]:
+                     ("report_lang", report_lang),
+                     ("feedback_report_json", feedback_report_json)]:
         if val is _CLEAR:
             sets.append(f"{col}= NULL")
         elif val is not None:
@@ -112,6 +114,14 @@ def enrich_analysis(a: dict) -> dict:
     except Exception:
         a["note20"] = None
     a["validated"] = bool(a.get("validated_at"))
+    # Student feedback report (2026-12-30): the teacher's SAVED editable
+    # text. The UI merges it over the AI pre-fill + the live grid; the
+    # raw column stays in a["feedback_report_json"] (JSON string).
+    try:
+        a["feedback_report"] = (json.loads(a["feedback_report_json"])
+                                if a.get("feedback_report_json") else None)
+    except Exception:
+        a["feedback_report"] = None
     # ai_has is a lightweight "ai_matrix_json IS NOT NULL" flag exposed by the
     # LIST query (which does not load the full blob); detail rows load the
     # blob itself. Use whichever is present so both paths backfill.

@@ -645,7 +645,11 @@ async function renderHistoryDetail(ds){
       // + Translate (feat-eval-language 2026-12-29): same button as the live
       // report's actions card — the document-level [data-translate] delegation
       // (app.js TR.open) picks it up here via the #hist-report root.
+      // + Feedback report (feat/feedback-report-pdf 2026-12-30): same button as
+      // renderActionsCard — the document-level [data-fr-open] delegation
+      // (app.js FR.open) picks it up here via the #hist-report root.
       if(aid)html+=`<div class="actions" style="margin-top:12px"><button class="btn" data-annot-open="1">✏️ ${t('annot.btn')}</button>`+
+        `<button class="btn" data-fr-open="${aid}">📄 ${esc(t('rep.frBtn'))}</button>`+
         `<button class="btn ghost" data-translate="${aid}" title="${esc(t('rep.translateHint'))}">${t('rep.translate')}</button></div>`;
       
       html+=`</details>`; // close BLOCK 2

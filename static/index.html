@@ -619,6 +619,23 @@
     </div>
   </div>
 
+  <!-- 2026-12-30 (feat/feedback-report-pdf): the student FEEDBACK REPORT
+       editor. The teacher sees the AI pre-filled sections (exec summary /
+       feedback = editable text; strong points / areas = bullet lists), a
+       READ-ONLY per-criterion grid (re-derived from the validated
+       attestation — it can never drift from the grade), then saves and
+       exports a PDF. The box #fr-body is painted by FR.open (dynamic DOM:
+       inline t(), NOT data-i18n — applyI18n only re-paints static nodes). -->
+  <div id="fr-overlay" class="modal-overlay hide">
+    <div class="modal-box" role="dialog" aria-modal="true" style="max-width:720px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
+        <h3 style="margin:0" data-i18n="rep.frTitle">Student feedback report</h3>
+        <button class="btn sm ghost" id="fr-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
+      <div id="fr-body"></div>
+    </div>
+  </div>
+
   <!-- 2026-12-06 lot E: pick-the-student modal for an awaiting-matching work.
        2026-12-10 (tibo): the class list became a SEARCHABLE input (datalist
        autocomplete from the class roster) instead of a radio list, and the

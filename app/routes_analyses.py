@@ -1,13 +1,14 @@
 """Analysis routes: list/get/delete, teacher matrix update, transcript
-correction, passage links, submission get/delete.
+correction, passage links, submission get/delete, student feedback report.
 
 Extracted from main.py (2026-10-16 split).
 """
 import json
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
 
-from . import db
+from . import db, feedback_report
 from .rubrics import compute_attestation, normalize_cefr, LEVEL_POINTS, CEFR_ORDER
 from .config import _SET_NULL
 
@@ -372,4 +373,74 @@ def delete_submission(sub_id: int):
         raise HTTPException(404, "submission not found")
     db.delete_submission(sub_id)
     return {"deleted": sub_id}
+
+
+# ------------------------------------------------- student feedback report
+# The DIFFUSE-TO-STUDENT feedback report (2026-12-30, feat/feedback-report-pdf).
+# The text fields are the teacher's editable territory (pre-filled from the
+# AI draft); the per-criterion grid is READ-ONLY and re-derived live from the
+# stored (validated) attestation, so it can never drift from the grade.
+def _fr_get(analysis_id: int) -> dict:
+    a = db.get_analysis(analysis_id)
+    if not a:
+        raise HTTPException(404, "analysis not found")
+    return db.enrich_analysis(a)
+
+
+@router.get("/api/analyses/{analysis_id}/feedback-report")
+def get_feedback_report(analysis_id: int):
+    """The report as the teacher sees it in the editor: saved text over the
+    AI pre-fill (per field), the live grid, lang + context header."""
+    return feedback_report.build_report(_fr_get(analysis_id))
+
+
+@router.put("/api/analyses/{analysis_id}/feedback-report")
+def save_feedback_report(analysis_id: int, body: dict):
+    """Save the teacher's edited text (all four fields are sent). The grid
+    is never stored: it is recomputed from the matrix on every read."""
+    a = _fr_get(analysis_id)
+    if not a.get("matrix"):
+        raise HTTPException(422, "this analysis has no report to save")
+    try:
+        clean = feedback_report.clean_saved(body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    db.update_analysis(analysis_id,
+                        feedback_report_json=json.dumps(
+                            clean, ensure_ascii=False))
+    a2 = db.get_analysis(analysis_id)
+    return feedback_report.build_report(db.enrich_analysis(a2)) \
+        if a2 else {"analysis_id": analysis_id}
+
+
+@router.delete("/api/analyses/{analysis_id}/feedback-report")
+def clear_feedback_report(analysis_id: int):
+    """Back to the AI pre-fill: drop the saved text (the grid is unaffected
+    — it is derived, not stored)."""
+    a = _fr_get(analysis_id)
+    if not a.get("feedback_report_json"):
+        return {"analysis_id": analysis_id, "cleared": False}
+    db.update_analysis(analysis_id,
+                       feedback_report_json=db._CLEAR)  # type: ignore[arg-type]
+    return {"analysis_id": analysis_id, "cleared": True}
+
+
+@router.get("/api/analyses/{analysis_id}/feedback-report.pdf")
+def feedback_report_pdf(analysis_id: int):
+    """The saved/merged report as a PDF (A4, paginated, labels in the
+    report's language). Owner-scoped like every other analyses route."""
+    a = _fr_get(analysis_id)
+    feedback_report.recompute_if_needed(a)
+    data = feedback_report.build_report(a)
+    try:
+        pdf = feedback_report.build_pdf_bytes(data)
+    except Exception:
+        raise HTTPException(500, "PDF generation failed")
+    name = (data.get("context", {}).get("student") or "feedback").strip()
+    slug = "".join(ch for ch in name if ch.isalnum() or ch in " -").strip()
+    slug = (slug or "feedback").replace(" ", "_")[:40]
+    return Response(content=pdf,
+                    media_type="application/pdf",
+                    headers={"Content-Disposition":
+                             f'attachment; filename="feedback-report-{slug}.pdf"'})
 

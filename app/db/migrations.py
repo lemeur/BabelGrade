@@ -273,6 +273,29 @@ def _apply_v9(conn: "sqlite3.Connection | _eng.PGConn") -> None:
         conn.execute("ALTER TABLE submissions ADD COLUMN report_lang TEXT")
 
 
+def _apply_v10(conn: "sqlite3.Connection | _eng.PGConn") -> None:
+    """Student feedback report (2026-12-30, feat/feedback-report-pdf).
+
+    The teacher can now edit a DIFFUSE-TO-STUDENT feedback report
+    (executive summary + feedback text + strong points + areas for
+    improvement, pre-filled from the AI's draft) and export it to PDF.
+    The per-criterion grid inside the report is NOT editable — it is
+    re-derived from the (teacher-validated) attestation at read time.
+
+    - `analyses.feedback_report_json`: the teacher's SAVED editable text
+      ({executive_summary, feedback, strong_points[], areas[], lang,
+      updated_at}). NULL until the first save; reads fall back to the
+      AI pre-fill (the grid is always re-derived live, never stored).
+    Plain ADD COLUMN (additive, idempotent) — safe without a hard
+    snapshot; a fresh DB already has the column from the CREATE TABLE
+    DDL, so this apply is a no-op there beyond stamping the registry
+    row.
+    """
+    cols = _d.table_columns(conn, "analyses", _eng.IS_SQLITE)
+    if "feedback_report_json" not in cols:
+        conn.execute("ALTER TABLE analyses ADD COLUMN feedback_report_json TEXT")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline-2026-12-05", _apply_v1),
     Migration(2, "batch-eval-submissions-classroom-and-match", _apply_v2),
@@ -283,6 +306,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(7, "assignments-pieces-json", _apply_v7),
     Migration(8, "assignments-lots-json", _apply_v8),
     Migration(9, "analyses-report-lang", _apply_v9),
+    Migration(10, "analyses-feedback-report", _apply_v10),
     # M003+ : chaque future migration = une entrée ici (apply idempotent
     # et convergent, même transaction que la ligne de registre).
     # Marquer `destructive=True` tout rebuild/rewrite de données.

@@ -4631,6 +4631,7 @@ function renderActionsCard(d){
   return `<div class="card actions-card">
   <div class="actions">
     ${d.id?`<button class="btn" data-annot-open="1">✏️ ${t('annot.btn')}</button>`:''}
+    ${d.id?`<button class="btn" data-fr-open="${d.id}">📄 ${t('rep.frBtn')}</button>`:''}
     <button class="btn" id="copy-fb">${t('rep.copy')}</button>
     <button class="btn ghost" onclick="window.print()">${t('rep.print')}</button>
     <button class="btn ghost" onclick="downloadReport()">${t('rep.download')}</button>
@@ -5215,6 +5216,128 @@ document.addEventListener('click',async function(e){
     }
   }
 },false);
+
+/* ═════ 2026-12-30 (feat/feedback-report-pdf): student FEEDBACK REPORT ═══
+   One modal (#fr-overlay), painted by FR.open from GET
+   /api/analyses/{id}/feedback-report:
+     * executive summary + feedback : editable <textarea>
+     * strong points + areas        : bullet lists (add / delete rows,
+                                      contenteditable lines — plain WYSIWYG)
+     * per-criterion grid           : READ-ONLY table (the validated
+                                      attestation, re-derived server-side)
+     * lang selector                : PDF labels follow the report lang
+   Buttons: 💾 Enregistrer (PUT, then re-GET), 📄 PDF (new tab on the
+   .pdf route, owner cookie rides along), ↺ Réinitialiser (DELETE → prefill).
+   The button lives in renderActionsCard (data-fr-open) on the report +
+   history detail; delegation on document (the history flow re-serialises
+   #hist-report via innerHTML → per-element listeners would die). */
+const FR={aid:null};
+function frGridTable(rep){
+  const g=rep.grid;
+  if(!g||!g.rows||!g.rows.length)return '';
+  const rows=g.rows.map(r=>`<tr><td>${esc(gName(r.criterion||''))}</td>
+    <td>${r.level?levelPill(r.level):'<span class="muted">—</span>'}</td>
+    <td>${r.points!=null?r.points:'—'}<span class="muted"> / ${esc(g.score_max)}</span></td></tr>`).join('');
+  return `<table class="att-table fr-grid-table"><thead><tr>
+    <th scope="col">${esc(t('rep.frCrit'))}</th><th style="width:16%" scope="col">${esc(t('rep.frLevel'))}</th>
+    <th style="width:14%" scope="col">${esc(t('rep.frPoints'))}</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function frBullets(name,items){
+  const rows=(items||[]).map((s,i)=>`<div class="fr-bullet"><span class="fr-bullet-tag">•</span>
+    <span class="fr-bullet-text" contenteditable="true" data-fr-bullet="1" data-idx="${i}">${esc(s)}</span>
+    <button type="button" class="fr-bullet-del btn sm ghost" data-fr-del="${i}" title="${esc(t('rep.frDel'))}">✕</button></div>`).join('');
+  return `<div class="fr-bullet-list" data-fr-list="${name}">${rows}</div>
+    <button type="button" class="btn sm ghost" style="margin-top:6px" data-fr-add="${name}">＋ ${esc(t('rep.frAdd'))}</button>`;
+}
+FR.open=async function(aid){
+  FR.aid=aid;
+  const body=$('#fr-body');
+  body.innerHTML=`<p class="muted" style="margin:4px 0 0">${esc(t('rep.frLoading'))}</p>`;
+  $('#fr-overlay').classList.remove('hide');
+  let rep;
+  try{rep=await api(`/api/analyses/${aid}/feedback-report`);}
+  catch(err){toast(err.message||t('rep.frErr'));FR.close();return;}
+  const ctx=rep.context||{};
+  const ctxBits=[ctx.student,ctx.classroom,ctx.assignment,
+    ctx.date?ctx.date:null].filter(Boolean);
+  body.innerHTML=`
+  ${ctxBits.length?`<p class="muted fr-ctx" style="margin:2px 0 10px">${esc(ctxBits.join(' · '))}</p>`:''}
+  <label style="font-size:13px;display:block;margin-bottom:4px">${esc(t('rep.frExec'))}</label>
+  <textarea id="fr-exec" rows="4" style="width:100%;font-size:14px">${esc(rep.executive_summary||'')}</textarea>
+  <div style="margin:12px 0">${frGridTable(rep)}</div>
+  <label style="font-size:13px;display:block;margin-bottom:4px">${esc(t('rep.frFeedback'))}</label>
+  <textarea id="fr-feedback" rows="4" style="width:100%;font-size:14px">${esc(rep.feedback||'')}</textarea>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:12px">
+    <div style="flex:1;min-width:260px"><h4 style="margin:0 0 6px">${esc(t('rep.frStrong'))}</h4>${frBullets('strong_points',rep.strong_points)}</div>
+    <div style="flex:1;min-width:260px"><h4 style="margin:0 0 6px">${esc(t('rep.frAreas'))}</h4>${frBullets('areas_for_improvement',rep.areas_for_improvement)}</div>
+  </div>
+  <div style="margin-top:12px;font-size:13px">
+    <label style="display:flex;align-items:center;gap:6px">${esc(t('rep.frLang'))}
+      <select id="fr-lang">${LANGS.map(l=>`<option value="${l}" ${l===(rep.lang||'fr')?'selected':''}>${LANG_FLAG[l]||''} ${esc(t('lang.'+l)||l)}</option>`).join('')}</select>
+    </label>
+  </div>
+  <p class="fr-err muted hide" style="font-size:13px;margin:8px 0 0"></p>
+  <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+    <button class="btn ghost" id="fr-reset" title="${esc(t('rep.frResetTip'))}">${esc(t('rep.frReset'))}</button>
+    <button class="btn" id="fr-pdf">📄 ${esc(t('rep.frPdf'))}</button>
+    <button class="btn" id="fr-save">${esc(t('rep.frSave'))}</button>
+  </div>`;
+};
+FR.close=()=>{$('#fr-overlay').classList.add('hide');FR.aid=null;};
+FR.collect=function(){
+  const grab=(sel)=>[...document.querySelectorAll(sel)]
+    .map(el=>el.textContent.trim()).filter(Boolean);
+  return {executive_summary:($('#fr-exec')||{}).value||'',
+    feedback:($('#fr-feedback')||{}).value||'',
+    strong_points:grab('[data-fr-list="strong_points"] .fr-bullet-text'),
+    areas_for_improvement:grab('[data-fr-list="areas_for_improvement"] .fr-bullet-text'),
+    lang:($('#fr-lang')||{}).value||'fr'};
+};
+document.addEventListener('click',function frDelegated(e){
+  const open=e.target.closest('[data-fr-open]');
+  if(open){FR.open(open.dataset.frOpen);return;}
+  if(!$('#fr-overlay').closest(':not(.hide)')&&!e.target.closest('#fr-overlay'))return;
+  const ov=e.target.closest('#fr-overlay');
+  if(ov&&e.target===ov){FR.close();return;}
+  if(e.target.closest('#fr-cancel')){FR.close();return;}
+  const add=e.target.closest('[data-fr-add]');
+  if(add){
+    const list=add.previousElementSibling;
+    const idx=list.children.length;
+    const row=document.createElement('div');row.className='fr-bullet';
+    row.innerHTML=`<span class="fr-bullet-tag">•</span>
+      <span class="fr-bullet-text" contenteditable="true" data-fr-bullet="1"></span>
+      <button type="button" class="fr-bullet-del btn sm ghost" data-fr-del="${idx}" title="${esc(t('rep.frDel'))}">✕</button>`;
+    list.appendChild(row);row.querySelector('.fr-bullet-text').focus();return;
+  }
+  const del=e.target.closest('[data-fr-del]');
+  if(del&&del.parentElement){del.parentElement.remove();return;}
+  if(e.target.closest('#fr-save')){
+    (async()=>{
+      const btn=$('#fr-save');btn.disabled=true;
+      const err=$('#fr-overlay .fr-err');err.classList.add('hide');
+      try{
+        await api(`/api/analyses/${FR.aid}/feedback-report`,{method:'PUT',
+          body:JSON.stringify(FR.collect())});
+        toast('✓ '+t('rep.frSaved'));FR.close();
+      }catch(e2){err.textContent=e2.message||t('rep.frErr');err.classList.remove('hide');}
+      btn.disabled=false;
+    })();return;
+  }
+  if(e.target.closest('#fr-reset')){
+    (async()=>{
+      try{
+        const res=await api(`/api/analyses/${FR.aid}/feedback-report`,{method:'DELETE'});
+        if(res.cleared)toast(t('rep.frResetDone'));
+        FR.open(FR.aid);
+      }catch(e2){toast(e2.message||t('rep.frErr'));}
+    })();return;
+  }
+  if(e.target.closest('#fr-pdf')){
+    window.open(`/api/analyses/${FR.aid}/feedback-report.pdf`,'_blank','noopener');return;
+  }
+},false);
+
 /* Evaluate first: create the skeleton evaluation (no LLM), then open the report.
    The report's AI banner is where the teacher optionally runs the AI after. */
 $('#run-eval').onclick=async()=>{

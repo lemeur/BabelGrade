@@ -609,7 +609,8 @@ def _init_schema() -> None:
                     "note20_json TEXT", "validated_at TEXT",
                     "ai_matrix_json TEXT", "ai_mode TEXT", "ai_at TEXT",
                     "transcript_correction_json TEXT",
-                    "transcript_mode TEXT"):
+                    "transcript_mode TEXT",
+                    "feedback_report_json TEXT"):
             existing = {r[1] for r in c.execute("PRAGMA table_info(analyses)")}
             if col.split()[0] not in existing:
                 c.execute(f"ALTER TABLE analyses ADD COLUMN {col}")

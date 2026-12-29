@@ -164,6 +164,7 @@ analyses = Table(
     Column("transcript_correction_json", Text),
     Column("transcript_mode", Text),
     Column("report_lang", Text),
+    Column("feedback_report_json", Text),
     Column("owner_id", Integer),
 )
 

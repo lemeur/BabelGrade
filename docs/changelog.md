@@ -9,6 +9,60 @@ l'importe pas).
 > (dans la skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-30 — Rapport de feedback élève + export PDF (feat/feedback-report-pdf)
+
+Branch `feat/feedback-report-pdf`. Un **rapport de feedback diffusable à
+l'élève** (distinct de l'attestation officielle, qui reste le seul document
+« officiel ») : l'enseignant ouvre un éditeur modale pré-rempli depuis le
+brouillon IA + les niveaux validés, corrige, enregistre, puis exporte un
+PDF. La publication par code (partie publique de l'élève) est
+intentionnellement hors périmètre pour l'instant.
+
+- **Backend** `app/feedback_report.py` : `prefill_report` (synthèse +
+  commentaire IA + points forts « type · niveau: note — "citation" » +
+  axes « domaine: pattern — "preuve" »), `grid_of` (grille par critère
+  **re-déduite à la volée** depuis l'attestation validée stockée — jamais
+  stockée sur le rapport, elle ne peut donc pas dériver de la note),
+  `build_report` (fusion texte-sauvegardé → pré-remplissage IA, champ par
+  champ), `clean_saved` (caps anti-abus : 12000 char texte / 2000 char
+  bullet / 60 bullets), `build_pdf_bytes` (A4 paginé via PyMuPDF
+  `Story`, libellés dans la **langue du rapport** pas celle de
+  l'interface, footer « pas une attestation officielle »).
+- **Routes** (owner-scopées, `routes_analyses.py`) :
+  `GET/PUT/DELETE /api/analyses/{id}/feedback-report` (+ 422 sur
+  corps invalide) et `GET /api/analyses/{id}/feedback-report.pdf`
+  (Content-Disposition attachment, nom = slug élève).
+- **Persistance** : migration **v10** `analyses.feedback_report_json`
+  (ADD COLUMN idempotent ; `schema.py` + `schema_spec.py` déclarés → le
+  panneau admin « Base » reste « saine ») + `enrich_analysis` hydrate
+  `feedback_report` (la grille reste dérivée, seule la prose est lue du
+  JSON stocké).
+- **UI** : bouton 📄 **Rapport de feedback** (`data-fr-open`,
+  `renderActionsCard`) + modale `#fr-overlay` peinte par `FR.open` (synthèse
+  + feedback = textareas ; points forts / axes = listes de puces
+  contenteditable avec ＋/✕ ; grille READ-ONLY ; sélecteur de langue du
+  rapport) ; boutons 💾 Enregistrer (PUT + re-GET), 📄 Export PDF
+  (`window.open` de la route .pdf, le cookie owner suit), ↺ Réinitialiser
+  (DELETE → retour au pré-remplissage IA). i18n `rep.fr*` ×4 (fr/en/es/de).
+  **PITFALL corrigé par le test live** : le bouton vivait seulement dans
+  `renderActionsCard`, mais le **détail historique** re-sérialise
+  `#hist-report` via innerHTML et reconstruit sa propre ligne d'actions
+  (annoter + traduire seulement) → le 📄 y était **silencieusement perdu**
+  (même classe de régression que le bouton Traduire, 2026-12-29). Fix : la
+  ligne d'actions de `ui-history.js` re-crée aussi le bouton
+  `data-fr-open` (la délégation document-level `FR.open` le gère dès
+  qu'il est dans le DOM).
+
+Tests : `tests/test_feedback_report.py` (in-process, **35 checks** :
+schema v10, pré-remplissage IA, grille re-déduite de l'attestation
+validée, save par champ + caps 422, reset → pré-remplissage, PDF
+`%PDF` + footer disclaimer, cloisonnement multi-user 404) +
+`tests/test_feedback_report_ui.py` (**live, 37 checks**, dans CANONICAL :
+path A pipeline analyze mockée via `pg.route` + fake-id, path B contre une
+analyse att-exp-ecrite **réelle** de la DB live — pré-remplissage owner-scopé,
+grille validée, PUT/DELETE round-trip qui restaure le fixture, export .pdf
+réel `application/pdf`). Runbook reprise = skill `babelgrade`.
+
 ## 2026-12-29 — Relance d'une tâche en erreur / annulée (feat/job-retry-error, `1161939`)
 
 Branch `feat/job-retry-error`. Une tâche qui finissait en `error` (timeout
