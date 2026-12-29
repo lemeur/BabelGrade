@@ -169,6 +169,10 @@ CANONICAL = [
     # source-document piece, tinted in the subject detail + the job eye
     # (intercepted doc-extract status; no live LLM, no live-DB write)
     "test_doc_segments_ui.py",
+    # 2026-12-29 — tibo: retry a job in error/cancelled from the Jobs view
+    # (the ⟳ button re-runs the SAME job row through the real scheduler; the
+    # live re-run of the seeded error job goes to the real LLM)
+    "test_job_retry_ui.py",
 ]
 
 

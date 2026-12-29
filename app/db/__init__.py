@@ -774,8 +774,8 @@ from .annotations import (
 )
 from .jobs import (
     create_job, get_setting, job_active_for, job_claim_next, job_cleanup,
-    job_counts, job_get, job_list, job_queue_positions, job_update,
-    set_setting,
+    job_counts, job_get, job_list, job_queue_positions, job_requeue,
+    job_update, set_setting,
 )
 from .migrations import SCHEMA_VERSION, registry_state
 from .verify import verify
@@ -814,5 +814,5 @@ __all__ = [
     # jobs (+ settings)
     "get_setting", "set_setting", "create_job", "job_claim_next",
     "job_update", "job_get", "job_queue_positions", "job_list", "job_counts",
-    "job_active_for", "job_cleanup",
+    "job_active_for", "job_cleanup", "job_requeue",
 ]

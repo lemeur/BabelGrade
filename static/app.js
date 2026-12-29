@@ -5855,7 +5855,15 @@ function docxAct(j,active){
   return active
     ?`<button class="btn sm" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">${esc(t('jobs.open'))}</button>
        <button class="btn ghost sm" data-jcancel="${j.id}" title="${esc(t('jobs.cancel'))}">✕</button>${eye}`
-    :`${eye}`+(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:'');
+    :`${eye}`+(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:'')+jobRetryAct(j);
+}
+/* ⟳ retry: a job that FINISHED in error (or was cancelled) runs again with
+   the SAME input — the server flips the row back to queued (same job id,
+   the runner re-stages idempotently). Shown on error/cancelled rows, after
+   the result button. 2026-12-29 (tibo). */
+function jobRetryAct(j){
+  if(j.status!=='error'&&j.status!=='cancelled')return '';
+  return `<button class="btn ghost sm" data-jretry="${j.id}" title="${esc(t('jobs.retry'))}">⟳</button>`;
 }
 function renderJobs(){
   const c=JOBS.counts||{};
@@ -5884,7 +5892,8 @@ function renderJobs(){
         ?`<button class="btn sm" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">${esc(t('jobs.open'))}</button>
           <button class="btn ghost sm" data-jcancel="${j.id}" title="${esc(t('jobs.cancel'))}">✕</button>`
         :`<button class="btn sm ghost" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">▶</button>`
-          +(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:''))}</td>
+          +(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:'')
+          +jobRetryAct(j))}</td>
     </tr>`;}).join('');
   /* mobile: stacked cards (1 job = 1 card), same data-* contract as the rows
      so the delegated click handler works on both — mirrors #asg-cards (2026-12-20, tibo) */
@@ -5897,7 +5906,8 @@ function renderJobs(){
       ?`<button class="btn sm" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">${esc(t('jobs.open'))}</button>
           <button class="btn ghost sm" data-jcancel="${j.id}" title="${esc(t('jobs.cancel'))}">✕</button>`
       :`<button class="btn sm ghost" data-jfollow="${j.id}" title="${esc(t('jobs.open'))}">▶</button>`
-        +(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:''));
+        +(j.analysis_id?`<button class="btn ghost sm" data-jopen="${j.analysis_id}" title="${esc(t('jobs.result'))}">📋</button>`:'')
+        +jobRetryAct(j));
     return `
     <div class="hcard" style="${active?'background:var(--acc-soft)':''}">
       <div class="hcard-top">
@@ -6133,6 +6143,13 @@ $('#view-jobs').addEventListener('click',async e=>{
     try{await api(`/api/jobs/${c.dataset.jcancel}/cancel`,{method:'POST'});
       toast(t('jobs.cancelledToast'),4000);loadJobs();}
     catch(err){toast('Cancel: '+err.message,5000);}
+    return;
+  }
+  const r=e.target.closest('[data-jretry]');   /* ⟳ retry a job in error/cancelled */
+  if(r){
+    try{await api(`/api/jobs/${r.dataset.jretry}/retry`,{method:'POST'});
+      toast(t('jobs.retry'),4000);loadJobs();}
+    catch(err){toast('Retry: '+err.message,5000);}
     return;
   }
   const o=e.target.closest('[data-jopen]');
