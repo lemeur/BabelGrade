@@ -624,11 +624,14 @@ async function renderHistoryDetail(ds){
       </summary>`;
       
       // Executive summary + attestation via renderReport (extracted fragments)
+      // report_lang: feeds the exec-card "Rapport en …" pill AND the translate
+      // modal's source-language pre-check (feat-eval-language 2026-12-29).
       renderReport({id:aid,data:a.matrix,ai_data:a.ai_matrix||null,aiMode:a.ai_mode||null,aiAt:a.ai_at||null,
         submission_id:a.submission_id||sub,copy_text:null,
         parsed:!!a.matrix,raw:a.raw_markdown,warnings:[],
         fluency:a.fluency||null,transcript:a.transcript||null,attestation:a.attestation||null,
-        validated:!!a.validated,note20:a.note20||null,rubric_id:a.rubric_id||null},'#hist-report');
+        validated:!!a.validated,note20:a.note20||null,rubric_id:a.rubric_id||null,
+        report_lang:a.report_lang||null},'#hist-report');
       
       // Extract exec + att cards from the rendered report
       const tmpDiv=document.createElement('div');
@@ -639,7 +642,11 @@ async function renderHistoryDetail(ds){
       if(attCard)html+=attCard.outerHTML;
       
       // Annotate button (was in renderActionsCard, lost in 3-block reorganisation)
-      if(aid)html+=`<div class="actions" style="margin-top:12px"><button class="btn" data-annot-open="1">✏️ ${t('annot.btn')}</button></div>`;
+      // + Translate (feat-eval-language 2026-12-29): same button as the live
+      // report's actions card — the document-level [data-translate] delegation
+      // (app.js TR.open) picks it up here via the #hist-report root.
+      if(aid)html+=`<div class="actions" style="margin-top:12px"><button class="btn" data-annot-open="1">✏️ ${t('annot.btn')}</button>`+
+        `<button class="btn ghost" data-translate="${aid}" title="${esc(t('rep.translateHint'))}">${t('rep.translate')}</button></div>`;
       
       html+=`</details>`; // close BLOCK 2
       

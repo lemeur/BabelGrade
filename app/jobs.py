@@ -430,6 +430,7 @@ def _report_payload(analysis_id: int, *, parsed: bool = True,
         "annotations": db.list_annotations(a.get("submission_id")) if a.get("submission_id") else [],
         "attestation": attestation,
         "validated": bool(a.get("validated_at")),
+        "report_lang": a.get("report_lang"),
         "note20": note20,
         "note20_inherited": note20_inherited,
         "rubric_id": a.get("rubric_id"),
@@ -551,6 +552,9 @@ async def run_llm_job(job_id: int, js: JobStream, spec: LLMJobSpec) -> None:
             status="done",
             error=None,
         )
+        _set_report_lang(spec.analysis_id,
+                         ((db.job_get(job_id) or {})
+                          .get("payload") or {}).get("ui_language") or "")
     elif spec.mode == "ai" and spec.analysis_id:
         # LAST AI OPINION WINS: overwrite the previous AI matrix; the
         # teacher's matrix_json + overall_level are never touched.
@@ -563,6 +567,9 @@ async def run_llm_job(job_id: int, js: JobStream, spec: LLMJobSpec) -> None:
             ai_at=db.now_iso(),
             status="done",
         )
+        _set_report_lang(spec.analysis_id,
+                         ((db.job_get(job_id) or {})
+                          .get("payload") or {}).get("ui_language") or "")
     sub_id = spec.sub_id
     if sub_id is None and spec.analysis_id:
         sub_id = (db.get_analysis(spec.analysis_id) or {}).get("submission_id")
@@ -916,6 +923,152 @@ async def _stage_and_run_reanalyze(job_id: int, js: JobStream, payload: dict) ->
         transcript_blob=_transcript_blob(transcript),
         fluency=fluency,
         invalidate_validated=True))
+
+
+# ------------------------------------------------ report translation (2026-12-29)
+def _set_report_lang(analysis_id: int, lang: str) -> None:
+    """Persist the report language on BOTH the analysis row and its
+    submission (the history list SELECTs the submission column to carry the
+    badge without loading the analysis blob). No-op when the language is
+    unknown ('') — legacy rows keep a NULL report_lang."""
+    if not lang:
+        return
+    db.update_analysis(analysis_id, report_lang=lang)
+    a = db.get_analysis(analysis_id)
+    if a and a.get("submission_id"):
+        db.update_submission(a["submission_id"], report_lang=lang)
+
+
+def _enforce_translation_invariants(orig: dict, new: dict) -> None:
+    """Deterministic backfill of the fields a translation must NOT change
+    (2026-12-29): the CEFR levels, the versus_target / confidence codes and
+    the VERBATIM student quotes. The model is asked to keep them, but a
+    drifted reply must not alter the teacher's grade — the /120 attestation
+    is recomputed from these levels on every read, so silently accepting a
+    changed level would move the score. Invariants win, always.
+
+    Matching is BY INDEX (the prompt demands the same order and count; the
+    model sometimes "normalises" a quote while translating, so matching on
+    the quote text itself would be circular). Evidence arrays are replaced
+    wholesale from the original; strong-point quotes / type / level and
+    area evidence are re-anchored position by position."""
+    new.setdefault("rubric_mapping", [])
+    orig_map = {m.get("criterion"): m for m in
+                orig.get("rubric_mapping", []) if isinstance(m, dict)}
+    for m in new["rubric_mapping"]:
+        if not isinstance(m, dict):
+            continue
+        om = orig_map.get(m.get("criterion"))
+        if not om:
+            continue
+        # levels: the previous run's / teacher's levels are authoritative
+        if om.get("suggested_level"):
+            m["suggested_level"] = om["suggested_level"]
+        # evidence: verbatim, byte-for-byte (quotes never change language)
+        if om.get("evidence"):
+            m["evidence"] = om["evidence"]
+    for k in ("overall_level", "versus_target", "confidence"):
+        if orig.get(k):
+            new[k] = orig[k]
+    # strong points: keep the verbatim quote + its CEFR code + type; only
+    # the 'note' prose may be translated. Re-anchor position by position.
+    for i, s in enumerate(new.get("strong_points", [])):
+        if not isinstance(s, dict):
+            continue
+        os_ = (orig.get("strong_points") or [None] * (i + 1))[i]
+        if isinstance(os_, dict):
+            if os_.get("quote"):
+                s["quote"] = os_["quote"]
+            if os_.get("type"):
+                s["type"] = os_["type"]
+            if os_.get("level"):
+                s["level"] = os_["level"]
+    # areas for improvement: the evidence items are verbatim quotes; the
+    # 'pattern' description and 'domain' code stay as the model wrote them
+    # (the domain code is not part of the attestation).
+    for i, a in enumerate(new.get("areas_for_improvement", [])):
+        if not isinstance(a, dict):
+            continue
+        oa = (orig.get("areas_for_improvement") or [None] * (i + 1))[i]
+        if isinstance(oa, dict) and oa.get("evidence"):
+            a["evidence"] = oa["evidence"]
+
+
+async def _stage_and_run_translate(job_id: int, js: JobStream, payload: dict) -> None:
+    """Translate an EXISTING structured report into another language
+    (2026-12-29, feat-eval-language). ONE LLM pass over the stored matrix
+    (no student material, no re-grading): the model rewrites the prose
+    fields in the target language; the criterion names, the verbatim
+    evidence, the CEFR levels and the structure are enforced back by
+    _enforce_translation_invariants. The result REPLACES matrix_json /
+    raw_markdown / feedback (last report wins) while note20, validated_at
+    and the attestation score are untouched — a translation must not
+    invalidate a validated evaluation (the levels are the same)."""
+    p = payload or {}
+    analysis_id = p["analysis_id"]
+    lang = p.get("ui_language") or ""
+    if not assess.UI_LANG_NAMES.get(assess._ui_language(lang)):
+        raise ValueError("unsupported target language for translation")
+    a = db.get_analysis(analysis_id)
+    if not a:
+        raise ValueError("analysis not found")
+    sub = db.get_submission(a.get("submission_id") or 0)
+    if not sub:
+        raise ValueError("submission not found")
+    rubric = db.get_rubric(a.get("rubric_id") or "")
+    if not rubric:
+        raise ValueError("rubric not found")
+    try:
+        matrix = json.loads(a["matrix_json"]) if a.get("matrix_json") else None
+    except Exception:
+        matrix = None
+    if not (isinstance(matrix, dict)
+            and isinstance(matrix.get("rubric_mapping"), list)):
+        raise ValueError("this analysis has no structured report to translate")
+    teacher_levels = {m.get("criterion"): m.get("suggested_level", "")
+                      for m in matrix["rubric_mapping"]
+                      if isinstance(m, dict) and m.get("criterion")
+                      and m.get("suggested_level")}
+
+    _set_phase(job_id, PHASE_PREPARING, js)
+    messages = assess.build_translate_messages(
+        rubric=rubric, matrix=matrix,
+        target_ui_language=lang, teacher_levels=teacher_levels)
+
+    _set_phase(job_id, PHASE_ANALYZING, js)
+    if _cancelled(job_id):
+        return _mark_cancelled(job_id, js)
+    full, usage = await _run_llm_stream(job_id, js, messages)
+    if _cancelled(job_id):
+        return _mark_cancelled(job_id, js)
+
+    parsed = assess.parse_result(full)
+    if not parsed["ok"]:
+        # a translation that does not come back structured must NOT
+        # clobber the existing report — fail the job, keep the report.
+        raise ValueError("the translation reply is not a valid report JSON — "
+                         "the report was kept unchanged. Try again.")
+    data = parsed["data"]
+    _enforce_translation_invariants(matrix, data)
+
+    _set_phase(job_id, PHASE_PERSISTING, js)
+    warnings: list[str] = []
+    if usage.get("truncated"):
+        warnings.append("The model hit the token limit before finishing its "
+                        "reply; the translation may be incomplete. Try again.")
+    db.update_analysis(
+        analysis_id,
+        raw_markdown=full,
+        matrix_json=json.dumps(data, ensure_ascii=False),
+        feedback=(json.dumps(data.get("student_feedback"), ensure_ascii=False)
+                  if data.get("student_feedback") else None),
+        status="done",
+        error=None,
+    )
+    _set_report_lang(analysis_id, lang)
+    _finalize(job_id, js, "done",
+              report=_report_payload(analysis_id, parsed=parsed["ok"],
+                                     raw=full, warnings=warnings))
 
 
 # ------------------------------------------------- stats-ai (class insight)
@@ -1601,6 +1754,7 @@ _RUNNERS = {
     "evaluate": _stage_and_run_evaluate,
     "run_ai": _stage_and_run_runai,
     "reanalyze": _stage_and_run_reanalyze,
+    "translate": _stage_and_run_translate,
     "ocr": _run_ocr,
     "match": _run_match,
     "doc_extract": _run_doc_extract,

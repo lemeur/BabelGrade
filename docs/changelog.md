@@ -9,6 +9,46 @@ l'importe pas).
 > (dans le skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2026-12-29 — Langue du rapport + « Traduire le rapport » (feat-eval-language)
+
+Branch `feat-eval-language`. Deux features : (1) le backend acceptait déjà
+`ui_language` sur tous les endpoints IA mais l'UI n'offrait aucun choix (elle
+envoyait toujours `LANG` = la langue d'interface) ; (2) il n'existait aucun
+chemin de traduction. Un sélecteur dédié + un nouveau job `translate` qui
+ré-écrit la **prose seule** du rapport existant (sans ré-évaluer), avec les
+niveaux CEFR / score /120 / citations verbatim forcés de façon déterministe
+côté backend (invariants) pour que la note ne bouge jamais.
+
+- **Backend** : migration **v9** (`analyses.report_lang` +
+  `submissions.report_lang` (miroir liste d'historique) ; `schema.py` +
+  `schema_spec.py` synchronisés) ; `assess.TRANSLATE_SYSTEM_PROMPT` +
+  `build_translate_messages()` ; `jobs._stage_and_run_translate` (échec propre
+  si le JSON du LLM est invalide = rapport conservé) +
+  `jobs._enforce_translation_invariants` (re-ancrage déterministe par index :
+  niveaux, evidence, quotes, `overall_level`/`versus_target`/`confidence`,
+  strong-points) ; route `POST /api/analyses/{id}/translate-report`
+  (422 langue inconnue / 422 pas de rapport structuré / 404 / 409 job actif,
+  comme run-ai) ; `report_lang` persisté en mode « grade ».
+- **UI** : sélecteur « Langue du rapport » (`#report-lang`) dans le bandeau CTA
+  — défaut = langue d'interface au boot, branché sur analyze/stream, evaluate
+  + batch ; bouton 🌐 « Traduire le rapport » dans la card d'actions du rapport
+  (+ modale `#translate-overlay` listant chaque langue cible, l'interface taggée
+  « Langue », pré-cochée) — wiring en délégation document (les listeners
+  détachés par le re-serial de l'historique) ; pill « Rapport en {lang} » dans
+  l'exec-card quand `report_lang` ≠ langue d'interface. i18n ×4 (10 clés).
+- **Tests** : `test_translate_report.py` (38 checks in-process CI, mock LLM
+  `build_translate_response` qui dérive volontairement tous les invariants → le
+  backend doit les re-ancrer) ; `test_translate_report_ui.py` (14 checks live,
+  CANONICAL — LLM intercepté via `pg.route`, aucun profil/DB touché) ;
+  sérialiseur `report_split` synchronisé (le bouton `data-translate` est
+  neutralisé des deux côtés, règle `.n20-sug`).
+
+PITFALL test live : `#report-lang` vit dans la card CTA `display:none` sous
+`cta-waiting` → `select_option` time out ; poser `.value` via JS (le handler
+`#run` lit `.value` au clic) + forcer la bande visible. Choisir une langue cible
+dans la modale = `pg.check()` (déclenche le `change` qui met à jour `TR.lang`) —
+un `.checked=true` JS brut ne déclenche PAS le handler.
+
 ## 2026-12-28 — Note /20 : règles officielles B.O. (plages /20 par bande)
 
 Branch `fix-note20-band-top` (reprise après context-overflow de la session de

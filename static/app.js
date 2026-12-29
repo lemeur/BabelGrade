@@ -439,7 +439,7 @@ async function batchRun(){
   fd.append('classroom',BATCH.classroom);
   fd.append('assignment_id',String(BATCH.assignment.id));
   fd.append('language',$('#language').value||'en');
-  fd.append('ui_language',LANG);
+  fd.append('ui_language',$('#report-lang').value||LANG);
   fd.append('target_level',effectiveTarget()||'');
   fd.append('accommodations',$('#accommodations').value.trim());
   fd.append('written_text',$('#written-text').value);
@@ -4096,7 +4096,7 @@ $('#run').onclick=async()=>{
   fd.append('student_id',$('#student').value||'0');
   fd.append('assignment_id',$('#assignment').value||'0');
   fd.append('language',$('#language').value||'en');
-  fd.append('ui_language',LANG);
+  fd.append('ui_language',$('#report-lang').value||LANG);
   fd.append('target_level',effectiveTarget()||'');
   fd.append('accommodations',$('#accommodations').value.trim());
   fd.append('written_text',$('#written-text').value);
@@ -4447,6 +4447,8 @@ function renderExecCard(d,P){
         ? `<span class="vt ${P.versus_target}" title="${esc(t('tip.vsTarget'))}">${t('rep.vsTarget')}: ${esc(P.versus_target)}</span>`:''}
       ${(P.confidence&&P.confidence!=='n/a')
         ? `<span class="pill">${t('rep.conf')}: ${esc(P.confidence)}</span>`:''}
+      ${(d.report_lang&&d.report_lang!==LANG)
+        ? `<span class="pill" title="${esc(t('rep.translateHint'))}">${t('rep.translatedIn').replace('{lang}',(LANG_FLAG[d.report_lang]||'')+ ' '+esc(t('lang.'+d.report_lang)||d.report_lang))}</span>`:''}
       ${d.elapsed_s!=null?`<span class="pill">${t('rep.modelTime')} ${d.elapsed_s}s</span>`:''}
     </div>
     ${(P.executive_summary||'')?`<p style="margin-top:10px">${esc(P.executive_summary)}</p>`:''}
@@ -4632,6 +4634,7 @@ function renderActionsCard(d){
     <button class="btn" id="copy-fb">${t('rep.copy')}</button>
     <button class="btn ghost" onclick="window.print()">${t('rep.print')}</button>
     <button class="btn ghost" onclick="downloadReport()">${t('rep.download')}</button>
+    ${d.id?`<button class="btn ghost" data-translate="${d.id}" title="${esc(t('rep.translateHint'))}">${t('rep.translate')}</button>`:''}
   </div></div>`;
 }
 
@@ -5134,6 +5137,84 @@ document.addEventListener('click',function(e){
     paintAiBanner(b.parentElement||document,null,null);
   }
 },false);
+
+/* ---------------- report translation modal (2026-12-29, feat-eval-language)
+   The report's prose is re-written in another language by a background job;
+   the CEFR levels / /120 score / verbatim quotes / validation are enforced
+   back deterministically server-side, so translating never moves the grade.
+   Option labels are built with t() inline (dynamic DOM — applyI18n does not
+   re-paint generated nodes). The trigger button survives the history
+   re-serialisation because its handler is a document-level delegation. */
+const TR={aid:null,lang:null,inHist:false};
+TR.open=function(root,d){
+  d=d||rootD(root);
+  TR.aid=(d&&d.id)||null;
+  TR.inHist=!!(root&&root.closest&&root.closest('#hist-report'));
+  if(!TR.aid)return;
+  const box=$('#tr-langs');
+  const sel=d&&d.report_lang?d.report_lang:LANG;
+  box.innerHTML='';
+  LANGS.forEach(l=>{
+    if(d&&d.report_lang&&l===d.report_lang)return;   // source language: nothing to translate
+    const on=l===sel;
+    box.insertAdjacentHTML('beforeend',
+      `<label style="display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer">
+        <input type="radio" name="tr-lang" value="${l}" ${on?'checked':''} style="width:auto">
+        <span>${LANG_FLAG[l]||''} ${esc(t('lang.'+l)||l)}</span>
+        ${l===LANG?`<span class="pill" style="margin-left:auto">${esc(t('lang.label'))}</span>`:''}
+      </label>`);
+  });
+  TR.lang=sel;
+  $('#tr-go').disabled=!box.querySelector('input:checked');
+  $('#translate-overlay').classList.remove('hide');
+};
+document.addEventListener('change',function(e){
+  const r=e.target.closest('#translate-overlay input[name="tr-lang"]');
+  if(!r)return;
+  TR.lang=r.value;
+  $('#tr-go').disabled=false;
+},false);
+document.addEventListener('click',async function(e){
+  const ov=e.target.closest('#translate-overlay');
+  if(ov&&e.target===ov){ov.classList.add('hide');return;}
+  if(e.target.closest('#tr-cancel')){$('#translate-overlay').classList.add('hide');return;}
+  const btn=e.target.closest('[data-translate]');
+  if(btn&&btn.dataset.translate){
+    const root=btn.closest('#hist-report')||btn.closest('#report')||document;
+    TR.open(root,rootD(root));
+    return;
+  }
+  const go=e.target.closest('#tr-go');
+  if(go){
+    if(!TR.aid||!TR.lang)return;
+    const aid=TR.aid,lang=TR.lang,inHist=TR.inHist;
+    go.disabled=true;
+    try{
+      const handle=await api(`/api/analyses/${aid}/translate-report`,{method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ui_language:lang})});
+      $('#translate-overlay').classList.add('hide');
+      navGo('jobs');                      /* live progress card renders there */
+      followJob(handle.job_id,{onDone:(ok,report)=>{
+        if(inHist){
+          navGo('history',aid);           /* back to the detail (reconciler keeps it open) */
+          if(HIST_SEL&&String(HIST_SEL._aid)===String(aid))
+            renderHistoryDetail(Object.assign({},HIST_SEL._row||{},{sub:HIST_SEL._sub,aid}));
+        }else if(report){
+          LIVE_D=report;
+          window.__last={d:LIVE_D,P:LIVE_D.data};
+          renderReport(LIVE_D,'#report');
+        }
+        loadHistory();
+        if(ok)toast('✓ '+t('rep.translatedIn').replace('{lang}',t('lang.'+lang)||lang),5000);
+        else toast(t('rep.translateFailed'),6000);
+      }});
+    }catch(err){
+      toast(t('rep.translateFailed')+': '+(err.message||''),6000);
+      go.disabled=false;
+    }
+  }
+},false);
 /* Evaluate first: create the skeleton evaluation (no LLM), then open the report.
    The report's AI banner is where the teacher optionally runs the AI after. */
 $('#run-eval').onclick=async()=>{
@@ -5153,7 +5234,7 @@ $('#run-eval').onclick=async()=>{
   fd.append('student_id',$('#student').value||'0');
   fd.append('assignment_id',$('#assignment').value||'0');
   fd.append('language',$('#language').value||'en');
-  fd.append('ui_language',LANG);
+  fd.append('ui_language',$('#report-lang').value||LANG);
   fd.append('target_level',effectiveTarget()||'');
   fd.append('accommodations',$('#accommodations').value.trim());
   fd.append('written_text',$('#written-text').value);
@@ -6153,6 +6234,11 @@ document.addEventListener('keydown',e=>{
 /* bootApp = the pre-multi-user boot body: only runs AFTER the auth gate
    proves a session (authBoot above). */
 async function bootApp(){
+  /* feat-eval-language (2026-12-29): the report-language selector defaults
+     to the ACTIVE INTERFACE LANGUAGE on every boot/login (preserves the
+     pre-feature behavior of sending LANG) — the teacher can then pick a
+     different target, which sticks until the next boot. */
+  const rl=$('#report-lang');if(rl)rl.value=LANG;
   anInitPanel();
   refreshMFields();   /* the mode-field panels are built from i18n labels — render them once */
   /* nav: seed the initial history entry (the boot entry — index 0 — always

@@ -67,7 +67,8 @@ jobs:
                    test_note_suggest \
                    test_prompt_guardrails test_sanitize \
                    test_security_injection_e2e \
-                   test_doc_extract_cache test_assignment_lots; do
+                   test_doc_extract_cache test_assignment_lots \
+                   test_translate_report; do
             echo "=== $t ==="
             python tests/$t.py
           done

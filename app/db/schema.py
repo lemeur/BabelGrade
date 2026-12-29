@@ -129,6 +129,7 @@ submissions = Table(
     Column("accommodations", Text),
     Column("classroom", Text),
     Column("student_match_json", Text),
+    Column("report_lang", Text),
     Column("created_at", Text, nullable=False),
     Column("owner_id", Integer),
 )
@@ -162,6 +163,7 @@ analyses = Table(
     Column("ai_at", Text),
     Column("transcript_correction_json", Text),
     Column("transcript_mode", Text),
+    Column("report_lang", Text),
     Column("owner_id", Integer),
 )
 

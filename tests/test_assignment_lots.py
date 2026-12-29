@@ -76,7 +76,7 @@ with TestClient(app, raise_server_exceptions=True) as c1:
 
     # ---------------------------------------------------------- 1. migration
     from app.db import migrations as mig
-    check("1. schema version is 8", mig.SCHEMA_VERSION == 8,
+    check("1. schema version is 9", mig.SCHEMA_VERSION == 9,
           str(mig.SCHEMA_VERSION))
     st = mig.registry_state(db._conn())
     check("1. all migrations applied", st.get("complete") is True, str(st))

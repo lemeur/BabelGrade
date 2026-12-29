@@ -28,6 +28,7 @@ TABLES["analyses"] = {
     "ai_at": ("TEXT", False, None),
     "transcript_correction_json": ("TEXT", False, None),
     "transcript_mode": ("TEXT", False, None),
+    "report_lang": ("TEXT", False, None),
     "owner_id": ("INTEGER", False, None),
 }
 TABLES["annotations"] = {
@@ -146,6 +147,10 @@ TABLES["submissions"] = {
     # FILED under (kept when the student is later linked) + the matching audit
     "classroom": ("TEXT", True, None),
     "student_match_json": ("TEXT", True, None),
+    # feat-eval-language (migration v9, 2026-12-29): the language of the
+    # report's prose for the submission's latest analysis (mirrors
+    # analyses.report_lang so the history list carries it without the blob).
+    "report_lang": ("TEXT", False, None),
 }
 TABLES["users"] = {
     "id": ("INTEGER", False, None),

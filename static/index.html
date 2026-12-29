@@ -412,6 +412,13 @@
     </div>
 
 <div class="card an-actions cta-waiting" style="text-align:right">
+      <label class="muted" for="report-lang" data-i18n="an.reportLang" style="font-size:13px">Report language</label>
+      <select id="report-lang" data-i18n-title="an.reportLangTip" style="width:auto;max-width:200px">
+        <option value="en" data-i18n="lang.en">English</option>
+        <option value="fr" data-i18n="lang.fr">Français</option>
+        <option value="es" data-i18n="lang.es">Español</option>
+        <option value="de" data-i18n="lang.de">Deutsch</option>
+      </select>
       <button class="btn" style="order:1" id="run" data-i18n="an.run" data-i18n-title="an.runTip">Analyze submission</button>
       <button class="btn ghost" style="order:2" id="run-eval" data-i18n="an.runEval" data-i18n-title="an.runEvalTip">Evaluate first</button>
     </div>
@@ -591,6 +598,23 @@
       </div>
       <div style="margin-top:14px;display:flex;justify-content:flex-end">
         <button class="btn" id="batch-start" data-i18n="an.batchStart">Start the batch</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2026-12-29 (feat-eval-language): translate the EXISTING report's prose
+       into another language (job "translate"). Option labels are built with
+       t() inline in TR.open — dynamic DOM is NOT re-painted by applyI18n. -->
+  <div id="translate-overlay" class="modal-overlay hide">
+    <div class="modal-box" role="dialog" aria-modal="true" style="max-width:420px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap">
+        <h3 style="margin:0" data-i18n="rep.translateTitle">Translate the report</h3>
+        <button class="btn sm ghost" id="tr-cancel" style="margin-left:auto" data-i18n="conf.cancel">Cancel</button>
+      </div>
+      <p class="muted" data-i18n="rep.translateHelp" style="margin:6px 0 0">Pick the target language.</p>
+      <div id="tr-langs" style="margin-top:12px"></div>
+      <div style="margin-top:14px;display:flex;justify-content:flex-end">
+        <button class="btn" id="tr-go" disabled data-i18n="rep.translate">Translate the report</button>
       </div>
     </div>
   </div>

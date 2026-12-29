@@ -96,6 +96,7 @@ def list_submissions(student_id: int | None = None, limit: int = 200,
          "sub.student_id, sub.student_match_json, "
          "a.id AS analysis_id, a.overall_level, a.status, r.name AS rubric_name, "
          "a.validated_at, a.note20_json, a.ai_mode, "
+         "a.report_lang, sub.report_lang AS sub_report_lang, "
          "a.ai_matrix_json IS NOT NULL AS ai_has "
          "FROM submissions sub "
          "LEFT JOIN students st ON st.id=sub.student_id "
@@ -319,7 +320,8 @@ def update_submission(sub_id: int, *, payload_path: str | None = None,
                       eval_notes: dict | None = None,
                       accommodations: str | None = None,
                       classroom: str | None = None,
-                      student_match: dict | None = None) -> None:
+                      student_match: dict | None = None,
+                      report_lang: str | None = None) -> None:
     """Fill in a placeholder submission created at request time (the job
     worker completes it once the long processing has run)."""
     sets, args = [], []
@@ -335,7 +337,8 @@ def update_submission(sub_id: int, *, payload_path: str | None = None,
                      ("accommodations", accommodations),
                      ("classroom", classroom),
                      ("student_match_json", json.dumps(student_match, ensure_ascii=False)
-                      if student_match else None)):
+                      if student_match else None),
+                     ("report_lang", report_lang)):
         if val is not None:
             sets.append(f"{col}= ?")
             args.append(val)
