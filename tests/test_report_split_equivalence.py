@@ -186,6 +186,11 @@ JS_SERIALIZE = """
     const tag = n.tagName.toLowerCase();
     if (n.classList && n.classList.contains('att-pts-warn')) return;
     if (n.classList && n.classList.contains('n20-sug')) return;
+    // feat-eval-language (2026-12-29): the "Translate the report" button is a
+    // POST-SPLIT feature addition — the pinned pre-split monolith has no such
+    // affordance, so the canonical DOM drops it on both sides (same rule as
+    // the .n20-sug panel: feature drift is neutralized, not diffed).
+    if (tag === 'button' && n.hasAttribute && n.hasAttribute('data-translate')) return;
     // Tibo 2026-12-20: the unmapped-criteria warning is HIDDEN now (display:none,
     // set by attPaintReport). The pre-split monolith inlined its text; the split
     // renderers leave the div empty. Its content is not part of the visible DOM,

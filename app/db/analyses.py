@@ -33,7 +33,8 @@ def update_analysis(analysis_id: int, *, raw_markdown: str | None = None,
                     validated_at: str | None = None,
                     ai_matrix_json: str | None = None,
                     ai_mode: str | None = None,
-                    ai_at: str | None = None) -> None:
+                    ai_at: str | None = None,
+                    report_lang: str | None = None) -> None:
     sets, args = [], []
     for col, val in [("raw_markdown", raw_markdown), ("overall_level", overall_level),
                      ("matrix_json", matrix_json), ("feedback", feedback),
@@ -43,7 +44,8 @@ def update_analysis(analysis_id: int, *, raw_markdown: str | None = None,
                      ("status", status), ("error", error),
                      ("note20_json", note20_json), ("validated_at", validated_at),
                      ("ai_matrix_json", ai_matrix_json),
-                     ("ai_mode", ai_mode), ("ai_at", ai_at)]:
+                     ("ai_mode", ai_mode), ("ai_at", ai_at),
+                     ("report_lang", report_lang)]:
         if val is _CLEAR:
             sets.append(f"{col}= NULL")
         elif val is not None:

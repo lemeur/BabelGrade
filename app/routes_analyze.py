@@ -614,6 +614,45 @@ async def run_ai(analysis_id: int, body: dict = {}):
     return handle
 
 
+# ------------------------------------------------------- report translation
+@router.post("/api/analyses/{analysis_id}/translate-report")
+async def translate_report(analysis_id: int, body: dict = {}):
+    """Translate an EXISTING structured report into another language — a
+    queued background job (2026-12-29, feat-eval-language).
+
+    body: {"ui_language": "en" | "fr" | "es" | "de"} — the TARGET language
+    of the re-written prose (executive summary, justifications, feedback…).
+    The job re-writes ONLY the prose fields; the criterion names, the
+    verbatim evidence quotes, the [mm:ss] timestamps and the teacher's
+    CEFR levels are enforced back deterministically, so the /120
+    attestation score and the validation status stay untouched. Returns
+    the job handle; follow it at `follow_url`.
+    """
+    ui_language = assess._ui_language(
+        str((body or {}).get("ui_language") or ""))
+    if not assess.UI_LANG_NAMES.get(ui_language):
+        raise HTTPException(422, "ui_language must be one of en|fr|es|de")
+    a = db.get_analysis(analysis_id)
+    if not a:
+        raise HTTPException(404, "analysis not found")
+    try:
+        matrix = json.loads(a["matrix_json"]) if a.get("matrix_json") else None
+    except Exception:
+        matrix = None
+    if not (isinstance(matrix, dict)
+            and isinstance(matrix.get("rubric_mapping"), list)):
+        raise HTTPException(
+            422, "this analysis has no structured report to translate")
+    if db.job_active_for(analysis_id, ("translate", "run_ai", "reanalyze")):
+        raise HTTPException(
+            409, "a job is already running on this report")
+    handle = await _enqueue_and_handle(
+        "translate", {"analysis_id": analysis_id,
+                      "ui_language": ui_language},
+        a.get("submission_id") or 0, analysis_id, a)
+    return handle
+
+
 @router.post("/api/analyses/{analysis_id}/reanalyze")
 async def reanalyze(analysis_id: int, body: dict = {}):
     """Re-run the FULL grading LLM on this analysis's stored submission and

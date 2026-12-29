@@ -125,6 +125,9 @@ CANONICAL = [
     "test_student_switch_clears_work.py",
     # ui_language send-side + ux waves
     "test_ui_language_frontend.py",
+    # feat-eval-language — report-language selector + "Translate the report"
+    # modal (all LLM traffic intercepted; no real model, no profile change)
+    "test_translate_report_ui.py",
     "test_ux_desktop_ergonomics.py",
     "test_ux_mobile_portrait.py",
     # v5 queue-position UI

@@ -311,6 +311,79 @@ def language_system_line(ui_language: str) -> str:
             f"their original language.")
 
 
+# ------------------------------------------------- report translation prompt
+TRANSLATE_SYSTEM_PROMPT = """You are the report-translation module of a CEFR
+assessment tool. A teacher has ALREADY received a full evaluation report
+(Executive Evidence Mapping) for a student's work. Your task is ONLY to
+re-write that report in another language. You are NOT re-grading, NOT
+re-reading the student's work and NOT re-deciding any level.
+
+The input is the CURRENT report as a JSON object plus, for reference, the
+rubric criteria and the teacher's final per-criterion levels.
+
+ABSOLUTE RULES:
+- TRANSLATE every prose field into the requested target language:
+  'executive_summary', every 'justification', every 'note', every entry's
+  text of 'strong_points' / 'areas_for_improvement' (keep the 'type' /
+  'domain' / 'level' codes as-is), and all of 'student_feedback'.
+- KEEP VERBATIM, BYTE-FOR-BYTE: every 'evidence' item, every 'quote', the
+  [mm:ss] timestamp prefixes, the 'criterion' names exactly as given
+  (they are the canonical rubric names used for the score), the
+  'suggested_level' / 'overall_level' / 'versus_target' / 'confidence'
+  values, the 'pattern' field of areas_for_improvement ONLY where it is a
+  quoted student phrase (translate it when it is a description).
+- Do NOT add, drop or reorder any criterion entry; keep the same array
+  order and the same number of entries everywhere.
+- Preserve the teacher's levels EXACTLY as provided — the translation must
+  carry the same levels per criterion, so the /120 attestation score stays
+  identical after the translation.
+- No new claims, no new evidence, no commentary about the translation.
+
+Respond with ONLY a valid JSON object matching the original report's schema.
+No markdown fences, no prose before/after.
+"""
+
+
+def build_translate_messages(*, rubric: dict, matrix: dict,
+                             target_ui_language: str,
+                             teacher_levels: dict | None = None) -> list[dict]:
+    """Prompt for the report-translation job (2026-12-29, feat-eval-language).
+
+    Translates an EXISTING structured report (matrix_json) into another
+    language WITHOUT re-grading: the model rewrites the prose fields in the
+    target language while keeping the criterion names, the verbatim
+    evidence, the CEFR levels and the structure byte-stable. The rubric is
+    included so the criterion names can be matched exactly; the teacher's
+    current levels are injected as the authoritative source when present
+    (the translation must carry them back unchanged)."""
+    lang_name = UI_LANG_NAMES.get(_ui_language(target_ui_language), "")
+    criteria_block = "\n".join(
+        f"- {c['name']}" for c in rubric["criteria"])
+    report_json = json.dumps(matrix, ensure_ascii=False, indent=2)
+    levels_note = ""
+    if teacher_levels:
+        lvls = "\n".join(f"- {nm}: {lv}" for nm, lv in teacher_levels.items())
+        levels_note = (
+            "TEACHER'S FINAL LEVELS (authoritative — carry them back "
+            "UNCHANGED as 'suggested_level' of each rubric_mapping entry "
+            "when they are present):\n" + lvls + "\n")
+    user_text = (
+        f"TARGET LANGUAGE: {lang_name} (mandatory for every prose field; "
+        "verbatim student quotes, criterion names, levels, [mm:ss] "
+        "timestamps stay untouched).\n\n"
+        f"RUBRIC: {rubric['name']}\nCriteria:\n{criteria_block}\n\n"
+        + levels_note +
+        "CURRENT REPORT (JSON to translate):\n" + report_json +
+        "\n\nTranslate this report into "
+        f"{lang_name} following the ABSOLUTE RULES of your system prompt. "
+        "Respond with ONLY the translated JSON object."
+    )
+    return [
+        {"role": "system", "content": TRANSLATE_SYSTEM_PROMPT},
+        {"role": "user", "content": user_text},
+    ]
+
+
 def _teacher_levels_block(levels: dict) -> str:
     """Render the teacher's per-criterion levels for the "aware" AI mode.
 

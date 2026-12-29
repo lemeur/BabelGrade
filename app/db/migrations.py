@@ -241,6 +241,38 @@ def _apply_v8(conn: "sqlite3.Connection | _eng.PGConn") -> None:
         conn.execute("ALTER TABLE assignments ADD COLUMN lots_json TEXT")
 
 
+def _apply_v9(conn: "sqlite3.Connection | _eng.PGConn") -> None:
+    """Evaluation report language (2026-12-29, feat-eval-language).
+
+    The teacher can now choose the LANGUAGE OF THE EVALUATION REPORT
+    (independent of the interface language) and, a posteriori, translate an
+    already-done evaluation into another language. Two additive columns:
+
+    - `analyses.report_lang`: the language the report's PROSE fields
+      (executive summary, justifications, notes, feedback) were written in —
+      set by the analyze/evaluate/translate jobs from the language actually
+      used. The verbatim quotes from the student's work never change language
+      (they are evidence, not prose); the column only records which language
+      the surrounding prose is in. Drives the UI affordances (the "Translate
+      report" target-language picker defaults to the interface language, and
+      the report can show a "translated to X" marker).
+    - `submissions.report_lang`: mirrors the analysis's language on the
+      submission so the HISTORY LIST (whose SELECT deliberately omits the
+      analysis matrix blob) can carry it without loading the analysis row's
+      JSON. Written by the same jobs (a single source of truth per
+      submission's latest analysis).
+
+    Both plain ADD COLUMN (additive, idempotent) — safe without a hard
+    snapshot; a fresh DB already has them from the CREATE TABLE DDL, so this
+    apply is a no-op there beyond stamping the registry row."""
+    cols_a = _d.table_columns(conn, "analyses", _eng.IS_SQLITE)
+    if "report_lang" not in cols_a:
+        conn.execute("ALTER TABLE analyses ADD COLUMN report_lang TEXT")
+    cols_s = _d.table_columns(conn, "submissions", _eng.IS_SQLITE)
+    if "report_lang" not in cols_s:
+        conn.execute("ALTER TABLE submissions ADD COLUMN report_lang TEXT")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline-2026-12-05", _apply_v1),
     Migration(2, "batch-eval-submissions-classroom-and-match", _apply_v2),
@@ -250,6 +282,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(6, "assignments-doc-extract-cache", _apply_v6),
     Migration(7, "assignments-pieces-json", _apply_v7),
     Migration(8, "assignments-lots-json", _apply_v8),
+    Migration(9, "analyses-report-lang", _apply_v9),
     # M003+ : chaque future migration = une entrée ici (apply idempotent
     # et convergent, même transaction que la ligne de registre).
     # Marquer `destructive=True` tout rebuild/rewrite de données.

@@ -144,6 +144,79 @@ def build_stats_response() -> dict:
     }
 
 
+def _translate_report_from_prompt(text: str) -> dict | None:
+    """Extract the CURRENT REPORT JSON the translate prompt embedded.
+
+    The user message ends with::
+
+        CURRENT REPORT (JSON to translate):
+        { ... }
+
+        Translate this report into ...
+
+    We grab the text between that marker and the blank line that precedes the
+    closing instruction, then parse it. Returns None when absent / invalid.
+    """
+    marker = "CURRENT REPORT (JSON to translate):"
+    i = (text or "").find(marker)
+    if i < 0:
+        return None
+    tail = text[i + len(marker):].lstrip("\n")
+    end = tail.find("\n\nTranslate this report")
+    blob = tail[:end].strip() if end >= 0 else tail.strip()
+    # drop a trailing instruction line if the blank-line split did not land
+    lines = blob.splitlines()
+    if lines and not lines[-1].strip().startswith("}"):
+        lines = lines[:-1]
+    try:
+        data = json.loads("\n".join(lines))
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def build_translate_response(text: str) -> dict:
+    """Deterministic report-translation reply (2026-12-29, feat-eval-language).
+
+    Echoes back the CURRENT REPORT the app embedded, then simulates a DRIFTED
+    model: it stamps the prose fields with a `TR-` marker (so a test can prove
+    the prose was rewritten) AND deliberately breaks every invariant — the
+    CEFR levels, the verbatim evidence, overall_level / versus_target /
+    confidence, the strong-point quotes, the areas evidence. The app's
+    `_enforce_translation_invariants` must re-anchor ALL of those from the
+    stored original, so the stored result carries the SAME levels / evidence
+    / codes as the source report while the prose stays `TR-` marked.
+    """
+    rep = _translate_report_from_prompt(text) or {}
+    rep.setdefault("executive_summary", "")
+    rep["executive_summary"] = f"TR- {rep.get('executive_summary')}".strip()
+    fb = rep.get("student_feedback")
+    if isinstance(fb, dict) and fb.get("comment"):
+        fb["comment"] = f"TR- {fb['comment']}".strip()
+    for m in rep.get("rubric_mapping", []):
+        if not isinstance(m, dict):
+            continue
+        if m.get("justification"):
+            m["justification"] = f"TR- {m['justification']}".strip()
+        # DRIFT the invariants: the backend must discard all of these.
+        m["suggested_level"] = "C2"
+        m["evidence"] = ["TR- drifted evidence that must not survive"]
+    rep["overall_level"] = "C1"
+    rep["versus_target"] = "above"
+    rep["confidence"] = "low"
+    for s in rep.get("strong_points", []):
+        if isinstance(s, dict):
+            s["quote"] = "TR- drifted quote"
+            s["type"] = "drifted-type"
+            s["level"] = "C2"
+            if s.get("note"):
+                s["note"] = f"TR- {s['note']}".strip()
+    for a in rep.get("areas_for_improvement", []):
+        if isinstance(a, dict):
+            a["evidence"] = ["TR- drifted area evidence"]
+    return rep
+
+
 def _doc_extract_piece_ids(text: str) -> list:
     """The piece ids named in a doc_extract user prompt (one per manifest
     image line). Phase 2 (2026-12-22): the mock answers per-piece, so it
@@ -242,6 +315,15 @@ STREAM_PRE_DELAY = 0.0
 # roster test so the job stays in-flight long enough to make the 409
 # in-flight guard + the early-commit 409 deterministic.
 ROSTER_DELAY = 0.0
+# feat-eval-language (2026-12-29): when a string is set here, the translate
+# reply returns THAT raw text instead of the deterministic translated report —
+# the test uses a non-JSON value to prove the job FAILS (parse error) and the
+# existing report is kept untouched.
+TRANSLATE_OVERRIDE: str | None = None
+# seconds the translate reply holds its door open (the test uses it to keep a
+# job in-flight long enough that a SECOND translate POST hits the 409
+# active-job guard deterministically, like ROSTER_DELAY does for roster).
+TRANSLATE_DELAY = 0.0
 
 # Every chat-completion request body, appended in arrival order. Tests read
 # this to inspect exactly what prompt the app sent (e.g. the P4 regression
@@ -321,6 +403,7 @@ class _Handler(BaseHTTPRequestHandler):
         match_req = "CLASS ROSTER:" in text
         stats_req = "CLASS'S LEVEL" in text or "WHOLE CLASS" in text
         doc_extract_req = "ASSIGNMENT SOURCE-DOCUMENT EXTRACTION" in text
+        translate_req = "CURRENT REPORT (JSON to translate):" in text
         # fall back: if no criteria were parsed, still answer with a JSON
         # object that will NOT satisfy the analyze schema (raw-raw path).
         crits = criteria_from_prompt(text)
@@ -335,6 +418,13 @@ class _Handler(BaseHTTPRequestHandler):
         elif doc_extract_req:
             full = json.dumps(build_doc_extract_response(
                 _doc_extract_piece_ids(text)), ensure_ascii=False)
+        elif translate_req:
+            if TRANSLATE_DELAY > 0:
+                time.sleep(TRANSLATE_DELAY)
+            full = (TRANSLATE_OVERRIDE
+                    if TRANSLATE_OVERRIDE is not None
+                    else json.dumps(build_translate_response(text),
+                                    ensure_ascii=False))
         elif crits:
             full = json.dumps(build_analyze_response(text, DEFAULT_LEVELS),
                               ensure_ascii=False)
