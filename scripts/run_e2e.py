@@ -173,6 +173,13 @@ CANONICAL = [
     # (the ⟳ button re-runs the SAME job row through the real scheduler; the
     # live re-run of the seeded error job goes to the real LLM)
     "test_job_retry_ui.py",
+    # 2026-12-30 — feat/feedback-report-pdf: student feedback-report editor.
+    # Path A mocks the analyze pipeline (pg.route) + the fake-id
+    # /feedback-report GET/PUT/DELETE; path B runs against a REAL graded
+    # att-exp-ecrite analysis in the live DB (owner-scoped GET prefill, real
+    # PUT/DELETE round-trip that restores the fixture, real .pdf export).
+    # No live-LLM call needed; the .pdf is generated server-side.
+    "test_feedback_report_ui.py",
 ]
 
 

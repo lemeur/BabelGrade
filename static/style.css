@@ -377,6 +377,24 @@ button.btn.ai:disabled{opacity:.55;cursor:default}
 .att-table tr.att-detail-row{display:none}
 .att-table tr.att-main-row.open+tr.att-detail-row{display:table-row}
 .att-table tr.att-detail-row>td{background:#f8fafc;padding:8px 12px}
+
+/* ═══ 2026-12-30 (feat/feedback-report-pdf): student feedback report editor ═══
+   #fr-overlay is a modal; #fr-body is painted by FR.open. The two bullet
+   lists (strong points / areas) are simple contenteditable rows with a
+   • marker and a ✕ delete button — no rich editor, by design (tibo wants a
+   plain bullet list). */
+.fr-bullet{display:flex;align-items:flex-start;gap:8px;margin:4px 0}
+.fr-bullet-tag{flex:0 0 auto;color:var(--acc);font-weight:700;line-height:1.5}
+.fr-bullet-text{flex:1;font-size:14px;line-height:1.5;outline:none;
+  border:1px solid transparent;border-radius:6px;padding:2px 4px;
+  min-height:1.4em;word-break:break-word}
+.fr-bullet-text:hover{background:#f8fafc}
+.fr-bullet-text:focus{border-color:var(--acc);background:#fff}
+.fr-bullet-del{flex:0 0 auto;margin-top:2px;padding:0 6px}
+/* read-only grid inside the modal: slightly tighter than the live report */
+.fr-grid-table{font-size:13px}
+.fr-grid-table th{font-size:12px}
+.fr-grid-table td,.fr-grid-table th{padding:5px 8px}
 /* history detail header = sticky essentials band too (desktop only — on
    mobile the pills wrap to many lines, so the header scrolls with the page) */
 .detail-head.ess{position:sticky;top:60px;z-index:5;background:var(--panel);

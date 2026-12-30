@@ -29,6 +29,7 @@ TABLES["analyses"] = {
     "transcript_correction_json": ("TEXT", False, None),
     "transcript_mode": ("TEXT", False, None),
     "report_lang": ("TEXT", False, None),
+    "feedback_report_json": ("TEXT", False, None),
     "owner_id": ("INTEGER", False, None),
 }
 TABLES["annotations"] = {
