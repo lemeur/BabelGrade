@@ -9,6 +9,51 @@ l'importe pas).
 > (dans la skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## RELEASE v0.8.0 (2026-12-30, tag `v0.8.0`)
+
+Release mineure = le contenu des PR #21–#27, au-dessus de la v0.7.0
+(2026-12-25). Bundle testé propre port 8191 (healthy, schema v10,
+migrations [1..10]).
+
+**Rapport de feedback élève + export PDF (PR #27, `1fb65b3`)** — un
+rapport **diffusable à l'élève**, distinct de l'attestation officielle :
+modale éditeur pré-remplie depuis le brouillon IA + les niveaux validés
+(synthèse, feedback, points forts / axes en puces, grille par critère
+read-only **re-déduite à la volée** de l'attestation validée), sélecteur
+de langue du rapport, export **PDF** A4 paginé (footer « pas une
+attestation officielle »). Migrations v9→v10 `analyses.feedback_report_json`.
+
+**Relance d'une tâche en erreur / annulée (PR #26, `1161939`)** — bouton
+**⟳** dans la vue Tâches (tableau + carte mobile) : relance de la même
+ligne de job (même payload, pas de recréation) ; l'analyse liée repasse
+en « en cours » tant que la relance est en file / en cours ; `POST
+/api/jobs/{id}/retry` (409 si déjà queued/running).
+
+**Langue du rapport + « Traduire le rapport » (PR #25, `3795949`)** —
+sélecteur « Langue du rapport » dans le bandeau CTA + job `translate`
+qui ré-écrit la prose seule du rapport existant sans ré-évaluer ;
+niveaux CEFR, score /120 et citations verbatim forcés de façon
+déterministe côté backend (la note ne bouge jamais). Migration v9
+`analyses.report_lang` + miroir `submissions.report_lang`.
+
+**Note /20 : règles officielles B.O. (PR #24, `caa444c`)** — la ligne
+« Note sur 20 » = **plage officielle par bande** B.O. (grille fixe
+0·1-4·5-7·8-10·11-13·14-16·17-19·20) ; suggestion = plage + note
+interpolée de la position /120 dans la bande ; la note saisie se
+compare contre les plages. Le champ reste **jamais pré-rempli**.
+
+**Paramètres IA (PR #23, `0ef2f72`)** — les 2 selects LLM (serveur +
+modèle) déménagent de la vue Tâches dans la modale **⚙ Paramètres IA**
+(menu ⚙), avec édition des profils (create / edit / delete + paires
+`options`) ; options par profil génériques (PR #22) : un profil peut
+déclarer un objet `options` transmis tel quel au chat-completions
+(`model`/`messages`/`stream` protégés), serveur actif résolu une fois
+par appel + durcissement du parsing des réponses IA.
+
+**Éditeur de documents du sujet (PR #21, `fb1cd37`)** — un format par
+document (photo / PDF / audio / texte), zone de **drop** à la place des
+boutons d'ajout (drag & drop de fichiers dans l'éditeur).
+
 ## 2026-12-30 — Rapport de feedback élève + export PDF (feat/feedback-report-pdf)
 
 Branch `feat/feedback-report-pdf`. Un **rapport de feedback diffusable à
