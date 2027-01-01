@@ -9,6 +9,13 @@ l'importe pas).
 > (dans la skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2027-01-01 — Guide utilisateur simplifié
+
+`docs/userguide.md` est recentré sur les actions de l’enseignant : suppression
+des légendes numérotées, des explications de prompts et des détails techniques.
+Les captures brutes sont conservées pour les écrans importants. Les fonctions
+récentes du rapport et la vérification de la base sont conservées.
+
 ## RELEASE v0.8.0 (2026-12-30, tag `v0.8.0`)
 
 Release mineure = le contenu des PR #21–#27, au-dessus de la v0.7.0
