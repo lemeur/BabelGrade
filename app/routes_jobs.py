@@ -5,7 +5,7 @@ from routes_analyze (the module that owns the shared _job_events helper).
 """
 from fastapi import APIRouter, HTTPException
 
-from . import db, jobs, llm_servers
+from . import asr, db, jobs, llm_servers
 from .routes_analyze import _job_events
 
 router = APIRouter()
@@ -117,6 +117,52 @@ def delete_llm_server_profile(profile_id: str):
         return llm_servers.delete_profile(profile_id)
     except ValueError as e:
         raise HTTPException(404, str(e))
+
+
+# ---------------------------------------------------------------- ASR engine
+# (2027-01-02: the oral-transcription worker switch — Whisper local vs a
+#  remote TinyASR service. Declared BEFORE /api/jobs/{job_id}, like the
+#  LLM-server routes, or the int path converter would swallow the names.)
+
+
+@router.get("/api/jobs/asr")
+def get_asr():
+    """The ASR engines + the active one + its health (for the AI settings
+    modal selector + probe)."""
+    active = asr.resolve()
+    return {"engines": asr.list_engines(), "default": active,
+            "env_overridden": active["source"] == "env",
+            "health": asr.health()}
+
+
+@router.post("/api/jobs/asr")
+def set_asr(payload: dict):
+    """Set the in-app ASR engine for the workers (persisted in db.settings;
+    takes effect for the NEXT job). {"engine": "whisper"|"tinyasr"} or
+    {"engine": null} to clear the choice (built-in default = whisper)."""
+    eng = (payload or {}).get("engine")
+    if eng is not None and not isinstance(eng, str):
+        raise HTTPException(422, "engine must be an id string or null")
+    try:
+        asr.set_engine(eng or None)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {"default": asr.resolve(), "health": asr.health()}
+
+
+@router.post("/api/jobs/asr/url")
+def set_asr_url(payload: dict):
+    """Set/clear the TinyASR base URL (persisted in db.settings).
+    {"url": "http://host:port"} or {"url": null} to reset to the default."""
+    url = (payload or {}).get("url")
+    if url is not None and not isinstance(url, str):
+        raise HTTPException(422, "url must be a string or null")
+    try:
+        asr.set_url(url or None)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {"default": asr.resolve(), "health": asr.health()}
+
 
 @router.get("/api/jobs/{job_id}")
 def get_job(job_id: int):

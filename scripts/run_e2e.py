@@ -134,6 +134,9 @@ CANONICAL = [
     "test_v5_queue_position_ui.py",
     # 2026-12-09 — LLM server + model selectors in Jobs view (UI-only, no LLM job)
     "test_llm_model_selector_ui.py",
+    # 2027-01-02 — ASR engine switch in the AI settings modal (Whisper local
+    # vs remote TinyASR service + URL + probe)
+    "test_asr_engine_switch_ui.py",
     # plan-migrations lot 2 — DB integrity admin panel
     "test_db_admin_panel.py",
     # batch-eval lot D — UI lot (batch session: radial entry, band, remise)

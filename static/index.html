@@ -877,6 +877,29 @@
 
       <div style="margin-top:14px">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+          <b data-i18n="ai.asr.title">Transcription (oral audio)</b>
+        </div>
+        <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:12px">
+          <div style="flex:1 1 220px;min-width:180px">
+            <label style="font-size:13px" data-i18n="ai.asr.engine">ASR worker</label>
+            <select id="asr-engine" style="width:100%;max-width:320px;padding:5px 8px;margin-top:2px"></select>
+            <div id="asr-engine-env-note" class="muted hide" style="font-size:12px;margin-top:4px" data-i18n="ai.asr.envNote">Fixed by environment variables (BABELGRADE_ASR_*) — the worker choice is locked.</div>
+          </div>
+          <!-- service-only controls: shown when the API service is picked -->
+          <div id="asr-service-controls" style="flex:1 1 240px;min-width:200px">
+            <label style="font-size:13px" data-i18n="ai.asr.url">Service URL</label>
+            <input type="text" id="asr-tinyasr-url" data-i18n-ph="ai.asr.urlPh" placeholder="http://192.168.1.29:8686" style="width:100%;max-width:320px;padding:5px 8px;margin-top:2px" spellcheck="false">
+            <div class="muted" style="font-size:12px;margin-top:3px" data-i18n="ai.asr.urlNote">Base URL of the ASR service (POST /transcribe + GET /health).</div>
+          </div>
+          <div id="asr-probe-col" style="display:flex;flex-direction:column;gap:6px">
+            <button class="btn sm ghost" id="asr-probe-btn" data-i18n="ai.asr.probe">Check connection</button>
+          </div>
+        </div>
+        <div id="asr-probe-result" class="hide" style="margin-top:8px;font-size:13px"></div>
+      </div>
+
+      <div style="margin-top:14px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
           <b data-i18n="ai.profiles">Defined servers</b>
           <span class="muted" style="font-size:12px" data-i18n="ai.profilesNote">Profiles are stored in the BabelGrade data folder (llm_servers.json).</span>
         </div>

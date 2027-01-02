@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 
 from fastapi import UploadFile, HTTPException
 
-from . import db, whisper
+from . import asr, db
 from . import config
 from .config import (MAX_AUDIO_BYTES, MAX_DOC_PDF_BYTES, MAX_DOC_PDF_PAGES,
                      MAX_IMAGE_BYTES, MAX_PAGES, ALLOWED_AUDIO, ALLOWED_IMAGE)
@@ -166,7 +166,7 @@ async def _transcribe_doc_audio(doc_audio: UploadFile) -> tuple[str, str]:
     (config.UPLOAD_DIR / saved_name).write_bytes(data)
     try:
         transcript = await asyncio.to_thread(
-            whisper.transcribe, str(config.UPLOAD_DIR / saved_name), "en")
+            asr.transcribe, str(config.UPLOAD_DIR / saved_name), "en")
     except Exception as e:
         raise HTTPException(500, f"source-document transcription failed: {e}")
     return (transcript or {}).get("text", "") or "", saved_name
