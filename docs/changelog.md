@@ -9,6 +9,52 @@ l'importe pas).
 > (dans la skill `devops/babelgrade` pour les détails de reprise) et ne reste
 > que le pointeur dans `TODO.md`.
 
+## 2027-01-02 — Moteur ASR de la transcription orale : Whisper local ↔ service TinyASR
+
+Le pipeline oral (`app/whisper.py`) était codé en dur sur faster-whisper
+local. Nouveau module `app/asr.py` = couche de dispatch : le choix du
+moteur se fait dans la modale **Paramètres IA** (⚙ Paramètres →
+« Paramètres IA »), à côté des selects LLM :
+
+- **Whisper (local)** — le défaut historique (faster-whisper `base` int8,
+  offline, modèle mis en cache) ;
+- **TinyASR (service)** — un service HTTP distant (ex.
+  `http://192.168.1.29:8686`) qui expose le **contrat exact** du worker
+  local : `POST /transcribe` multipart (`file` + `language`) →
+  `{text, language, duration_s, elapsed_s, word_count, wpm,
+  words[{w,start,end,prob}], segments[{start,end,text}]}` + `GET /health`.
+
+Chaîne de résolution (vérifiée à chaque transcription, le choix s'applique
+au prochain job) : 1. variables d'environnement
+`BABELGRADE_ASR_ENGINE` / `BABELGRADE_TINYASR_URL` (verrou visible dans
+la modale) ; 2. le choix in-app persisté dans `db.settings`
+(`asr_engine`, `asr_tinyasr_url`) ; 3. le défaut intégré = whisper. Une
+valeur stockée invalide dégrade sur whisper (une préférence ne bloque
+jamais une analyse).
+
+**Routes** (`app/routes_jobs.py`, déclarées AVANT `/api/jobs/{job_id}`
+sinon le convertisseur int avale les noms) : `GET /api/jobs/asr`
+(engines + actif + health), `POST /api/jobs/asr` `{engine}`,
+`POST /api/jobs/asr/url` `{url}` (422 sur id/URL inconnus ; `null`
+réinitialise). Tous les call sites du dispatch (`jobs.py` ×3,
+`media.py` ×1) passent par `asr.transcribe` ; `app/whisper.py` est
+inchangé (le worker local reste le fallback). Si le service TinyASR est
+injoignable, le job remonte l'erreur (le teacher voit la raison et peut
+repasser sur Whisper) — jamais de dégradation silencieuse.
+
+**UI** : section « Transcription (oral audio) » dans la modale
+Paramètres IA = select moteur (2 options, ✓ sur l'actif) + champ URL
+TinyASR + bouton « Vérifier la connexion » (probe `/health` + résultat
+✓/✕) + note de verrou env. 9 clés i18n `ai.asr.*` ×4. `GET /api/health`
+porte désormais `whisper.engine` = moteur actif.
+
+**Tests** : `tests/test_asr_engine_switch.py` (in-process, 50 checks :
+chaîne de résolution, dispatch multipart, normalisation du contrat,
+erreurs, health, routes + auth) ajouté à `ci.yml` ;
+`tests/test_asr_engine_switch_ui.py` (live, 15 checks : la section dans
+la modale, le switch persiste côté API, le round-trip URL, la probe,
+restauration de l'état initial) ajouté au CANONICAL de `make e2e`.
+
 ## 2027-01-01 — Guide utilisateur simplifié
 
 `docs/userguide.md` est recentré sur les actions de l’enseignant : suppression

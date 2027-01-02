@@ -31,7 +31,7 @@ import contextvars
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import assess, auth, config, db, llm_client, sanitize, whisper
+from . import assess, asr, auth, config, db, llm_client, sanitize
 from .rubrics import compute_attestation
 
 # (A, c3, 2026-12-07): the current job's "job N <kind>" tag, readable from
@@ -687,7 +687,7 @@ async def _stage_submission(job_id: int, js: JobStream, p: dict):
             return _mark_cancelled(job_id, js)
         lang = p.get("language") or "en"
         transcript = await asyncio.to_thread(
-            whisper.transcribe, str(config.UPLOAD_DIR / audio_name), lang)
+            asr.transcribe, str(config.UPLOAD_DIR / audio_name), lang)
     else:
         if not written_text and not image_names and not p.get("copy_pdf_name"):
             raise ValueError("provide written text or page photo(s) or the PDF")
@@ -910,7 +910,7 @@ async def _stage_and_run_reanalyze(job_id: int, js: JobStream, payload: dict) ->
             return _mark_cancelled(job_id, js)
         lang = sub.get("language") or "en"
         transcript = await asyncio.to_thread(
-            whisper.transcribe, str(config.UPLOAD_DIR / audio_name), lang)
+            asr.transcribe, str(config.UPLOAD_DIR / audio_name), lang)
         fluency = assess.fluency_metrics(transcript)
 
     messages = _messages_from_materials(
@@ -1247,7 +1247,7 @@ def _build_adhoc_context(p: dict) -> tuple[dict | None, dict | None]:
     if doc_audio_name:
         ap = config.UPLOAD_DIR / doc_audio_name
         if ap.is_file():
-            t = whisper.transcribe(str(ap), "en")
+            t = asr.transcribe(str(ap), "en")
             doc_text = (t or {}).get("text", "") or ""
     elif doc_pdf_name:
         pp = config.UPLOAD_DIR / doc_pdf_name
