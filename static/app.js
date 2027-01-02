@@ -5700,6 +5700,12 @@ function closeAiSettings(){
    or a remote TinyASR service. Same contract as the LLM-server selector
    (db.settings, the /api/jobs/asr endpoints, applies to the NEXT job). */
 const ASR_SETTINGS={env:false,active:null,engines:[]};
+/* The URL field + probe button only make sense for the remote API service;
+   whisper local runs in-process (no URL, no connection to probe). */
+function asrToggleServiceUI(service){
+  $('#asr-service-controls').style.display=service?'':'none';
+  $('#asr-probe-col').style.display=service?'':'none';
+}
 async function asrLoad(){
   let data;
   try{data=await api('/api/jobs/asr');}catch(e){return;}
@@ -5719,18 +5725,18 @@ async function asrLoad(){
   sel.value=(engines.find(e=>e.is_active)||{}).id||active.id||'whisper';
   sel.disabled=ASR_SETTINGS.env;
   $('#asr-engine-env-note').classList.toggle('hide',!ASR_SETTINGS.env);
+  const service=sel.value==='tinyasr';
+  asrToggleServiceUI(service);
   const uin=$('#asr-tinyasr-url');
   uin.value=active.tinyasr_url||'';
-  uin.disabled=ASR_SETTINGS.env;
-  asrShowHealth(data.health||null);
+  uin.disabled=service?ASR_SETTINGS.env:false;
+  asrShowHealth(data.health||null,service);
 }
-function asrShowHealth(h){
+function asrShowHealth(h,service){
   const box=$('#asr-probe-result');
-  if(!h){box.classList.add('hide');return;}
+  if(!h||!service){box.classList.add('hide');return;}
   box.classList.remove('hide');
-  if(h.engine==='whisper'){
-    box.textContent='✓ '+t('ai.asr.whisperOk')+' — '+(h.model||'base');
-  }else if(h.ok){
+  if(h.ok){
     box.innerHTML='✓ '+esc(t('ai.asr.ok'))+' — '+esc(h.url||'')
       +((h.engines_loaded&&h.engines_loaded.length)
         ?' ('+h.engines_loaded.map(esc).join(', ')+')':'');
@@ -5741,7 +5747,7 @@ function asrShowHealth(h){
 async function asrProbe(){
   let d;
   try{d=await api('/api/jobs/asr');}catch(e){return;}
-  asrShowHealth(d.health||null);
+  asrShowHealth(d.health||null,(d.default||{}).id==='tinyasr');
 }
 async function aiLoad(){
   const sel=$('#ai-server'), msel=$('#ai-model');
@@ -6349,25 +6355,27 @@ $('#jobs-max-workers').addEventListener('change',async e=>{
    listeners were removed with the selects). */
 $('#ai-cancel').addEventListener('click',closeAiSettings);
 $('#ai-overlay').addEventListener('click',e=>{if(e.target===$('#ai-overlay'))closeAiSettings();});
-/* ASR engine switch (2027-01-02): engine select + TinyASR URL + probe. */
+/* ASR engine switch (2027-01-02): engine select + service URL + probe.
+   Picking the service shows the URL field + probe (asrToggleServiceUI);
+   whisper local hides them (in-process, nothing to reach). asrLoad()
+   re-fetches + repaints the whole block, so the POST result needs no
+   separate health paint. */
 $('#asr-engine').addEventListener('change',async e=>{
   const sel=e.target;
   try{
-    const r=await api('/api/jobs/asr',{method:'POST',headers:{'Content-Type':'application/json'},
+    await api('/api/jobs/asr',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({engine:sel.value||null})});
     toast('✓ '+t('ai.asr.engine')+': '+esc(sel.options[sel.selectedIndex].textContent.replace('✓ ','')),3000);
     await asrLoad();
-    asrShowHealth(r.health||null);
   }catch(err){toast(t('ai.asr.engine')+' — '+err.message,5000);}
 });
 $('#asr-tinyasr-url').addEventListener('change',async e=>{
   const u=e.target.value.trim();
   try{
-    const r=await api('/api/jobs/asr/url',{method:'POST',headers:{'Content-Type':'application/json'},
+    await api('/api/jobs/asr/url',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({url:u||null})});
     toast('✓ '+t('ai.asr.url'),3000);
     await asrLoad();
-    asrShowHealth(r.health||null);
   }catch(err){toast(t('ai.asr.url')+' — '+err.message,5000);}
 });
 $('#asr-probe-btn').addEventListener('click',async()=>{

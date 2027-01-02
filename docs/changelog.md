@@ -43,9 +43,16 @@ injoignable, le job remonte l'erreur (le teacher voit la raison et peut
 repasser sur Whisper) — jamais de dégradation silencieuse.
 
 **UI** : section « Transcription (oral audio) » dans la modale
-Paramètres IA = select moteur (2 options, ✓ sur l'actif) + champ URL
-TinyASR + bouton « Vérifier la connexion » (probe `/health` + résultat
-✓/✕) + note de verrou env. 9 clés i18n `ai.asr.*` ×4. `GET /api/health`
+Paramètres IA = dropdown **Whisper (local)** / **Service ASR (API)** —
+les contrôles service (champ **URL** + bouton « Vérifier la connexion »
+avec résultat ✓/✕) **n'apparaissent que quand le service est choisi**
+(`asrToggleServiceUI`) ; whisper local tourne in-process : aucune URL,
+rien à joindre. Note de verrou env (`BABELGRADE_ASR_*`) affichée le cas
+échéant. Le nom de moteur côté distant est volontairement générique
+(« Service ASR (API) ») : pour BabelGrade, un service qui parle le
+contrat = juste une URL ; les champs token/modèle ne sont introduits
+que le jour où un endpoint réellement OpenAI-audio (`/v1/audio/…`,
+contrat de réponse différent) sera branché. 8 clés i18n `ai.asr.*` ×4. `GET /api/health`
 porte désormais `whisper.engine` = moteur actif.
 
 **Tests** : `tests/test_asr_engine_switch.py` (in-process, 50 checks :

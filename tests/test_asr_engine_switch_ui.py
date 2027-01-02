@@ -103,21 +103,39 @@ with sync_playwright() as pw:
     check("engine options are whisper + tinyasr",
           set(opt_vals) == {"whisper", "tinyasr"}, str(opt_vals))
 
-    # 3. pick TinyASR → API reflects it, URL field is enabled
+    # the service-only controls (URL field + probe) are HIDDEN while the
+    # active worker is whisper local (in-process: nothing to point at).
+    def svc_visible():
+        return pg.evaluate(
+            "() => document.querySelector('#asr-service-controls')"
+            ".offsetParent !== null")
+    if init_engine == "whisper":
+        check("whisper default hides the service URL + probe",
+              pg.locator("#asr-service-controls").count() == 1
+              and not svc_visible())
+    else:
+        check("service default shows the service URL + probe",
+              svc_visible())
+
+    # 3. pick the API service → API reflects it, service controls appear
     pg.select_option("#asr-engine", "tinyasr")
     pg.wait_for_function(
         "() => fetch('/api/jobs/asr').then(r=>r.json())"
         ".then(d=>d.default.id==='tinyasr')", timeout=15000)
     state = get_json("/api/jobs/asr")
-    check("picking tinyasr persists (API)",
+    check("picking the service persists (API)",
           state["default"]["id"] == "tinyasr", str(state["default"]["id"]))
-    check("tinyasr now flagged active in the select",
+    check("service now flagged active in the select",
           pg.evaluate(
               "() => [...document.querySelector('#asr-engine')"
               ".options].find(o=>o.value==='tinyasr').textContent")
           .startswith("✓"))
+    pg.wait_for_function(
+        "() => document.querySelector('#asr-service-controls')"
+        ".offsetParent !== null", timeout=10000)
+    check("service URL + probe now shown", svc_visible())
 
-    # change the TinyASR URL → API reflects it (round-trip)
+    # change the service URL → API reflects it (round-trip)
     new_url = "http://127.0.0.1:9999"
     pg.fill("#asr-tinyasr-url", new_url)
     pg.dispatch_event("#asr-tinyasr-url", "change")
@@ -129,9 +147,14 @@ with sync_playwright() as pw:
           state["default"]["tinyasr_url"] == new_url,
           state["default"]["tinyasr_url"])
 
-    # 4. probe shows the result box (visible regardless of reachability)
+    # 4. probe shows the result box (visible regardless of reachability).
+    #    The button paints the "…" in-progress sentinel synchronously then
+    #    fills the result asynchronously, so wait until it settles past "…".
     pg.click("#asr-probe-btn")
-    pg.wait_for_selector("#asr-probe-result:not(.hide)", timeout=15000)
+    pg.wait_for_function(
+        "() => {const b=document.querySelector('#asr-probe-result');"
+        "return b && !b.classList.contains('hide') && b.innerText.trim()!=='…';}",
+        timeout=15000)
     probe_txt = pg.locator("#asr-probe-result").inner_text().strip()
     check("probe result box is populated", len(probe_txt) > 0,
           probe_txt[:60])

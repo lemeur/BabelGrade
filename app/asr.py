@@ -92,7 +92,7 @@ def resolve() -> dict:
 
 def _name(engine_id: str) -> str:
     return ("Whisper (local)" if engine_id == "whisper"
-            else "TinyASR service")
+            else "Service ASR (API)")
 
 
 def list_engines() -> list[dict]:
